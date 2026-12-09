@@ -10,16 +10,22 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "tsc --noEmit && pnpm -r typecheck",
     "test": "pnpm -r test",
-    "db:start": "pnpm -F @chula-marketplace/db db:start",
-    "db:stop": "pnpm -F @chula-marketplace/db db:stop",
-    "db:reset": "pnpm -F @chula-marketplace/db db:reset",
-    "db:psql": "pnpm -F @chula-marketplace/db db:psql",
-    "db:dev-password": "pnpm -F @chula-marketplace/db db:dev-password",
+    "dev:env": "node scripts/init-env.ts",
+    "dev:up": "docker compose up -d --wait",
+    "dev:down": "docker compose down",
+    "dev:setup": "pnpm migrate && pnpm db:dev-password && node --env-file=.env packages/storage/scripts/setup.ts && node --env-file=.env packages/search/scripts/setup.ts",
+    "dev:reset": "docker compose down -v && pnpm dev:up && pnpm dev:setup",
+    "db:psql": "docker compose exec postgres psql -U app_owner -d marketplace",
+    "db:dev-password": "docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U app_owner -d marketplace -c \"ALTER ROLE app_api PASSWORD 'app_api_local'\"",
     "migrate": "pnpm -F @chula-marketplace/db migrate",
     "migrate:status": "pnpm -F @chula-marketplace/db migrate:status",
     "migrate:rollback": "pnpm -F @chula-marketplace/db migrate:rollback",
     "migrate:new": "pnpm -F @chula-marketplace/db migrate:new"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2"
   }
 }

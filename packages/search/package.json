@@ -1,0 +1,24 @@
+{
+  "name": "@chula-marketplace/search",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Meilisearch index for the Chula dorm marketplace: settings, scoped API keys, setup, tests",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./settings.json": "./settings.json",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "meilisearch": "^0.63.0",
+    "testcontainers": "^12.2.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

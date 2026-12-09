@@ -1,4 +1,4 @@
--- Roles and grants (LLD §3.3). app_owner (the container's superuser) owns every table and runs
+-- Roles and grants. app_owner (the container's superuser) owns every table and runs
 -- migrations, the nightly job and restores. app_api gets only what the API needs:
 --   * it can't UPDATE or DELETE access_logs (Computer Crime Act record),
 --   * it can't read erasures,

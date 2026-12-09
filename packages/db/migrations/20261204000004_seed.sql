@@ -1,5 +1,5 @@
--- Reference data (LLD §3.4). Names are editable later; confirm the official English building names.
--- short_name_th is the chip label under a heading; everything else uses name_th (LLD §11.8).
+-- Reference data. Names are editable later; confirm the official English building names.
+-- short_name_th is the chip label under a heading; everything else uses name_th.
 
 -- migrate:up
 
@@ -11,7 +11,7 @@ INSERT INTO categories (slug, name_th, short_name_th, name_en, sort_order) VALUE
   ('clothing',    'เสื้อผ้าและเครื่องประดับ',  'เสื้อผ้า',        'Clothing & Accessories', 5),
   ('shoes',       'รองเท้า',                   'รองเท้า',        'Shoes',                  6),
   ('bags',        'กระเป๋า',                   'กระเป๋า',        'Bags',                   7),
-  ('beauty',      'ความงามและของใช้ส่วนตัว',   'ความงาม',        'Beauty & Personal Care', 8),  -- facial foam, skincare, shampoo; prescription creams stay prohibited (HLD §3.6)
+  ('beauty',      'ความงามและของใช้ส่วนตัว',   'ความงาม',        'Beauty & Personal Care', 8),  -- facial foam, skincare, shampoo; prescription creams stay prohibited
   ('kitchen',     'ของใช้ในครัว',              'ของใช้ในครัว',   'Kitchenware',            9),
   ('sports',      'กีฬาและนันทนาการ',          'กีฬา',           'Sports & Leisure',       10),
   ('other',       'อื่น ๆ',                    'อื่น ๆ',          'Other',                  99);

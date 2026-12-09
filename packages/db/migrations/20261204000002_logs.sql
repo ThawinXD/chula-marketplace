@@ -1,4 +1,4 @@
--- Log tables (LLD §3.2). access_logs is the Computer Crime Act record: range-partitioned by month
+-- Log tables. access_logs is the Computer Crime Act record: range-partitioned by month
 -- so retention can drop whole partitions. analytics_events is anonymous (never a user ID or IP)
 -- and is deleted nightly, because 30-day retention is too fine for monthly partitions.
 
@@ -29,7 +29,7 @@ CREATE TABLE analytics_events (                         -- anonymous: never a us
 CREATE INDEX analytics_events_time ON analytics_events (created_at);
 
 -- Creates this month's and the next two months' partitions, and drops partitions whose
--- upper bound is more than 90 days old, so every row is kept at least 90 days (HLD §5.2).
+-- upper bound is more than 90 days old, so every row is kept at least 90 days.
 -- Runs in UTC whatever the caller's session time zone, so partition bounds are always
 -- UTC month starts and never overlap or leave gaps.
 CREATE FUNCTION maintain_access_log_partitions() RETURNS void

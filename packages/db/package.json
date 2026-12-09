@@ -2,22 +2,17 @@
   "name": "@chula-marketplace/db",
   "version": "0.1.0",
   "private": true,
-  "description": "PostgreSQL 17 schema, migrations and seed data for the Chula dorm marketplace (LLD §3)",
+  "description": "PostgreSQL 17 schema, migrations and seed data for the Chula dorm marketplace",
   "license": "MIT",
   "type": "module",
   "exports": {
     "./testing": "./tests/helpers/db.ts"
   },
   "scripts": {
-    "db:start": "docker compose up -d --wait postgres",
-    "db:stop": "docker compose down",
-    "db:reset": "docker compose down -v && docker compose up -d --wait postgres && dbmate --migrations-dir migrations up && pnpm db:dev-password",
-    "db:dev-password": "docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U app_owner -d marketplace -c \"ALTER ROLE app_api PASSWORD 'app_api_local'\"",
-    "db:psql": "docker compose exec postgres psql -U app_owner -d marketplace",
-    "migrate": "dbmate --migrations-dir migrations up",
-    "migrate:status": "dbmate --migrations-dir migrations status",
-    "migrate:rollback": "dbmate --migrations-dir migrations rollback",
-    "migrate:new": "dbmate --migrations-dir migrations new",
+    "migrate": "dbmate --env-file ../../.env --migrations-dir migrations up",
+    "migrate:status": "dbmate --env-file ../../.env --migrations-dir migrations status",
+    "migrate:rollback": "dbmate --env-file ../../.env --migrations-dir migrations rollback",
+    "migrate:new": "dbmate --env-file ../../.env --migrations-dir migrations new",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

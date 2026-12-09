@@ -1,4 +1,4 @@
-// Derived listing phases (LLD §3.1 item_phases, HLD §3.3) and access-log partition upkeep (LLD §3.2).
+// Derived listing phases (the item_phases view) and access-log partition upkeep.
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertItem, insertUser, startDatabase, type TestDatabase } from './helpers/db.js';

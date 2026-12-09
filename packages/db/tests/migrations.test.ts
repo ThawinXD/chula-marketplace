@@ -45,7 +45,7 @@ describe('dbmate', () => {
     expect(status).toContain('Pending: 0');
   });
 
-  it('creates every table from LLD §3.1 and §3.2', async () => {
+  it('creates every table', async () => {
     expect(await userTables()).toEqual(
       [
         'access_logs', 'analytics_events', 'announcements', 'categories', 'dorm_buildings', 'erasures',
@@ -69,7 +69,7 @@ describe('dbmate', () => {
   });
 });
 
-describe('seed data (LLD §3.4)', () => {
+describe('seed data', () => {
   it('has the 11 categories in display order, with "other" last', async () => {
     const { rows } = await c.query<{ slug: string }>(`SELECT slug FROM categories ORDER BY sort_order`);
     expect(rows.map((r) => r.slug)).toEqual([

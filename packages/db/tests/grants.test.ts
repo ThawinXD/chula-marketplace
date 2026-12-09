@@ -1,4 +1,4 @@
-// What the API's database role may and may not do (LLD §3.3, §14 test 6).
+// What the API's database role may and may not do.
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

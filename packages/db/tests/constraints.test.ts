@@ -1,4 +1,4 @@
-// Invariants the database enforces (LLD §3.5), and the database half of LLD §14 tests 7, 8, 17 and 19.
+// Invariants the database enforces.
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -102,7 +102,7 @@ describe('items', () => {
     );
   });
 
-  it('rejects contact links on an ended listing unless it is on legal hold (LLD §14 test 7)', async () => {
+  it('rejects contact links on an ended listing unless it is on legal hold', async () => {
     const id = await insertItem(c, seller);
     await c.query(`UPDATE items SET status = 'SOLD', ended_at = NOW(), contact_links = NULL WHERE id = $1`, [id]);
     await expectPgError(
@@ -118,14 +118,14 @@ describe('items', () => {
       'items_ended_have_no_contacts',
     );
 
-    // A held listing may keep them (evidence for a scam report, LLD §6.14).
+    // A held listing may keep them (evidence for a scam report).
     const held = await insertItem(c, seller, {
       legal_hold: true, legal_hold_reason: 'SCAM_EVIDENCE', legal_hold_since: new Date(),
     });
     await c.query(`UPDATE items SET status = 'REMOVED_BY_ADMIN', removal_reason = 'SCAM', ended_at = NOW() WHERE id = $1`, [held]);
   });
 
-  it('requires a removal reason exactly for admin removals (LLD §14 test 8)', async () => {
+  it('requires a removal reason exactly for admin removals', async () => {
     const id = await insertItem(c, seller);
     await expectPgError(
       c.query(`UPDATE items SET status = 'REMOVED_BY_ADMIN', ended_at = NOW(), contact_links = NULL WHERE id = $1`, [id]),
@@ -143,7 +143,7 @@ describe('items', () => {
     );
   });
 
-  it('requires a reason and a start time for every legal hold (LLD §14 test 17)', async () => {
+  it('requires a reason and a start time for every legal hold', async () => {
     const id = await insertItem(c, seller);
     await expectPgError(
       c.query(`UPDATE items SET legal_hold = TRUE WHERE id = $1`, [id]),
@@ -279,7 +279,7 @@ describe('takedown register', () => {
   });
 });
 
-describe('announcements (LLD §6.15, §14 test 19)', () => {
+describe('announcements', () => {
   // Each test uses its own far-future window so tests don't overlap one another.
   let base = 400;
   const nextWindow = () => {

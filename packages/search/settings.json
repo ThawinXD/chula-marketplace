@@ -1,0 +1,10 @@
+{
+  "searchableAttributes": ["title", "tags", "description"],
+  "filterableAttributes": ["status", "expiresAtUnix", "categoryId", "dormBuildingId", "tags", "priceThb"],
+  "sortableAttributes": ["publishedAtUnix", "priceThb"],
+  "displayedAttributes": ["id", "title", "priceThb", "categoryId", "dormBuildingId", "coverImageBaseUrl", "sellerVerified", "publishedAtUnix"],
+  "localizedAttributes": [
+    { "attributePatterns": ["title", "description", "tags"], "locales": ["tha", "eng"] }
+  ],
+  "pagination": { "maxTotalHits": 1000 }
+}

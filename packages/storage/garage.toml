@@ -1,0 +1,24 @@
+# Garage, single node. Used by production, local development and the tests.
+#
+# The RPC secret is never in this file. Garage reads it from the environment instead:
+#   production   GARAGE_RPC_SECRET_FILE=/run/secrets/garage_rpc_secret  (a chmod 600 file)
+#   development  GARAGE_RPC_SECRET=<64 hex digits>                      (.env)
+# The environment is used because bind-mounted files on Windows look world-readable, which Garage refuses.
+
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "lmdb"
+replication_factor = 1
+rpc_bind_addr = "[::]:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.internal"
+
+# Serves the images bucket publicly to anyone who asks with Host: img.<domain>. It serves objects
+# but never lists them; buckets without website access enabled are never served here.
+[s3_web]
+bind_addr = "[::]:3902"
+root_domain = ".web.internal"
+index = "index.html"

@@ -1,6 +1,6 @@
 # chula-marketplace
 
-A secondhand marketplace for Chulalongkorn University dorm students. The UI is mainly in Thai and payment happens off-platform. The design lives in the High-Level and Low-Level Design documents (HLD v2, LLD v1); this repository follows the layout in LLD §2.1.
+A secondhand marketplace for Chulalongkorn University dorm students. The UI is mainly in Thai and payment happens off-platform.
 
 ## Layout
 
@@ -9,24 +9,70 @@ A secondhand marketplace for Chulalongkorn University dorm students. The UI is m
 | `apps/web` | Next.js App Router on Vercel, acting as the BFF | Not started |
 | `apps/api` | Fastify API on the home server, behind Cloudflare Tunnel | Not started |
 | `packages/shared` | Zod schemas, error codes, limits and status constants used by web and API | Not started |
-| [`packages/db`](packages/db) | PostgreSQL 17 migrations, seed data and their tests | Done (LLD §3) |
-| `infra/` | Home-server Docker Compose, Garage, Meilisearch, cron, backups | Not started |
+| [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, tests | Done |
+| [`packages/storage`](packages/storage) | Garage (S3) for photos: config, bucket and key setup, tests | Done |
+| [`packages/search`](packages/search) | Meilisearch for Thai search: index settings, scoped keys, setup, tests | Done |
+| `infra/` | Home-server production compose, Cloudflare Tunnel, cron, backups | Not started |
+| `docker-compose.yml` | Local development stack: Postgres, Garage and Meilisearch | Done |
 
 ## Requirements
 
-* Node.js 24 (`.nvmrc`). If your default is older, run `nvm use 24` first: Vitest 5 and Testcontainers need Node 22 or newer.
-* pnpm (version pinned in `package.json`)
-* Docker Desktop, running (local database and the integration tests)
+* **Node.js 24** (`.nvmrc`). Vitest 5 and Testcontainers need Node 22 or newer.
+* **pnpm** (version pinned in `package.json`).
+* **Docker**, running:
+  * Windows and macOS: Docker Desktop.
+  * Linux: Docker Engine with the Compose plugin. Your user must be able to run `docker` without `sudo` (in the `docker` group, or rootless Docker), because the tests talk to the Docker socket directly.
+
+## Getting started
+
+The `pnpm` commands are the same on every system; only switching Node versions differs.
+
+Windows (PowerShell, with nvm-windows):
+
+```powershell
+nvm use 24
+pnpm install
+pnpm dev:env      # create .env with random local-only secrets
+pnpm dev:up       # start Postgres, Garage and Meilisearch
+pnpm dev:setup    # migrate, set the app_api password, create buckets, index and keys
+```
+
+Linux / macOS (bash or zsh, with nvm):
+
+```bash
+nvm install       # reads .nvmrc
+nvm use
+pnpm install
+pnpm dev:env      # create .env with random local-only secrets
+pnpm dev:up       # start Postgres, Garage and Meilisearch
+pnpm dev:setup    # migrate, set the app_api password, create buckets, index and keys
+```
+
+`pnpm dev:setup` is safe to run again, and prints the two Meilisearch keys the API needs (`MEILI_SEARCH_KEY`, `MEILI_WRITE_KEY`).
+
+Local services, all on this machine only:
+
+| Service | Address | Production equivalent |
+| :--- | :--- | :--- |
+| PostgreSQL | `127.0.0.1:55432`, database `marketplace`. The API uses `app_api` / `app_api_local` | `postgres:5432` on the server network |
+| Garage S3 API | `http://127.0.0.1:3900` | `http://garage:3900`, and `https://upload.<domain>` for browser uploads |
+| Garage images | `http://img.localhost:3902/items/...` | `https://img.<domain>/items/...` |
+| Meilisearch | `http://127.0.0.1:7700` (search preview in the browser) | `http://meilisearch:7700` |
 
 ## Commands
 
-```powershell
-pnpm install
-pnpm typecheck     # every package
-pnpm test          # every package; the database tests start Postgres 17 containers
-```
+| Command | What it does |
+| :--- | :--- |
+| `pnpm typecheck` | Type-check every package |
+| `pnpm test` | Run every package's tests against real Postgres 17, Garage and Meilisearch containers |
+| `pnpm -F @chula-marketplace/storage test` | Run one package's tests |
+| `pnpm dev:up` / `pnpm dev:down` | Start or stop the local stack (data is kept in Docker volumes) |
+| `pnpm dev:reset` | Delete all local data, then start and set up again |
+| `pnpm db:psql` | Open `psql` as `app_owner` |
+| `pnpm migrate`, `pnpm migrate:status`, `pnpm migrate:rollback` | Apply, list or undo migrations |
+| `pnpm migrate:new <name>` | Create a new migration in `packages/db/migrations/` |
 
-Database commands (`pnpm db:start`, `pnpm migrate`, `pnpm migrate:new <name>`, …) are described in [packages/db/README.md](packages/db/README.md).
+If another project already uses one of these ports, change `POSTGRES_PORT` (and the port in `DATABASE_URL`) in `.env`, or the port mappings in `docker-compose.yml`.
 
 ## License
 

@@ -1,0 +1,24 @@
+{
+  "name": "@chula-marketplace/storage",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Garage object storage for the Chula dorm marketplace: config, bucket and key setup, tests",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/s3-presigned-post": "^3.1186.0",
+    "@types/node": "^24.19.4",
+    "testcontainers": "^12.2.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
