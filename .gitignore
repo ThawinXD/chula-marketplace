@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+*.log
+
+# Local secrets. Commit .env.example instead.
+.env
+.env.*
+!.env.example
+
+# Database dumps hold personal data; never commit them.
+*.dump
+*.sql.gz

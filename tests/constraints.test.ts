@@ -1,0 +1,375 @@
+// Invariants the database enforces (LLD §3.5), and the database half of LLD §14 tests 7, 8, 17 and 19.
+import { randomUUID } from 'node:crypto';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  CHECK_VIOLATION,
+  EXCLUSION_VIOLATION,
+  UNIQUE_VIOLATION,
+  expectPgError,
+  insertItem,
+  insertRow,
+  insertUser,
+  startDatabase,
+  type TestDatabase,
+} from './helpers/db.js';
+
+let db: TestDatabase;
+let c: pg.Client;
+
+beforeAll(async () => {
+  db = await startDatabase();
+  c = await db.connect();
+});
+
+afterAll(async () => {
+  await c?.end();
+  await db?.container.stop();
+});
+
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+const inDays = (d: number) => new Date(Date.now() + d * DAY);
+
+describe('users', () => {
+  it('lets an erasure clear every personal field (users_deleted_have_no_pii)', async () => {
+    const id = await insertUser(c, { custom_name: 'นัท', default_contact_links: { line: 'nat.s' } });
+    await c.query(
+      `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+         custom_name = NULL, default_dorm_building_id = NULL, default_contact_links = NULL,
+         avatar_url = NULL, status = 'DELETED', deleted_at = NOW()
+       WHERE id = $1`,
+      [id],
+    );
+  });
+
+  it('rejects a deleted user that still has personal data', async () => {
+    const id = await insertUser(c);
+    await expectPgError(
+      c.query(`UPDATE users SET google_id = NULL, status = 'DELETED', deleted_at = NOW() WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'users_deleted_have_no_pii',
+    );
+  });
+
+  it('rejects a live user without a Google identity', async () => {
+    await expectPgError(insertUser(c, { google_id: null }), CHECK_VIOLATION, 'users_live_have_identity');
+  });
+
+  it('requires a ban reason exactly while banned', async () => {
+    const id = await insertUser(c);
+    await expectPgError(
+      c.query(`UPDATE users SET status = 'BANNED' WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'users_banned_have_reason',
+    );
+    await c.query(`UPDATE users SET status = 'BANNED', banned_reason = 'SCAM' WHERE id = $1`, [id]);
+    await expectPgError(
+      c.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'users_banned_have_reason',
+    );
+  });
+
+  it('counts name lengths in code points', async () => {
+    // 'ที่' is three code points but one grapheme, so 7 × 'ที่' = 21 code points > 20.
+    await expectPgError(insertUser(c, { custom_name: 'ที่'.repeat(7) }), CHECK_VIOLATION, 'users_custom_name_check');
+    await insertUser(c, { custom_name: 'ที่'.repeat(6) + 'ab' });
+  });
+});
+
+describe('items', () => {
+  let seller: string;
+  beforeAll(async () => {
+    seller = await insertUser(c);
+  });
+
+  it('rejects a live listing without contact links', async () => {
+    await expectPgError(insertItem(c, seller, { contact_links: null }), CHECK_VIOLATION, 'items_live_have_contacts');
+  });
+
+  it('requires ended_at exactly when the status is final', async () => {
+    const id = await insertItem(c, seller);
+    await expectPgError(
+      c.query(`UPDATE items SET status = 'SOLD', contact_links = NULL WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'items_ended_iff_final',
+    );
+    await expectPgError(
+      insertItem(c, seller, { ended_at: new Date() }),
+      CHECK_VIOLATION,
+      'items_ended_iff_final',
+    );
+  });
+
+  it('rejects contact links on an ended listing unless it is on legal hold (LLD §14 test 7)', async () => {
+    const id = await insertItem(c, seller);
+    await c.query(`UPDATE items SET status = 'SOLD', ended_at = NOW(), contact_links = NULL WHERE id = $1`, [id]);
+    await expectPgError(
+      c.query(`UPDATE items SET contact_links = '{"line":"nat.s"}' WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'items_ended_have_no_contacts',
+    );
+    // Ending a listing without clearing its links fails too.
+    const live = await insertItem(c, seller);
+    await expectPgError(
+      c.query(`UPDATE items SET status = 'REMOVED', ended_at = NOW() WHERE id = $1`, [live]),
+      CHECK_VIOLATION,
+      'items_ended_have_no_contacts',
+    );
+
+    // A held listing may keep them (evidence for a scam report, LLD §6.14).
+    const held = await insertItem(c, seller, {
+      legal_hold: true, legal_hold_reason: 'SCAM_EVIDENCE', legal_hold_since: new Date(),
+    });
+    await c.query(`UPDATE items SET status = 'REMOVED_BY_ADMIN', removal_reason = 'SCAM', ended_at = NOW() WHERE id = $1`, [held]);
+  });
+
+  it('requires a removal reason exactly for admin removals (LLD §14 test 8)', async () => {
+    const id = await insertItem(c, seller);
+    await expectPgError(
+      c.query(`UPDATE items SET status = 'REMOVED_BY_ADMIN', ended_at = NOW(), contact_links = NULL WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'items_removed_have_reason',
+    );
+    await expectPgError(
+      c.query(`UPDATE items SET status = 'SOLD', ended_at = NOW(), contact_links = NULL, removal_reason = 'SPAM' WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'items_removed_have_reason',
+    );
+    await c.query(
+      `UPDATE items SET status = 'REMOVED_BY_ADMIN', ended_at = NOW(), contact_links = NULL, removal_reason = 'SELLER_BANNED' WHERE id = $1`,
+      [id],
+    );
+  });
+
+  it('requires a reason and a start time for every legal hold (LLD §14 test 17)', async () => {
+    const id = await insertItem(c, seller);
+    await expectPgError(
+      c.query(`UPDATE items SET legal_hold = TRUE WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'items_hold_has_reason',
+    );
+    await expectPgError(
+      c.query(`UPDATE items SET legal_hold = TRUE, legal_hold_reason = 'BAN_REVIEW' WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'items_hold_has_reason',
+    );
+    await expectPgError(
+      c.query(`UPDATE items SET legal_hold_reason = 'BAN_REVIEW', legal_hold_since = NOW() WHERE id = $1`, [id]),
+      CHECK_VIOLATION,
+      'items_hold_has_reason',
+    );
+    await c.query(`UPDATE items SET legal_hold = TRUE, legal_hold_reason = 'BAN_REVIEW', legal_hold_since = NOW() WHERE id = $1`, [id]);
+  });
+
+  it('counts the title in code points (3–80)', async () => {
+    const eighty = 'ที่'.repeat(26) + 'ab'; // 26 × 3 + 2 = 80 code points, 28 graphemes
+    await insertItem(c, seller, { title: eighty });
+    await expectPgError(insertItem(c, seller, { title: eighty + 'c' }), CHECK_VIOLATION, 'items_title_check');
+    await expectPgError(insertItem(c, seller, { title: 'ab' }), CHECK_VIOLATION, 'items_title_check');
+  });
+
+  it('keeps prices between 0 and 1,000,000 THB', async () => {
+    await insertItem(c, seller, { price_thb: 0 });
+    await expectPgError(insertItem(c, seller, { price_thb: -1 }), CHECK_VIOLATION, 'items_price_thb_check');
+    await expectPgError(insertItem(c, seller, { price_thb: 1_000_001 }), CHECK_VIOLATION, 'items_price_thb_check');
+  });
+
+  it('only accepts JSON objects as contact links', async () => {
+    await expectPgError(insertItem(c, seller, { contact_links: ['nat.s'] }), CHECK_VIOLATION, 'items_contact_links_check');
+  });
+});
+
+describe('images and profile photos', () => {
+  let item: string;
+  let user: string;
+  beforeAll(async () => {
+    user = await insertUser(c);
+    item = await insertItem(c, user);
+  });
+
+  function image(fields: Record<string, unknown> = {}) {
+    const id = randomUUID();
+    return insertRow(c, 'item_images', {
+      id, item_id: item, object_key: `items/${item}/${id}-full.webp`, thumb_key: `items/${item}/${id}-thumb.webp`,
+      width: 1600, height: 1200, display_order: 1, ...fields,
+    });
+  }
+
+  it('requires a retry time for a pending purge and a timestamp for a finished one', async () => {
+    await expectPgError(image({ purge_status: 'PENDING' }), CHECK_VIOLATION, 'item_images_pending_scheduled');
+    await expectPgError(image({ purge_status: 'PURGED' }), CHECK_VIOLATION, 'item_images_purged_stamped');
+    await expectPgError(image({ purged_at: new Date() }), CHECK_VIOLATION, 'item_images_purged_stamped');
+    await image({ purge_status: 'PENDING', next_attempt_at: new Date() });
+  });
+
+  it('allows at most 3 images per listing by display order', async () => {
+    await expectPgError(image({ display_order: 4 }), CHECK_VIOLATION, 'item_images_display_order_check');
+  });
+
+  it('allows one current profile photo per user (user_avatars_one_current)', async () => {
+    const avatar = () => {
+      const id = randomUUID();
+      return insertRow(c, 'user_avatars', { id, user_id: user, object_key: `avatars/${id}.webp` });
+    };
+    const first = await avatar();
+    await expectPgError(avatar(), UNIQUE_VIOLATION, 'user_avatars_one_current');
+
+    // Replacing: the old photo moves to the purge queue in the same transaction.
+    await c.query('BEGIN');
+    await c.query(`UPDATE user_avatars SET purge_status = 'PENDING', next_attempt_at = NOW() WHERE id = $1`, [first]);
+    await avatar();
+    await c.query('COMMIT');
+  });
+});
+
+describe('reports', () => {
+  it('allows one report per reporter per listing, but any number from erased reporters', async () => {
+    const seller = await insertUser(c);
+    const reporter = await insertUser(c);
+    const item = await insertItem(c, seller);
+    const report = (reporterId: string | null) =>
+      insertRow(c, 'reports', { item_id: item, reporter_id: reporterId, reason: 'SCAM', counts_toward_autohide: true });
+
+    await report(reporter);
+    await expectPgError(report(reporter), UNIQUE_VIOLATION, 'reports_one_per_reporter');
+    await report(null);
+    await report(null);
+  });
+});
+
+describe('takedown register', () => {
+  const takedown = (fields: Record<string, unknown> = {}) =>
+    insertRow(c, 'takedown_requests', {
+      received_at: new Date(), channel: 'EMAIL', requester: 'RIGHTS_HOLDER', grounds: 'IP_INFRINGEMENT',
+      reference: 'Re: listing copy of textbook', item_id: randomUUID(), item_title: 'ชีทสรุป Calculus',
+      recorded_by: randomUUID(), ...fields,
+    });
+
+  it('numbers requests TD-0001, TD-0002, …', async () => {
+    const id = await takedown();
+    const { rows } = await c.query<{ code: string }>(`SELECT code FROM takedown_requests WHERE id = $1`, [id]);
+    expect(rows[0]!.code).toMatch(/^TD-\d{4}$/);
+  });
+
+  it('records who decided and when exactly once a request is decided', async () => {
+    await expectPgError(takedown({ status: 'REMOVED' }), CHECK_VIOLATION, 'takedowns_decided_once');
+    await expectPgError(
+      takedown({ decided_at: new Date(), decided_by: randomUUID() }),
+      CHECK_VIOLATION,
+      'takedowns_decided_once',
+    );
+    await takedown({ status: 'REMOVED', decided_at: new Date(), decided_by: randomUUID() });
+  });
+
+  it('requires a reason exactly for rejections', async () => {
+    const decided = { decided_at: new Date(), decided_by: randomUUID() };
+    await expectPgError(takedown({ status: 'REJECTED', ...decided }), CHECK_VIOLATION, 'takedowns_rejects_have_reason');
+    await expectPgError(
+      takedown({ status: 'REMOVED', reject_reason: 'OTHER', ...decided }),
+      CHECK_VIOLATION,
+      'takedowns_rejects_have_reason',
+    );
+    await takedown({ status: 'REJECTED', reject_reason: 'NOT_UNLAWFUL', ...decided });
+  });
+
+  it('caps the reference at 120 code points', async () => {
+    await expectPgError(takedown({ reference: 'x'.repeat(121) }), CHECK_VIOLATION, 'takedown_requests_reference_check');
+  });
+});
+
+describe('announcements (LLD §6.15, §14 test 19)', () => {
+  // Each test uses its own far-future window so tests don't overlap one another.
+  let base = 400;
+  const nextWindow = () => {
+    base += 40;
+    return { starts_at: inDays(base), ends_at: inDays(base + 3) };
+  };
+  const announce = (fields: Record<string, unknown> = {}, client: pg.Client = c) =>
+    insertRow(client, 'announcements', {
+      message: 'ระบบจะปิดปรับปรุงคืนวันเสาร์ 22:00–23:00 น.', tone: 'WARNING', dismissible: false,
+      created_by: randomUUID(), ...nextWindow(), ...fields,
+    });
+
+  it('rejects a window that overlaps a live or scheduled one', async () => {
+    const window = nextWindow();
+    const first = await announce(window);
+    await expectPgError(
+      announce({ starts_at: new Date(window.starts_at.getTime() + DAY), ends_at: new Date(window.ends_at.getTime() + DAY) }),
+      EXCLUSION_VIOLATION,
+      'announcements_one_at_a_time',
+    );
+    // Back to back is fine: the window is [starts_at, ends_at).
+    await announce({ starts_at: window.ends_at, ends_at: new Date(window.ends_at.getTime() + DAY) });
+    expect(first).toBeTruthy();
+  });
+
+  it('lets a cancelled announcement free its window', async () => {
+    const window = nextWindow();
+    const first = await announce(window);
+    await c.query(`UPDATE announcements SET cancelled_at = NOW(), ended_by = created_by WHERE id = $1`, [first]);
+    await announce(window);
+  });
+
+  it('keeps exactly one of two overlapping announcements created at once', async () => {
+    const window = nextWindow();
+    const [a, b] = [await db.connect(), await db.connect()];
+    try {
+      await a.query('BEGIN');
+      await b.query('BEGIN');
+      await announce(window, a);
+      const second = announce(window, b); // blocks until a commits
+      second.catch(() => {}); // it may fail before the assertion below attaches its handler
+      await a.query('COMMIT');
+      await expectPgError(second, EXCLUSION_VIOLATION, 'announcements_one_at_a_time');
+      await b.query('ROLLBACK');
+    } finally {
+      await a.end();
+      await b.end();
+    }
+    const { rows } = await c.query(
+      `SELECT 1 FROM announcements WHERE starts_at = $1 AND cancelled_at IS NULL`,
+      [window.starts_at],
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('limits the message to one line of at most 120 code points', async () => {
+    await announce({ message: 'ก'.repeat(120) });
+    await expectPgError(announce({ message: 'ก'.repeat(121) }), CHECK_VIOLATION, 'announcements_message_check');
+    await expectPgError(announce({ message: 'บรรทัดแรก\nบรรทัดสอง' }), CHECK_VIOLATION, 'announcements_message_check');
+    await expectPgError(announce({ message: 'บรรทัดแรก\rบรรทัดสอง' }), CHECK_VIOLATION, 'announcements_message_check');
+    await expectPgError(announce({ message: '' }), CHECK_VIOLATION, 'announcements_message_check');
+  });
+
+  it.each(['https://www.chula.ac.th/news', '/sell', '/items/123'])('accepts the link %s', async (link) => {
+    await announce({ link_url: link });
+  });
+
+  it.each(['javascript:alert(1)', '//evil.example', '/\\evil.example', 'http://example.com', `https://${'a'.repeat(200)}`])(
+    'rejects the link %s',
+    async (link) => {
+      await expectPgError(announce({ link_url: link }), CHECK_VIOLATION, 'announcements_link_url_check');
+    },
+  );
+
+  it('limits the window to 30 days and requires it to end after it starts', async () => {
+    const start = inDays(2000);
+    await expectPgError(
+      announce({ starts_at: start, ends_at: new Date(start.getTime() + 30 * DAY + 1000) }),
+      CHECK_VIOLATION,
+      'announcements_window',
+    );
+    await expectPgError(announce({ starts_at: start, ends_at: start }), CHECK_VIOLATION, 'announcements_window');
+  });
+
+  it('only allows cancelling before the start', async () => {
+    const window = nextWindow();
+    await expectPgError(
+      announce({ ...window, cancelled_at: new Date(window.starts_at.getTime() + HOUR) }),
+      CHECK_VIOLATION,
+      'announcements_cancel_before_start',
+    );
+  });
+});
