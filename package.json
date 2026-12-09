@@ -1,8 +1,8 @@
 {
-  "name": "chula-marketplace-database",
+  "name": "chula-marketplace",
   "version": "0.1.0",
   "private": true,
-  "description": "PostgreSQL 17 schema, migrations and seed data for the Chula dorm marketplace (LLD §3)",
+  "description": "Secondhand marketplace for Chulalongkorn University dorm students",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.10.1",
@@ -10,25 +10,16 @@
     "node": ">=24"
   },
   "scripts": {
-    "db:start": "docker compose up -d --wait postgres",
-    "db:stop": "docker compose down",
-    "db:reset": "docker compose down -v && docker compose up -d --wait postgres && dbmate up && pnpm db:dev-password",
-    "db:dev-password": "docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U app_owner -d marketplace -c \"ALTER ROLE app_api PASSWORD 'app_api_local'\"",
-    "db:psql": "docker compose exec postgres psql -U app_owner -d marketplace",
-    "migrate": "dbmate up",
-    "migrate:status": "dbmate status",
-    "migrate:rollback": "dbmate rollback",
-    "migrate:new": "dbmate new",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
-  },
-  "devDependencies": {
-    "@testcontainers/postgresql": "^12.2.2",
-    "@types/node": "^24.19.4",
-    "@types/pg": "^8.23.1",
-    "dbmate": "^2.38.2",
-    "pg": "^8.23.1",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:start": "pnpm -F @chula-marketplace/db db:start",
+    "db:stop": "pnpm -F @chula-marketplace/db db:stop",
+    "db:reset": "pnpm -F @chula-marketplace/db db:reset",
+    "db:psql": "pnpm -F @chula-marketplace/db db:psql",
+    "db:dev-password": "pnpm -F @chula-marketplace/db db:dev-password",
+    "migrate": "pnpm -F @chula-marketplace/db migrate",
+    "migrate:status": "pnpm -F @chula-marketplace/db migrate:status",
+    "migrate:rollback": "pnpm -F @chula-marketplace/db migrate:rollback",
+    "migrate:new": "pnpm -F @chula-marketplace/db migrate:new"
   }
 }

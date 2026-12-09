@@ -1,3 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Native build scripts these dev dependencies ship but don't need (Testcontainers' optional SSH
+# support and a protobufjs version check). pnpm refuses to install until each is decided.
 allowBuilds:
   cpu-features: false
   protobufjs: false

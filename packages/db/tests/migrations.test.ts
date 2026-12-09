@@ -2,9 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startDatabase, type TestDatabase } from './helpers/db.js';
+import { migrationsDir, startDatabase, type TestDatabase } from './helpers/db.js';
 
-const migrationsDir = path.resolve(import.meta.dirname, '..', 'db', 'migrations');
 const migrationFiles = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
 
 let db: TestDatabase;

@@ -6,8 +6,6 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "noEmit": true,
-    "types": ["node"]
-  },
-  "include": ["tests/**/*.ts", "vitest.config.ts"]
+    "noEmit": true
+  }
 }

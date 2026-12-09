@@ -6,9 +6,14 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import pg from 'pg';
 import { expect } from 'vitest';
 
+// Exported as @chula-marketplace/db/testing, so the API's integration tests get the same
+// migrated database. Paths are absolute so it works from any package's working directory.
 const require = createRequire(import.meta.url);
 const dbmateCli = path.join(path.dirname(require.resolve('dbmate/package.json')), 'dist', 'cli.js');
-const repoRoot = path.resolve(import.meta.dirname, '..', '..');
+const packageRoot = path.resolve(import.meta.dirname, '..', '..');
+
+/** The migrations folder (packages/db/migrations). */
+export const migrationsDir = path.join(packageRoot, 'migrations');
 
 export interface TestDatabase {
   container: StartedPostgreSqlContainer;
@@ -38,11 +43,12 @@ export async function startDatabase(): Promise<TestDatabase> {
       return client;
     },
     dbmate(...args) {
-      // --url and --no-dump-schema override anything in a local .env file.
-      return execFileSync(process.execPath, [dbmateCli, '--url', url, '--no-dump-schema', ...args], {
-        cwd: repoRoot,
-        encoding: 'utf8',
-      });
+      // The flags override anything in a local .env file.
+      return execFileSync(
+        process.execPath,
+        [dbmateCli, '--url', url, '--migrations-dir', migrationsDir, '--no-dump-schema', ...args],
+        { cwd: packageRoot, encoding: 'utf8' },
+      );
     },
   };
   db.dbmate('up');
