@@ -9,7 +9,10 @@ import { buildBackupImage, infraDir, run } from './helpers.ts';
 let box: StartedTestContainer;
 const dir = '/srv/marketplace/infra';
 const sh = (script: string) => run(box, ['bash', '-c', `cd ${dir} && ${script}`]);
-const files = ['.env.postgres', '.env.meili', '.env.backup', 'secrets/garage_rpc_secret', 'secrets/restic_password'];
+const files = [
+  '.env.postgres', '.env.meili', '.env.backup', '.env.alerts', '.env.cloudflared',
+  'secrets/garage_rpc_secret', 'secrets/restic_password',
+];
 
 beforeAll(async () => {
   const image = buildBackupImage();
@@ -32,6 +35,8 @@ describe('init-secrets.sh', () => {
     expect(result.exitCode, result.output).toBe(0);
     expect(result.stdout).toContain('break-glass record');
     expect(result.stdout).toContain('Fill in RESTIC_REPOSITORY');
+    expect(result.stdout).toContain('Discord webhook URL in .env.alerts');
+    expect(result.stdout).toContain('COMPOSE_PROFILES=tunnel');
 
     const modes = await sh(`stat -c '%a %n' secrets ${files.join(' ')}`);
     expect(modes.stdout.trim().split('\n')).toEqual(['700 secrets', ...files.map((f) => `600 ${f}`)]);

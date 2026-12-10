@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Posts a message to the admin webhook, a Discord webhook URL.
+#   bash bin/notify "<message>"
+# The URL comes from ADMIN_ALERT_WEBHOOK_URL, or else from .env.alerts in the current directory.
+#
+# The webhook is a third-party service, so a message must never carry job output or anything else
+# that could hold personal data: job names, exit codes, times and file paths only.
+set -euo pipefail
+
+message="${1:?usage: notify <message>}"
+
+url="${ADMIN_ALERT_WEBHOOK_URL:-}"
+if [[ -z "$url" && -f .env.alerts ]]; then
+  url="$(sed -n 's/^ADMIN_ALERT_WEBHOOK_URL=//p' .env.alerts | tail -n 1)"
+  url="${url%\"}"; url="${url#\"}"
+fi
+if [[ -z "$url" ]]; then
+  echo "notify: ADMIN_ALERT_WEBHOOK_URL is not set, so this alert went nowhere: $message" >&2
+  exit 1
+fi
+
+# The message as a JSON string: escape backslashes and quotes, turn line breaks into \n.
+json="$(printf '%s' "$message" | tr -d '\r' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g' \
+  | awk 'BEGIN { ORS = "" } NR > 1 { print "\\n" } { print }')"
+
+curl -fsS --max-time 20 --retry 3 -H 'Content-Type: application/json' \
+  --data-binary "{\"content\":\"$json\"}" "$url" > /dev/null

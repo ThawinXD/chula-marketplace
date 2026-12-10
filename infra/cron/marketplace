@@ -1,0 +1,16 @@
+# The marketplace's scheduled jobs. bin/install-cron.sh installs this as /etc/cron.d/marketplace,
+# with this checkout's path and the user that runs docker compose in place of /srv/marketplace and
+# "deploy". Times are the server's local time, which should be Asia/Bangkok.
+#
+# flock -n skips a run while the previous one, or another job holding the same lock, still runs.
+# alert-on-fail keeps each job's output in infra/logs/ and alerts the admin webhook on failure.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# m    h  dom mon dow  user    command
+0      4  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-backup.lock bash bin/alert-on-fail backup docker compose run --rm -T backup
+*/15   *  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-backup.lock bash bin/alert-on-fail erasure-backup docker compose run --rm -T -e BACKUP_TAG=erasure backup
+
+# Added with the API:
+# 5    *  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-hourly.lock bash bin/alert-on-fail hourly docker compose exec -T api node dist/jobs/hourly.js
+# 30   3  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-nightly.lock bash bin/alert-on-fail nightly docker compose run --rm -T nightly

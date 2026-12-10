@@ -13,3 +13,6 @@ coverage/
 
 # Production secret files, created on the server by infra/init-secrets.sh.
 infra/secrets/
+
+# Scheduled jobs' output on the server (written by infra/bin/alert-on-fail); it can hold personal data.
+infra/logs/

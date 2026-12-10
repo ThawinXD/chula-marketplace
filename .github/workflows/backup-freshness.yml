@@ -1,0 +1,27 @@
+# Off-server check that the home server's backups keep arriving (see infra/README.md).
+# Turned on by setting the repository variable BACKUP_CHECK to "on", once the secrets below exist.
+name: Backup freshness
+
+on:
+  schedule:
+    - cron: '0 0 * * *'          # 07:00 in Bangkok, three hours after the nightly backup
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: ${{ vars.BACKUP_CHECK == 'on' }}
+    runs-on: ubuntu-latest       # has the AWS CLI
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash infra/bin/backup-freshness.sh
+        env:
+          # All secrets, so GitHub masks them in this public repository's logs.
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_MONITOR_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_MONITOR_KEY }}
+          ADMIN_ALERT_WEBHOOK_URL: ${{ secrets.ADMIN_ALERT_WEBHOOK_URL }}

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Runs a scheduled job, and alerts the admin webhook if it fails.
+#   bash bin/alert-on-fail <job> <command> [args...]       (from infra/, as cron does)
+#
+# The job's output goes to logs/<job>.log (the latest run), and a failed run's also to
+# logs/<job>.failed.log (the latest failure). Output never goes to the webhook: it can hold personal
+# data (a failing migration prints row values, for example), and the webhook is a third party.
+# Exits with the job's own exit status.
+set -uo pipefail
+
+if (( $# < 2 )); then
+  echo "usage: alert-on-fail <job> <command> [args...]" >&2
+  exit 2
+fi
+job="$1"; shift
+here="$(cd "$(dirname "$0")" && pwd)"
+
+umask 077                     # logs/ 700, logs 600: job output can hold personal data
+mkdir -p logs
+log="logs/$job.log"
+{ echo "== $(date '+%Y-%m-%d %H:%M:%S %Z') $*"; "$@"; } > "$log" 2>&1
+status=$?
+
+if (( status != 0 )); then
+  cp "$log" "logs/$job.failed.log"
+  bash "$here/notify" "marketplace: job \"$job\" failed (exit $status) on ${HOSTNAME:-the server} at $(date '+%Y-%m-%d %H:%M %Z'). Output: infra/logs/$job.failed.log on the server." || true
+fi
+exit "$status"

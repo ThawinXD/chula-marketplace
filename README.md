@@ -12,7 +12,7 @@ A secondhand marketplace for Chulalongkorn University dorm students. The UI is m
 | [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, generated Kysely table types, tests | Done |
 | [`packages/storage`](packages/storage) | Garage (S3) for photos: config, bucket and key setup, tests | Done |
 | [`packages/search`](packages/search) | Meilisearch for Thai search: index settings, scoped keys, setup, tests | Done |
-| [`infra`](infra) | Home-server production compose, backups and restore, with tests. Cloudflare Tunnel, cron and deploy come with the API | Started |
+| [`infra`](infra) | Home-server production compose: the data stores, Cloudflare Tunnel, backups and restore, cron jobs with alerts, an off-server backup check, with tests. The API service and deploy come with the API | Started |
 | `docker-compose.yml` | Local development stack: Postgres, Garage and Meilisearch | Done |
 
 ## Requirements
@@ -68,7 +68,7 @@ Local services, all on this machine only:
 | `pnpm -F @chula-marketplace/web dev` | Start the web app at `http://localhost:3000` |
 | `pnpm -F @chula-marketplace/api start:dev` | Start the API in watch mode (also port 3000 for now, so run one at a time) |
 | `pnpm -F @chula-marketplace/storage test` | Run one package's tests |
-| `pnpm -F @chula-marketplace/infra test` | Test the production compose file, backups and restore (see [`infra/README.md`](infra/README.md)) |
+| `pnpm -F @chula-marketplace/infra test` | Test the production compose file, backups, restore, cron scripts and alerts (see [`infra/README.md`](infra/README.md)) |
 | `pnpm dev:up` / `pnpm dev:down` | Start or stop the local stack (data is kept in Docker volumes) |
 | `pnpm dev:reset` | Delete all local data, then start and set up again |
 | `pnpm db:psql` | Open `psql` as `app_owner` |
