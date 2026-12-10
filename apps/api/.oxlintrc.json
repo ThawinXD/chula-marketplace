@@ -6,5 +6,81 @@
   },
   "env": {
     "node": true
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/http/**/*.ts", "src/worker/**/*.ts", "src/jobs/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "kysely", "message": "Presentation layer must not access SQL directly; call a service." },
+              { "name": "pg", "message": "Presentation layer must not access PostgreSQL directly; call a service." },
+              { "name": "meilisearch", "message": "Presentation layer must not access Meilisearch directly; call a service." }
+            ],
+            "patterns": [
+              { "group": ["@aws-sdk/*"], "message": "Presentation layer must not call S3/Garage directly; call a service." },
+              { "group": ["**/data/*", "**/data/**"], "message": "Presentation layer must not import from data/; call a service." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/services/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "fastify", "message": "Business layer must not depend on Fastify." },
+              { "name": "@nestjs/platform-fastify", "message": "Business layer must not depend on Fastify." },
+              {
+                "name": "@nestjs/common",
+                "importNames": [
+                  "HttpException",
+                  "HttpStatus",
+                  "BadRequestException",
+                  "UnauthorizedException",
+                  "ForbiddenException",
+                  "NotFoundException",
+                  "ConflictException",
+                  "UnprocessableEntityException",
+                  "InternalServerErrorException",
+                  "ServiceUnavailableException"
+                ],
+                "message": "Services must throw AppError with a shared error code, never Nest HttpException or HttpStatus."
+              }
+            ],
+            "patterns": [
+              { "group": ["**/http/*", "**/http/**"], "message": "Business layer must not import from http/." },
+              { "group": ["**/worker/*", "**/worker/**"], "message": "Business layer must not import from worker/." },
+              { "group": ["**/jobs/*", "**/jobs/**"], "message": "Business layer must not import from jobs/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/data/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "fastify", "message": "Data access layer must not depend on Fastify." },
+              { "name": "@nestjs/platform-fastify", "message": "Data access layer must not depend on Fastify." }
+            ],
+            "patterns": [
+              { "group": ["**/services/*", "**/services/**"], "message": "Data access layer must not import from services/." },
+              { "group": ["**/http/*", "**/http/**"], "message": "Data access layer must not import from http/." },
+              { "group": ["**/worker/*", "**/worker/**"], "message": "Data access layer must not import from worker/." },
+              { "group": ["**/jobs/*", "**/jobs/**"], "message": "Data access layer must not import from jobs/." }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

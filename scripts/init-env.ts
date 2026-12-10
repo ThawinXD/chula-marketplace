@@ -14,6 +14,7 @@ if (existsSync(target)) {
 const hex = (bytes: number) => randomBytes(bytes).toString('hex');
 const values: Record<string, string> = {
   POSTGRES_PASSWORD: hex(16),
+  INTERNAL_API_TOKEN: hex(32),
   GARAGE_RPC_SECRET: hex(32),
   S3_ACCESS_KEY_ID: `GK${hex(12)}`,
   S3_SECRET_ACCESS_KEY: hex(32),

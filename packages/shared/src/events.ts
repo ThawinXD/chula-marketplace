@@ -1,0 +1,43 @@
+// Identifiable audit & Computer Crime Act access log event types.
+export const ACCESS_LOG_EVENTS = [
+  'AUTH_LOGIN',
+  'AUTH_LOGOUT',
+  'SESSION_REVOKED',
+  'SUSPICIOUS_SESSION',
+  'POLICY_ACK_RECORDED',
+  'CONSENT_RECORDED',
+  'LISTING_CREATED',
+  'LISTING_UPDATED',
+  'LISTING_RENEWED',
+  'LISTING_SOLD',
+  'LISTING_REMOVED',
+  'CONTACT_VIEWED',
+  'REPORT_SUBMITTED',
+  'LISTING_AUTO_HIDDEN',
+  'LISTING_RESTORED',
+  'LISTING_REMOVED_BY_ADMIN',
+  'USER_BANNED',
+  'LEGAL_HOLD_SET',
+  'LEGAL_HOLD_RELEASED',
+  'TAKEDOWN_REQUEST_RECEIVED',
+  'TAKEDOWN_DECIDED',
+  'ANNOUNCEMENT_CREATED',
+  'ANNOUNCEMENT_UPDATED',
+  'ANNOUNCEMENT_ENDED',
+  'IMAGES_PURGED',
+  'PROFILE_UPDATED',
+  'AVATAR_CHANGED',
+  'AVATAR_REMOVED',
+  'PROFILE_RESET_BY_ADMIN',
+  'DEFAULT_CONTACTS_SAVED',
+  'ACCOUNT_DATA_EXPORTED',
+  'ACCOUNT_DELETED',
+  'ADMIN_LOG_ACCESSED',
+] as const;
+
+export type AccessLogEventType = (typeof ACCESS_LOG_EVENTS)[number];
+
+// Anonymous analytics event types (never carry a user ID or IP address).
+export const ANALYTICS_EVENTS = ['SEARCH_PERFORMED'] as const;
+
+export type AnalyticsEventType = (typeof ANALYTICS_EVENTS)[number];

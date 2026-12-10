@@ -1,0 +1,77 @@
+// Domain limits shared across web and API.
+// Live listings per seller is runtime configuration (MAX_ACTIVE_LISTINGS), not a static constant here.
+export const LIMITS = {
+  listingDays: 14,
+  graceHours: 72,
+  imagesPerListing: { min: 1, max: 3 },
+  maxUnpublishedUploads: 6,
+  uploadMaxBytes: 3 * 1024 * 1024,
+  uploadSlotTtlSeconds: 600,
+  titleChars: { min: 3, max: 80 },
+  descriptionMaxChars: 2000,
+  priceThb: { min: 0, max: 1_000_000 },
+  tagsPerListing: 5,
+  tagMaxChars: 30,
+  endedRetentionDays: 90,
+  reportsToAutoHide: 3,
+  reporterMinAccountAgeDays: 7,
+  sessionTouchIntervalSeconds: 300,
+  recentLoginForErasureMinutes: 15,
+  publicNameGivenMaxChars: 30,
+  customNameMaxChars: 20,
+  avatarPx: 256,
+  ogTitleMaxChars: 60,
+  announcementMaxChars: 120,
+  announcementLinkMaxChars: 200,
+  announcementMaxDays: 30,
+  reportDetailsMaxChars: 500,
+  takedownReferenceMaxChars: 120,
+  browseQueryMaxChars: 100,
+  browseDefaultLimit: 24,
+  browseMaxLimit: 48,
+  suggestionMaxLimit: 4,
+  accessLogMaxRangeDays: 31,
+  viewDedupCacheMaxEntries: 100_000,
+} as const;
+
+export type RateLimitScope = 'global' | 'ip' | 'user' | 'ip_item';
+
+export interface RateLimitRule {
+  readonly points: number;
+  readonly duration: number; // seconds
+  readonly scope: RateLimitScope;
+}
+
+// Single source of truth for both the API's in-memory rate limiters and web error messages.
+export const RATE_LIMITS = {
+  global: { points: 50, duration: 1, scope: 'global' },
+  login: { points: 10, duration: 600, scope: 'ip' },
+  search: { points: 60, duration: 60, scope: 'ip' },
+  detail: { points: 120, duration: 60, scope: 'ip' },
+  views: { points: 1, duration: 86_400, scope: 'ip_item' },
+  uploads: { points: 20, duration: 3_600, scope: 'user' },
+  publish: { points: 10, duration: 86_400, scope: 'user' },
+  edits: { points: 30, duration: 86_400, scope: 'user' },
+  contact: { points: 30, duration: 86_400, scope: 'user' },
+  reports: { points: 10, duration: 86_400, scope: 'user' },
+  export: { points: 3, duration: 86_400, scope: 'user' },
+  profile: { points: 10, duration: 86_400, scope: 'user' },
+} as const satisfies Record<string, RateLimitRule>;
+
+export type RateBucketName = keyof typeof RATE_LIMITS;
+
+export type IpRateBucket = {
+  [K in RateBucketName]: (typeof RATE_LIMITS)[K]['scope'] extends 'ip' ? K : never;
+}[RateBucketName];
+
+export type UserRateBucket = {
+  [K in RateBucketName]: (typeof RATE_LIMITS)[K]['scope'] extends 'user' ? K : never;
+}[RateBucketName];
+
+export const IP_RATE_BUCKETS: ReadonlySet<RateBucketName> = new Set<RateBucketName>(
+  (Object.keys(RATE_LIMITS) as RateBucketName[]).filter((k) => RATE_LIMITS[k].scope === 'ip'),
+);
+
+export const USER_RATE_BUCKETS: ReadonlySet<RateBucketName> = new Set<RateBucketName>(
+  (Object.keys(RATE_LIMITS) as RateBucketName[]).filter((k) => RATE_LIMITS[k].scope === 'user'),
+);

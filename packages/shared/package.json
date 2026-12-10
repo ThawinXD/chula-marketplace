@@ -1,0 +1,23 @@
+{
+  "name": "@chula-marketplace/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared domain rules, limits, error codes, status constants and Zod schemas for web and API",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
