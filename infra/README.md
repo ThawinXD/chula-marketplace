@@ -11,6 +11,7 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 | `bin/alert-on-fail` | Runs a scheduled job, keeps its output in `logs/`, and alerts on failure |
 | `bin/notify` | Posts an alert to the admin's Discord webhook |
 | `bin/backup-freshness.sh` | The off-server check that backups keep arriving; GitHub Actions runs it daily |
+| `bin/db-access.sh` | Opens the database to DBeaver for a few hours, on the server's loopback address only |
 | `backup/Dockerfile` | The backup image: `pg_dump`, `pg_restore` and `psql` from Postgres 17, and restic |
 | `backup/backup.sh` | Dumps the database into the restic repository. Nightly runs also prune and check |
 | `backup/restore.sh` | Replaces the database with a snapshot, all or nothing |
@@ -140,6 +141,46 @@ If the database being replaced is lost too (a dead disk), its `erasures` rows go
 5. Delete the container, its volume and the temporary key, because they hold personal data.
 6. Record the date, the snapshot's age, how long the restore took and any problems in the admin register.
 
+## Database access (DBeaver)
+
+Postgres has no port of its own. `bin/db-access.sh` opens one for a while, bound to the server's `127.0.0.1` only, and you reach it through SSH:
+
+```
+DBeaver ──SSH──▶ server: 127.0.0.1:15432 ──▶ forwarder ──▶ postgres:5432
+```
+
+The forwarder is `socat` in the official Alpine image, on a network of its own plus `backend`. Nothing else is on its network, so `cloudflared` and Garage can't reach the database through it.
+
+**Once: a read-only role for yourself.** `pg_read_all_data` is a built-in role that can read every table and change none. Role memberships aren't part of a database dump, so backups and restores don't depend on it.
+
+```bash
+docker compose exec postgres psql -U app_owner -d marketplace -c "CREATE ROLE dbeaver_ro LOGIN"
+docker compose exec postgres psql -U app_owner -d marketplace -c "GRANT pg_read_all_data TO dbeaver_ro"
+docker compose exec postgres psql -U app_owner -d marketplace -c "\password dbeaver_ro"   # asks for it
+```
+
+**Each time:**
+
+```bash
+bash bin/db-access.sh start        # open for 2 hours; "start 4" for 4
+bash bin/db-access.sh status
+bash bin/db-access.sh stop         # close it as soon as you're done
+```
+
+It closes by itself when the time is up. `DB_ACCESS_PORT` picks another port than 15432.
+
+**In DBeaver:** a new PostgreSQL connection.
+
+| Tab | Setting |
+| :--- | :--- |
+| SSH | *Use SSH tunnel*: the server's address, port 22, your server login; a public key is best |
+| Main | Host `127.0.0.1`, port `15432` (resolved on the server, through the tunnel), database `marketplace`, user `dbeaver_ro` |
+| Connection settings > General | Tick *Read-only connection* |
+
+No SSL is needed inside SSH. Away from home, reach SSH through something like Tailscale; never open port 22 on the router.
+
+**It's real personal data.** `users`, `access_logs` and `erasures` hold emails, names and IP addresses: don't export them or paste them anywhere. Use `app_owner` only for the runbook tasks that need it, such as an official data request, and record those in the admin register.
+
 ## Schedule and alerts
 
 `cron/marketplace` is the crontab. Install it from `infra/`, as the user that runs `docker compose` (it must be in the `docker` group):
@@ -219,6 +260,6 @@ pnpm -F @chula-marketplace/infra test
 | `backup.test.ts` | Backup and restore against real Postgres 17 containers. A restore reproduces the schema, grants, sequences and every row; it can be done with read-only access; a failed restore changes nothing. Also retention, and that a failed `pg_dump` never becomes a snapshot |
 | `init-secrets.test.ts` | File modes, value formats, and that nothing is overwritten |
 | `monitoring.test.ts` | `notify`, `alert-on-fail`, `install-cron.sh` and `backup-freshness.sh`, run in the AWS CLI image with Garage standing in for B2 and a small server standing in for Discord. A failed job's alert never carries its output |
-| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
+| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It opens `db-access.sh`, checks that it is bound to `127.0.0.1` only and kept off `edge`, reads the database through it, and checks that `stop` closes it. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
 
 `compose-check.sh` works in `/tmp/mkt-infratest` on the Docker host. It uses its own project name, `marketplace-infratest`, and removes everything when it's done. The first run downloads `docker:29-cli` and needs internet access.

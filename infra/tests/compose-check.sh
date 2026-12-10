@@ -15,13 +15,15 @@ step() { printf '\n=== %s\n' "$*"; }
 dc() { docker compose -p "$P" "$@"; }
 expect_fail() { if "$@" > /dev/null 2>&1; then echo "UNEXPECTED SUCCESS: $*"; exit 1; else echo "failed, as expected: $*"; fi; }
 
-docker compose -p "$P" down -v --remove-orphans > /dev/null 2>&1 || true   # an earlier run's stack
-trap 'cd /; docker compose -p "$P" --profile jobs --profile tunnel down -v --remove-orphans > /dev/null 2>&1; docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1; rm -rf "${W:?}"/* "$W"/.[!.]*' EXIT
+docker compose -p "$P" --profile jobs --profile tunnel down -v --remove-orphans > /dev/null 2>&1 || true   # an earlier run's stack
+docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1 || true
+# set +e: the cleanup must run to the end even when a step finds nothing to remove.
+trap 'set +e; cd /; docker rm -f "$P-db-access" > /dev/null 2>&1; docker network rm "$P-db-access" > /dev/null 2>&1; docker compose -p "$P" --profile jobs --profile tunnel down -v --remove-orphans > /dev/null 2>&1; docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1; rm -rf "${W:?}"/* "$W"/.[!.]*' EXIT
 
 step "copy the repo's infra files to a Linux file system"
 rm -rf "$W"/* "$W"/.[!.]* 2>/dev/null || true
 mkdir -p "$W/infra" "$W/packages/storage"
-cp -r /src/infra/docker-compose.yml /src/infra/init-secrets.sh /src/infra/backup "$W/infra/"
+cp -r /src/infra/docker-compose.yml /src/infra/init-secrets.sh /src/infra/backup /src/infra/bin "$W/infra/"
 cp /src/packages/storage/garage.toml "$W/packages/storage/"
 cd "$W/infra"
 
@@ -99,6 +101,28 @@ CREATE TABLE items (id int PRIMARY KEY, title text NOT NULL);
 INSERT INTO items VALUES (1, 'ตู้เย็นมินิ'), (2, 'พัดลม');
 GRANT SELECT ON items TO app_api;
 SQL
+
+step "db-access opens Postgres on the server's loopback only, and closes it again"
+export DB_ACCESS_PORT=25432 COMPOSE_PROJECT_NAME="$P"
+fwd="$P-db-access"
+bash bin/db-access.sh start 1
+if [[ "$(docker port "$fwd" 5432)" != 127.0.0.1:25432 ]]; then echo "PUBLISHED AS $(docker port "$fwd" 5432)"; exit 1; fi
+nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$fwd")"
+if [[ "$nets" != *"${P}_backend "* || "$nets" != *"$fwd "* || "$nets" == *_edge* ]]; then echo "FORWARDER IS ON [$nets]"; exit 1; fi
+echo "bound to 127.0.0.1:25432 only, on its own network and backend, not edge"
+pw="$(sed -n 's/^POSTGRES_PASSWORD=//p' .env.postgres)"
+# What DBeaver sees through its SSH tunnel: a client on the server itself, connecting to 127.0.0.1.
+if [[ "$(docker run --rm --network host -e PGPASSWORD="$pw" postgres:17 psql -X -h 127.0.0.1 -p 25432 -U app_owner -d marketplace -Atc 'SELECT count(*) FROM items')" == 2 ]]; then
+  echo "a client on the server reads the database through it"
+else
+  echo "NO DATABASE THROUGH THE FORWARDER"; exit 1
+fi
+bash bin/db-access.sh status | grep -qx 'Open on 127.0.0.1:25432.'
+bash bin/db-access.sh stop
+expect_fail docker run --rm --network host postgres:17 pg_isready -h 127.0.0.1 -p 25432 -t 3
+expect_fail docker network inspect "$fwd"
+bash bin/db-access.sh status | grep -qx 'Closed.'
+unset DB_ACCESS_PORT COMPOSE_PROJECT_NAME
 
 step "build the backup image, create the repository, run a nightly and a pre-deploy backup"
 dc --profile jobs build -q backup
