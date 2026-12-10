@@ -6,8 +6,8 @@ A secondhand marketplace for Chulalongkorn University dorm students. The UI is m
 
 | Path | What | Status |
 | :--- | :--- | :--- |
-| `apps/web` | Next.js App Router on Vercel, acting as the BFF | Not started |
-| `apps/api` | Fastify API on the home server, behind Cloudflare Tunnel | Not started |
+| [`apps/web`](apps/web) | Next.js App Router on Vercel, acting as the BFF | Scaffold only (`create-next-app`) |
+| [`apps/api`](apps/api) | NestJS API on the home server, behind Cloudflare Tunnel | Scaffold only (`nest new`) |
 | `packages/shared` | Zod schemas, error codes, limits and status constants used by web and API | Not started |
 | [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, generated Kysely table types, tests | Done |
 | [`packages/storage`](packages/storage) | Garage (S3) for photos: config, bucket and key setup, tests | Done |
@@ -65,6 +65,8 @@ Local services, all on this machine only:
 | :--- | :--- |
 | `pnpm typecheck` | Type-check every package |
 | `pnpm test` | Run every package's tests against real Postgres 17, Garage and Meilisearch containers |
+| `pnpm -F @chula-marketplace/web dev` | Start the web app at `http://localhost:3000` |
+| `pnpm -F @chula-marketplace/api start:dev` | Start the API in watch mode (also port 3000 for now, so run one at a time) |
 | `pnpm -F @chula-marketplace/storage test` | Run one package's tests |
 | `pnpm -F @chula-marketplace/infra test` | Test the production compose file, backups and restore (see [`infra/README.md`](infra/README.md)) |
 | `pnpm dev:up` / `pnpm dev:down` | Start or stop the local stack (data is kept in Docker volumes) |
