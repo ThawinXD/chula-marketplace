@@ -1,0 +1,22 @@
+{
+  "name": "@chula-marketplace/infra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Home-server compose project and backup image for the Chula dorm marketplace, with tests against real containers",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@chula-marketplace/db": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.2",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "testcontainers": "^12.2.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# End-to-end check of infra/docker-compose.yml: init-secrets.sh, the stores becoming healthy, no
+# published ports, the internal network, Garage's secret-file check, and a real backup and restore
+# through restic's S3 backend, with Garage standing in for the backup bucket.
+#
+# tests/compose.test.ts runs it inside docker:cli with the Docker socket, the repository at /src
+# (read-only), and $W mounted at the same path on the Docker host. Compose resolves bind mounts on
+# the host, so the files must be on the host's own (Linux) file system, where Garage sees real file
+# modes. Everything runs under its own project name and is removed at the end.
+set -euo pipefail
+W=/tmp/mkt-infratest
+P=marketplace-infratest
+export API_TAG=infratest                      # the backup image's tag, removed at the end
+step() { printf '\n=== %s\n' "$*"; }
+dc() { docker compose -p "$P" "$@"; }
+expect_fail() { if "$@" > /dev/null 2>&1; then echo "UNEXPECTED SUCCESS: $*"; exit 1; else echo "failed, as expected: $*"; fi; }
+
+docker compose -p "$P" down -v --remove-orphans > /dev/null 2>&1 || true   # an earlier run's stack
+trap 'cd /; docker compose -p "$P" --profile jobs down -v --remove-orphans > /dev/null 2>&1; docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1; rm -rf "${W:?}"/* "$W"/.[!.]*' EXIT
+
+step "copy the repo's infra files to a Linux file system"
+rm -rf "$W"/* "$W"/.[!.]* 2>/dev/null || true
+mkdir -p "$W/infra" "$W/packages/storage"
+cp -r /src/infra/docker-compose.yml /src/infra/init-secrets.sh /src/infra/backup "$W/infra/"
+cp /src/packages/storage/garage.toml "$W/packages/storage/"
+cd "$W/infra"
+
+step "init-secrets.sh"
+bash init-secrets.sh
+stat -c '%a %U %n' secrets .env.* secrets/*
+
+step "compose config validates"
+dc config -q && echo ok
+
+step "up --wait: the three stores become healthy"
+dc up -d --wait --wait-timeout 180
+dc ps --format '{{.Service}}: {{.Status}}'
+
+step "no service publishes a port"
+for c in $(dc ps -q); do
+  ports="$(docker port "$c")"
+  if [[ -n "$ports" ]]; then echo "PUBLISHED: $c $ports"; exit 1; fi
+done
+echo "none published"
+
+step "backend-only services have no internet; edge does"
+expect_fail dc exec -T meilisearch curl -sS -m 5 https://example.com
+expect_fail dc exec -T postgres bash -c 'timeout 5 bash -c "</dev/tcp/1.1.1.1/443"'
+
+step "Garage refuses a secret file others can read"
+chmod 644 secrets/garage_rpc_secret
+dc up -d --force-recreate garage > /dev/null 2>&1 || true
+sleep 5
+if dc logs --tail 5 garage 2>&1 | grep -i 'world-readable'; then echo "refused, as expected"; else echo "GARAGE STARTED WITH A READABLE SECRET"; exit 1; fi
+chmod 600 secrets/garage_rpc_secret
+dc up -d --force-recreate --wait garage
+
+step "Garage as a stand-in for the backup bucket"
+g() { dc exec -T -e RUST_LOG=warn garage /garage "$@"; }
+node_id="$(g node id -q | grep -oE '[0-9a-f]{64}' | head -1)"
+g layout assign -z home -c 1G "$node_id" > /dev/null
+g layout apply --version 1 > /dev/null
+key_id="GK$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
+key_secret="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+g key import --yes -n backup-test "$key_id" "$key_secret" > /dev/null
+g bucket create backups > /dev/null
+g bucket allow --read --write backups --key "$key_id" > /dev/null
+sed -i "s#^RESTIC_REPOSITORY=.*#RESTIC_REPOSITORY=s3:http://garage:3900/backups#; s#^AWS_ACCESS_KEY_ID=.*#AWS_ACCESS_KEY_ID=$key_id#; s#^AWS_SECRET_ACCESS_KEY=.*#AWS_SECRET_ACCESS_KEY=$key_secret#" .env.backup
+echo "AWS_DEFAULT_REGION=garage" >> .env.backup
+echo "bucket ready"
+
+step "some data, owned by app_owner, with a grant to app_api"
+dc exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U app_owner -d marketplace <<'SQL'
+CREATE ROLE app_api LOGIN PASSWORD 'compose-test';
+CREATE TABLE items (id int PRIMARY KEY, title text NOT NULL);
+INSERT INTO items VALUES (1, 'ตู้เย็นมินิ'), (2, 'พัดลม');
+GRANT SELECT ON items TO app_api;
+SQL
+
+step "build the backup image, create the repository, run a nightly and a pre-deploy backup"
+dc --profile jobs build -q backup
+expect_fail dc run --rm -T backup                                   # no repository yet: hint, exit 1
+dc run --rm -T backup restic init
+dc run --rm -T backup
+dc run --rm -T -e BACKUP_TAG=pre-deploy backup
+dc run --rm -T backup restic snapshots --compact
+
+step "the backup container can reach the internet (edge)"
+dc run --rm -T backup bash -c 'timeout 5 bash -c "</dev/tcp/1.1.1.1/443"' && echo "edge reachable"
+
+step "restore the newest snapshot over changed data"
+dc exec -T postgres psql -X -q -U app_owner -d marketplace -c "UPDATE items SET title = 'changed'; CREATE TABLE junk (x int);"
+expect_fail dc run --rm -T backup restore.sh latest                 # no --yes
+dc run --rm -T backup restore.sh latest --yes
+dc exec -T postgres psql -X -U app_owner -d marketplace -At -c "SELECT string_agg(title, ',' ORDER BY id) FROM items" \
+  | grep -qx 'ตู้เย็นมินิ,พัดลม' && echo "data restored"
+dc exec -T postgres psql -X -U app_owner -d marketplace -At -c "SELECT to_regclass('junk') IS NULL AND has_table_privilege('app_api', 'items', 'SELECT')" \
+  | grep -qx t && echo "junk gone, grant back"
+
+step "ALL CHECKS PASSED"

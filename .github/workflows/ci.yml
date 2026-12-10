@@ -18,5 +18,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # The generated Kysely table types must match the migrations.
+      - run: pnpm db:types --verify
       # Testcontainers starts a Postgres 17 container per test file on the runner's Docker.
       - run: pnpm test

@@ -22,7 +22,8 @@
     "migrate": "pnpm -F @chula-marketplace/db migrate",
     "migrate:status": "pnpm -F @chula-marketplace/db migrate:status",
     "migrate:rollback": "pnpm -F @chula-marketplace/db migrate:rollback",
-    "migrate:new": "pnpm -F @chula-marketplace/db migrate:new"
+    "migrate:new": "pnpm -F @chula-marketplace/db migrate:new",
+    "db:types": "pnpm -F @chula-marketplace/db db:types"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

@@ -6,6 +6,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    ".": "./src/index.ts",
     "./testing": "./tests/helpers/db.ts"
   },
   "scripts": {
@@ -13,6 +14,7 @@
     "migrate:status": "dbmate --env-file ../../.env --migrations-dir migrations status",
     "migrate:rollback": "dbmate --env-file ../../.env --migrations-dir migrations rollback",
     "migrate:new": "dbmate --env-file ../../.env --migrations-dir migrations new",
+    "db:types": "node scripts/generate-types.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -21,8 +23,12 @@
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "dbmate": "^2.38.2",
+    "kysely-codegen": "^0.20.0",
     "pg": "^8.23.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "kysely": "^0.29.9"
   }
 }

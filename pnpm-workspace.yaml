@@ -1,10 +1,16 @@
 packages:
   - apps/*
   - packages/*
+  - infra
 
-# Native build scripts these dev dependencies ship but don't need (Testcontainers' optional SSH
-# support and a protobufjs version check). pnpm refuses to install until each is decided.
+# Install scripts that dependencies ship but this repository doesn't need. pnpm refuses to install
+# until each one is decided.
+# - cpu-features, ssh2: Testcontainers' optional SSH support
+# - protobufjs: a version check
+# - sharp, unrs-resolver: apps/web (create-next-app's choice); both use prebuilt binaries
 allowBuilds:
   cpu-features: false
   protobufjs: false
+  sharp: false
   ssh2: false
+  unrs-resolver: false

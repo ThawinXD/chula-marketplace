@@ -10,3 +10,6 @@ coverage/
 # Database dumps hold personal data; never commit them.
 *.dump
 *.sql.gz
+
+# Production secret files, created on the server by infra/init-secrets.sh.
+infra/secrets/

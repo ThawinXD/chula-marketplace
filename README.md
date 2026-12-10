@@ -9,10 +9,10 @@ A secondhand marketplace for Chulalongkorn University dorm students. The UI is m
 | `apps/web` | Next.js App Router on Vercel, acting as the BFF | Not started |
 | `apps/api` | Fastify API on the home server, behind Cloudflare Tunnel | Not started |
 | `packages/shared` | Zod schemas, error codes, limits and status constants used by web and API | Not started |
-| [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, tests | Done |
+| [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, generated Kysely table types, tests | Done |
 | [`packages/storage`](packages/storage) | Garage (S3) for photos: config, bucket and key setup, tests | Done |
 | [`packages/search`](packages/search) | Meilisearch for Thai search: index settings, scoped keys, setup, tests | Done |
-| `infra/` | Home-server production compose, Cloudflare Tunnel, cron, backups | Not started |
+| [`infra`](infra) | Home-server production compose, backups and restore, with tests. Cloudflare Tunnel, cron and deploy come with the API | Started |
 | `docker-compose.yml` | Local development stack: Postgres, Garage and Meilisearch | Done |
 
 ## Requirements
@@ -66,11 +66,13 @@ Local services, all on this machine only:
 | `pnpm typecheck` | Type-check every package |
 | `pnpm test` | Run every package's tests against real Postgres 17, Garage and Meilisearch containers |
 | `pnpm -F @chula-marketplace/storage test` | Run one package's tests |
+| `pnpm -F @chula-marketplace/infra test` | Test the production compose file, backups and restore (see [`infra/README.md`](infra/README.md)) |
 | `pnpm dev:up` / `pnpm dev:down` | Start or stop the local stack (data is kept in Docker volumes) |
 | `pnpm dev:reset` | Delete all local data, then start and set up again |
 | `pnpm db:psql` | Open `psql` as `app_owner` |
 | `pnpm migrate`, `pnpm migrate:status`, `pnpm migrate:rollback` | Apply, list or undo migrations |
 | `pnpm migrate:new <name>` | Create a new migration in `packages/db/migrations/` |
+| `pnpm db:types` | Regenerate the Kysely table types (`packages/db/src/schema.ts`) after a migration; `--verify` only checks them |
 
 If another project already uses one of these ports, change `POSTGRES_PORT` (and the port in `DATABASE_URL`) in `.env`, or the port mappings in `docker-compose.yml`.
 

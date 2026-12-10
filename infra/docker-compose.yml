@@ -1,0 +1,81 @@
+# Production: the home server's compose project. The server keeps a checkout of this repository
+# at /srv/marketplace and runs compose from /srv/marketplace/infra (see README.md).
+#
+# No service publishes a port to the host: everything public will come in through cloudflared.
+# This file so far holds the three data stores and the backup job. The API, the nightly job and
+# cloudflared are added once the API exists.
+#
+# Image tags must match the ones the tests use and the root docker-compose.yml:
+#   packages/storage/src/testing.ts (GARAGE_IMAGE), packages/search/src/testing.ts (MEILISEARCH_IMAGE).
+#
+# First time: bash init-secrets.sh, fill in .env.backup, then  docker compose up -d --wait
+name: marketplace
+
+services:
+  postgres:
+    image: postgres:17
+    env_file: .env.postgres                 # POSTGRES_DB, POSTGRES_USER=app_owner, POSTGRES_PASSWORD
+    environment: { TZ: UTC, PGTZ: UTC }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_owner -d marketplace"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  garage:
+    image: dxflrs/garage:v2.6.0
+    environment:
+      # Garage refuses a secret file that others can read, so init-secrets.sh makes it chmod 600.
+      GARAGE_RPC_SECRET_FILE: /run/secrets/garage_rpc_secret
+    volumes:
+      - ../packages/storage/garage.toml:/etc/garage.toml:ro
+      - ./secrets/garage_rpc_secret:/run/secrets/garage_rpc_secret:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    networks: [backend, edge]               # edge: cloudflared will reach it for upload. and img.
+    healthcheck:
+      test: ["CMD", "/garage", "status"]    # the image has no shell
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.60.0
+    env_file: .env.meili                    # MEILI_MASTER_KEY, MEILI_ENV=production, MEILI_NO_ANALYTICS=true
+    volumes: [meili_data:/meili_data]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # Started by cron (docker compose run --rm backup) and by deploy.sh (with BACKUP_TAG=pre-deploy).
+  # Restore: docker compose run --rm backup restore.sh <snapshot> --yes   (README.md)
+  backup:
+    image: ghcr.io/thawinxd/marketplace-backup:${API_TAG:-local}
+    build: ./backup                         # pg_dump/pg_restore 17 and restic
+    env_file: .env.backup                   # PG_OWNER_URL, RESTIC_REPOSITORY, the backup bucket key
+    environment:
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+    volumes:
+      - ./secrets/restic_password:/run/secrets/restic_password:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend, edge]               # edge: the backup bucket is on the internet
+    profiles: [jobs]
+
+networks:
+  backend: { internal: true }               # no internet access
+  edge: {}
+
+volumes:
+  pgdata: {}
+  garage_meta: {}
+  garage_data: {}
+  meili_data: {}
