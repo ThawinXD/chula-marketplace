@@ -4,14 +4,19 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 
 | File | What it does |
 | :--- | :--- |
-| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch and the `backup` job. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
+| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch, `cloudflared` and the `backup` job. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
 | `init-secrets.sh` | Creates the secret files below with random values and `chmod 600`. Never overwrites a file that exists |
+| `cron/marketplace` | The crontab: the nightly backup and the erasure backups every 15 minutes |
+| `bin/install-cron.sh` | Installs the crontab as `/etc/cron.d/marketplace`, with this checkout's path and your user |
+| `bin/alert-on-fail` | Runs a scheduled job, keeps its output in `logs/`, and alerts on failure |
+| `bin/notify` | Posts an alert to the admin's Discord webhook |
+| `bin/backup-freshness.sh` | The off-server check that backups keep arriving; GitHub Actions runs it daily |
 | `backup/Dockerfile` | The backup image: `pg_dump`, `pg_restore` and `psql` from Postgres 17, and restic |
 | `backup/backup.sh` | Dumps the database into the restic repository. Nightly runs also prune and check |
 | `backup/restore.sh` | Replaces the database with a snapshot, all or nothing |
 | `tests/` | Tests against real containers |
 
-**Not here yet:** the API and its nightly job, cloudflared, the crontab, `deploy.sh` and staging. They come with the API.
+**Not here yet:** the API and its nightly job, `deploy.sh` and staging. They come with the API.
 
 ## Secret files
 
@@ -22,6 +27,8 @@ All are created by `init-secrets.sh`, `chmod 600`, and ignored by git. Never com
 | `.env.postgres` | The `app_owner` password |
 | `.env.meili` | The Meilisearch master key |
 | `.env.backup` | `PG_OWNER_URL`, `RESTIC_REPOSITORY` and the backup bucket key (filled in by hand) |
+| `.env.alerts` | `ADMIN_ALERT_WEBHOOK_URL`, the Discord webhook for alerts (filled in by hand) |
+| `.env.cloudflared` | `TUNNEL_TOKEN`, the Cloudflare Tunnel's token (filled in by hand) |
 | `secrets/garage_rpc_secret` | Garage's cluster secret. Garage refuses to start if the file is readable by anyone but its owner |
 | `secrets/restic_password` | Encrypts every backup |
 
@@ -32,12 +39,16 @@ All are created by `init-secrets.sh`, `chmod 600`, and ignored by git. Never com
 ```bash
 cd /srv/marketplace/infra
 bash init-secrets.sh
-# Fill in RESTIC_REPOSITORY and the bucket key in .env.backup (see Backup bucket).
+# Fill in RESTIC_REPOSITORY and the bucket key in .env.backup (see Backup bucket),
+# and the Discord webhook URL in .env.alerts (see Schedule and alerts).
 docker compose up -d --wait
 docker compose --profile jobs build backup      # until CI publishes the backup image
 docker compose run --rm backup restic init      # once: creates the encrypted repository
 docker compose run --rm backup                  # a first backup
+bash bin/install-cron.sh                        # schedule the backups (asks for sudo)
 ```
+
+The tunnel comes later, once there's something to serve (see Tunnel).
 
 Then set up the database, Garage and Meilisearch with the setup scripts in `packages/db`, `packages/storage` and `packages/search`. They aren't wired to this compose project yet.
 
@@ -63,14 +74,7 @@ docker compose run --rm -e BACKUP_TAG=pre-deploy backup  # a backup that doesn't
 docker compose run --rm -e BACKUP_TAG=erasure backup     # what cron runs every 15 minutes
 ```
 
-**Schedule.** Until the full crontab, with failure alerts, comes with the API, these two lines in `/etc/cron.d/marketplace` run the backups. Replace `deploy` with the user that runs compose, and the path if your checkout is elsewhere:
-
-```cron
-0    4 * * *  deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-backup.lock docker compose run --rm backup
-*/15 * * * *  deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-backup.lock docker compose run --rm -e BACKUP_TAG=erasure backup
-```
-
-The server's time zone should be Asia/Bangkok, so 4 is 04:00 local. Until alerts exist, a failed run is only visible in the cron log, so check `restic snapshots` now and then.
+Cron runs both on a schedule (see Schedule and alerts).
 
 ### Backup bucket
 
@@ -136,6 +140,74 @@ If the database being replaced is lost too (a dead disk), its `erasures` rows go
 5. Delete the container, its volume and the temporary key, because they hold personal data.
 6. Record the date, the snapshot's age, how long the restore took and any problems in the admin register.
 
+## Schedule and alerts
+
+`cron/marketplace` is the crontab. Install it from `infra/`, as the user that runs `docker compose` (it must be in the `docker` group):
+
+```bash
+bash bin/install-cron.sh --print     # see what it will install
+bash bin/install-cron.sh             # install /etc/cron.d/marketplace (asks for sudo)
+```
+
+It fills in this checkout's path and your user, so the checkout can live anywhere. Run it again after pulling a change to `cron/marketplace`. The times are the server's local time, so set the server's time zone first: `sudo timedatectl set-timezone Asia/Bangkok`.
+
+| When | Job | Lock |
+| :--- | :--- | :--- |
+| 04:00 | `backup`: the nightly backup, prune and check | `/tmp/mp-backup.lock` |
+| Every 15 minutes | `erasure-backup`: a backup only if an account was erased since the newest snapshot | `/tmp/mp-backup.lock` |
+
+`flock -n` skips a run while another holds its lock, so an erasure run never overlaps the nightly backup. The hourly and nightly API jobs are in the file, commented out until the API exists.
+
+**Alerts.** Each job runs under `bin/alert-on-fail`:
+* It writes the job's output to `logs/<job>.log`, for the latest run, and a failed run's also to `logs/<job>.failed.log`. `logs/` is readable only by you, because output can hold personal data.
+* If the job fails, it posts the job's name, exit status and time to the Discord webhook in `.env.alerts`, **never the output**: Discord is a third party.
+
+To make the webhook: in Discord, open a private channel's *Edit Channel > Integrations > Webhooks > New Webhook*, then *Copy Webhook URL*. Test it with `bash bin/notify "test from the server"`. (LINE Notify closed in March 2025, and LINE's replacement needs a bot, not a webhook URL.)
+
+## Tunnel
+
+`cloudflared` is the only way in from the internet. Its routes are set in the Cloudflare dashboard, not in this repository:
+
+| Public hostname | Service | Protection |
+| :--- | :--- | :--- |
+| `api.<domain>` | `http://api:8080` | A Cloudflare Access application that accepts only the web app's service token. Once the API exists |
+| `upload.<domain>` | `http://garage:3900` | Cache bypass. WAF: only `POST` and `OPTIONS` to `/uploads`; at most 30 requests a minute per IP |
+| `img.<domain>` | `http://garage:3902` | Cached 30 days at the edge, 1 hour in browsers. WAF: only `GET` and `HEAD` under `/items/` and `/avatars/` |
+
+The tunnel keeps each request's own `Host` header, which is how Garage finds the `images` bucket for `img.<domain>`. `cloudflared` is on the `edge` network only, so it can reach Garage (and later the API), never Postgres or Meilisearch.
+
+To turn it on:
+1. In Cloudflare *Zero Trust > Networks > Tunnels*, create a tunnel of type *Cloudflared*, and copy the token from its install command (the long string after `--token`).
+2. Put it in `.env.cloudflared` as `TUNNEL_TOKEN=...`.
+3. Add the public hostnames above to the tunnel.
+4. Enable it, then start it:
+
+```bash
+echo COMPOSE_PROFILES=tunnel >> .env
+docker compose up -d --wait
+docker compose logs cloudflared       # "Registered tunnel connection" four times
+```
+
+It sits in the `tunnel` profile so that it starts only once its token exists. With a placeholder token it would restart forever and make `docker compose up --wait` fail.
+
+## Off-server freshness check
+
+`.github/workflows/backup-freshness.yml` runs `bin/backup-freshness.sh` every day at 07:00 Bangkok time, on GitHub's machines, not the server. It lists `snapshots/` in the backup bucket with the monitor key, which can only list. It alerts, and the workflow run fails, if the newest snapshot is more than 26 hours old, if there are none, or if the bucket can't be listed. Because it runs elsewhere, it still alerts when the server is down, its cron has stopped, or someone on it has turned the alerts off. It needs no restic password: snapshot files are encrypted, but their upload times are visible.
+
+To turn it on, in the GitHub repository's *Settings > Secrets and variables > Actions*:
+
+| Kind | Name | Value |
+| :--- | :--- | :--- |
+| Secret | `BACKUP_S3_ENDPOINT` | `https://s3.<region>.backblazeb2.com` |
+| Secret | `BACKUP_BUCKET` | The bucket's name |
+| Secret | `BACKUP_MONITOR_KEY_ID`, `BACKUP_MONITOR_KEY` | The `marketplace-monitor` key |
+| Secret | `ADMIN_ALERT_WEBHOOK_URL` | The same Discord webhook |
+| Variable | `BACKUP_CHECK` | `on` |
+
+Then run it once by hand from the *Actions* tab. Everything is a secret so that GitHub masks it in this public repository's logs, and the check prints nothing about the bucket.
+
+GitHub turns off scheduled workflows in a public repository after 60 days without repository activity. If that happens, re-enable the workflow from the *Actions* tab.
+
 ## Tests
 
 ```bash
@@ -146,6 +218,7 @@ pnpm -F @chula-marketplace/infra test
 | :--- | :--- |
 | `backup.test.ts` | Backup and restore against real Postgres 17 containers. A restore reproduces the schema, grants, sequences and every row; it can be done with read-only access; a failed restore changes nothing. Also retention, and that a failed `pg_dump` never becomes a snapshot |
 | `init-secrets.test.ts` | File modes, value formats, and that nothing is overwritten |
-| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
+| `monitoring.test.ts` | `notify`, `alert-on-fail`, `install-cron.sh` and `backup-freshness.sh`, run in the AWS CLI image with Garage standing in for B2 and a small server standing in for Discord. A failed job's alert never carries its output |
+| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
 
 `compose-check.sh` works in `/tmp/mkt-infratest` on the Docker host. It uses its own project name, `marketplace-infratest`, and removes everything when it's done. The first run downloads `docker:29-cli` and needs internet access.

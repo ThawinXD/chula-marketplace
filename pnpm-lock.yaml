@@ -306,6 +306,9 @@ importers:
       '@chula-marketplace/db':
         specifier: workspace:*
         version: link:../packages/db
+      '@chula-marketplace/storage':
+        specifier: workspace:*
+        version: link:../packages/storage
       '@testcontainers/postgresql':
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)

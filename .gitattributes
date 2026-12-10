@@ -5,3 +5,5 @@ packages/db/src/schema.ts text eol=lf
 # Shell scripts and Dockerfiles run on Linux (the home server, containers); CRLF would break them.
 *.sh text eol=lf
 Dockerfile text eol=lf
+infra/bin/* text eol=lf
+infra/cron/* text eol=lf

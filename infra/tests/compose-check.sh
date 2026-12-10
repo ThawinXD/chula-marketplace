@@ -16,7 +16,7 @@ dc() { docker compose -p "$P" "$@"; }
 expect_fail() { if "$@" > /dev/null 2>&1; then echo "UNEXPECTED SUCCESS: $*"; exit 1; else echo "failed, as expected: $*"; fi; }
 
 docker compose -p "$P" down -v --remove-orphans > /dev/null 2>&1 || true   # an earlier run's stack
-trap 'cd /; docker compose -p "$P" --profile jobs down -v --remove-orphans > /dev/null 2>&1; docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1; rm -rf "${W:?}"/* "$W"/.[!.]*' EXIT
+trap 'cd /; docker compose -p "$P" --profile jobs --profile tunnel down -v --remove-orphans > /dev/null 2>&1; docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1; rm -rf "${W:?}"/* "$W"/.[!.]*' EXIT
 
 step "copy the repo's infra files to a Linux file system"
 rm -rf "$W"/* "$W"/.[!.]* 2>/dev/null || true
@@ -46,6 +46,29 @@ echo "none published"
 step "backend-only services have no internet; edge does"
 expect_fail dc exec -T meilisearch curl -sS -m 5 https://example.com
 expect_fail dc exec -T postgres bash -c 'timeout 5 bash -c "</dev/tcp/1.1.1.1/443"'
+
+step "the tunnel stays off without its profile, and sees only what it should"
+cloudflared() { docker ps -aq --filter "label=com.docker.compose.project=$P" --filter label=com.docker.compose.service=cloudflared; }
+if [[ -n "$(cloudflared)" ]]; then echo "CLOUDFLARED STARTED WITHOUT THE TUNNEL PROFILE"; exit 1; fi
+echo "not started without the tunnel profile"
+# What cloudflared can reach: a throwaway container on the edge network alone.
+edge() { docker run --rm --network "${P}_edge" --entrypoint bash postgres:17 -c "$1" > /dev/null 2>&1; }
+if edge 'timeout 5 bash -c "</dev/tcp/garage/3900" && timeout 5 bash -c "</dev/tcp/garage/3902"'; then
+  echo "edge reaches Garage's S3 and website ports"
+else
+  echo "EDGE CAN'T REACH GARAGE"; exit 1
+fi
+expect_fail edge 'getent hosts postgres'
+expect_fail edge 'getent hosts meilisearch'
+printf 'TUNNEL_TOKEN=not-a-real-token\n' > .env.cloudflared
+dc --profile tunnel up -d cloudflared > /dev/null 2>&1
+nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(cloudflared)")"
+ports="$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$(cloudflared)")"
+if [[ "$nets" != "${P}_edge " || ( "$ports" != "{}" && "$ports" != "null" ) ]]; then
+  echo "CLOUDFLARED IS ON [$nets] WITH PORTS $ports"; exit 1
+fi
+echo "with the profile: on the edge network only, no published ports"
+dc --profile tunnel rm -sf cloudflared > /dev/null 2>&1
 
 step "Garage refuses a secret file others can read"
 chmod 644 secrets/garage_rpc_secret

@@ -7,6 +7,9 @@
 #   1. Fill in RESTIC_REPOSITORY and the backup bucket key in .env.backup.
 #   2. Copy secrets/restic_password into the break-glass record (two places, off this server).
 #      Without it no backup can ever be read.
+#   3. Put the Discord webhook URL in .env.alerts, so failed jobs can alert.
+#   4. When the Cloudflare Tunnel exists: its token in .env.cloudflared, then
+#      echo COMPOSE_PROFILES=tunnel >> .env
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
@@ -48,6 +51,12 @@ RESTIC_REPOSITORY=s3:https://s3.REGION.backblazeb2.com/BUCKET
 AWS_ACCESS_KEY_ID=CHANGE_ME
 AWS_SECRET_ACCESS_KEY=CHANGE_ME"
 
+write .env.alerts "# A Discord webhook URL. Alerts carry job names and times only, never job output.
+ADMIN_ALERT_WEBHOOK_URL="
+
+write .env.cloudflared "# The Cloudflare Tunnel's token (Zero Trust > Networks > Tunnels > the tunnel > install command).
+TUNNEL_TOKEN=CHANGE_ME"
+
 write secrets/garage_rpc_secret "$(hex 32)"
 write secrets/restic_password "$(hex 32)"
 
@@ -60,4 +69,10 @@ if [[ " ${created[*]-} " == *" secrets/restic_password "* ]]; then
 fi
 if grep -q CHANGE_ME .env.backup; then
   echo "Fill in RESTIC_REPOSITORY and the backup bucket key in .env.backup."
+fi
+if grep -qx 'ADMIN_ALERT_WEBHOOK_URL=' .env.alerts; then
+  echo "Put the Discord webhook URL in .env.alerts, so failed jobs can alert."
+fi
+if grep -q CHANGE_ME .env.cloudflared; then
+  echo "Once the Cloudflare Tunnel exists: its token in .env.cloudflared, then: echo COMPOSE_PROFILES=tunnel >> .env"
 fi
