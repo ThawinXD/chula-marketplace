@@ -9,7 +9,12 @@
 # lock file, which is safe because the restore is all or nothing (below). If a prune removed data
 # while restic was reading it, pg_restore fails and nothing changes.
 #
-# Stop the API first. Afterwards run the reapply-erasures and reindex jobs, then start the API.
+# Erasures: an account erased after the snapshot is listed only in the erasures table of the database
+# being replaced; the snapshot still holds its personal data. So the restore carries every erasures
+# row across into the restored database, and the reapply-erasures job then erases those accounts
+# again. That job runs as app_owner, because app_api can't read erasures.
+#
+# Stop the API first. Afterwards run reapply-erasures, rebuild the search index, then start the API.
 set -euo pipefail
 
 snapshot="${1:-}"
@@ -35,12 +40,35 @@ END \$\$;"
 {
   echo 'BEGIN;'
   echo 'SET LOCAL client_min_messages = warning;'
+  # Keep the current erasures rows (if there is a database here at all) in a temporary table, which
+  # lives outside the public schema and so survives the drop below.
+  cat <<'SQL'
+CREATE TEMP TABLE carried_erasures (user_id uuid, google_id text, email text, erased_at timestamptz) ON COMMIT DROP;
+DO $$ BEGIN
+  IF to_regclass('public.erasures') IS NOT NULL THEN
+    INSERT INTO pg_temp.carried_erasures SELECT user_id, google_id, email, erased_at FROM public.erasures;
+  END IF;
+END $$;
+SQL
   echo 'DROP SCHEMA public CASCADE;'
   echo 'CREATE SCHEMA public AUTHORIZATION pg_database_owner;'
   echo 'GRANT USAGE ON SCHEMA public TO PUBLIC;'
   restic dump --no-lock --host marketplace "$snapshot" /marketplace.dump | pg_restore --no-owner --file=-
+  # Rows the snapshot already has stay as they are. A snapshot without the table can only be
+  # restored when there is nothing to carry: dropping erasure records silently is never acceptable.
+  cat <<'SQL'
+DO $$ BEGIN
+  IF to_regclass('public.erasures') IS NOT NULL THEN
+    INSERT INTO public.erasures (user_id, google_id, email, erased_at)
+    SELECT user_id, google_id, email, erased_at FROM pg_temp.carried_erasures
+    ON CONFLICT (user_id) DO NOTHING;
+  ELSIF EXISTS (SELECT FROM pg_temp.carried_erasures) THEN
+    RAISE EXCEPTION 'The snapshot has no erasures table, so the erasures recorded since it would be lost';
+  END IF;
+END $$;
+SQL
   echo 'COMMIT;'
 } | psql_ --output=/dev/null      # query results only; errors and warnings still print
 
-echo "Restored snapshot $snapshot."
-echo "Next: run the reapply-erasures and reindex jobs, then start the API."
+echo "Restored snapshot $snapshot, keeping the erasures recorded since."
+echo "Next, before the API starts: run the reapply-erasures job (as app_owner), then rebuild the search index."

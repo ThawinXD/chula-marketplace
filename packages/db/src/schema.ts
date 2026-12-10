@@ -3,6 +3,7 @@
  * Please do not edit it manually.
  */
 
+import type { ActorType, AnnouncementTone, ConsentRecordType, ConsentType, ContactLinks, ItemStatus, LegalHoldReason, OutboxTopic, Phase, PurgeStatus, RemovalReason, ReportReason, ReportStatus, TakedownChannel, TakedownGrounds, TakedownRejectReason, TakedownRequester, TakedownStatus, UserRole, UserStatus } from "@chula-marketplace/shared";
 import type { ColumnType } from "kysely";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
@@ -27,7 +28,7 @@ export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AccessLogs {
   actor_id: string | null;
-  actor_type: string;
+  actor_type: ActorType;
   created_at: Generated<Timestamp>;
   event_type: string;
   id: Generated<Int8>;
@@ -55,7 +56,7 @@ export interface Announcements {
   link_url: string | null;
   message: string;
   starts_at: Timestamp;
-  tone: string;
+  tone: AnnouncementTone;
   updated_at: Generated<Timestamp>;
 }
 
@@ -102,7 +103,7 @@ export interface ItemImages {
   next_attempt_at: Timestamp | null;
   object_key: string;
   purge_attempts: Generated<number>;
-  purge_status: Generated<string>;
+  purge_status: Generated<PurgeStatus>;
   purged_at: Timestamp | null;
   thumb_key: string;
   width: number;
@@ -111,14 +112,14 @@ export interface ItemImages {
 export interface ItemPhases {
   expires_at: Timestamp | null;
   id: string | null;
-  phase: string | null;
+  phase: Phase | null | null;
   seller_id: string | null;
-  status: string | null;
+  status: ItemStatus | null | null;
 }
 
 export interface Items {
   category_id: number;
-  contact_links: Json | null;
+  contact_links: ContactLinks | null | null;
   created_at: Generated<Timestamp>;
   description: Generated<string>;
   dorm_building_id: number | null;
@@ -127,15 +128,15 @@ export interface Items {
   id: string;
   last_renewed_at: Timestamp | null;
   legal_hold: Generated<boolean>;
-  legal_hold_reason: string | null;
+  legal_hold_reason: LegalHoldReason | null | null;
   legal_hold_since: Timestamp | null;
   price_thb: number;
   published_at: Generated<Timestamp>;
   reminder_sent_at: Timestamp | null;
-  removal_reason: string | null;
+  removal_reason: RemovalReason | null | null;
   renew_count: Generated<number>;
   seller_id: string;
-  status: Generated<string>;
+  status: Generated<ItemStatus>;
   title: string;
   updated_at: Generated<Timestamp>;
 }
@@ -153,7 +154,7 @@ export interface Outbox {
   last_error: string | null;
   next_attempt_at: Generated<Timestamp>;
   payload: Json;
-  topic: string;
+  topic: OutboxTopic;
 }
 
 export interface Reports {
@@ -162,11 +163,11 @@ export interface Reports {
   details: string | null;
   id: Generated<string>;
   item_id: string;
-  reason: string;
+  reason: ReportReason;
   reporter_id: string | null;
   resolved_at: Timestamp | null;
   resolved_by: string | null;
-  status: Generated<string>;
+  status: Generated<ReportStatus>;
 }
 
 export interface Sessions {
@@ -190,21 +191,21 @@ export interface Tags {
 }
 
 export interface TakedownRequests {
-  channel: string;
+  channel: TakedownChannel;
   code: Generated<string>;
   created_at: Generated<Timestamp>;
   decided_at: Timestamp | null;
   decided_by: string | null;
-  grounds: string;
+  grounds: TakedownGrounds;
   id: Generated<string>;
   item_id: string;
   item_title: string;
   received_at: Timestamp;
   recorded_by: string;
   reference: string;
-  reject_reason: string | null;
-  requester: string;
-  status: Generated<string>;
+  reject_reason: TakedownRejectReason | null | null;
+  requester: TakedownRequester;
+  status: Generated<TakedownStatus>;
 }
 
 export interface UserAvatars {
@@ -214,29 +215,29 @@ export interface UserAvatars {
   next_attempt_at: Timestamp | null;
   object_key: string;
   purge_attempts: Generated<number>;
-  purge_status: Generated<string>;
+  purge_status: Generated<PurgeStatus>;
   purged_at: Timestamp | null;
   user_id: string;
 }
 
 export interface UserConsents {
-  consent_type: string;
+  consent_type: ConsentType;
   created_at: Generated<Timestamp>;
   granted: boolean;
   id: Generated<Int8>;
   ip_address: string | null;
   item_id: string | null;
   policy_version: string;
-  record_type: string;
+  record_type: ConsentRecordType;
   user_id: string;
 }
 
 export interface Users {
   avatar_url: string | null;
-  banned_reason: string | null;
+  banned_reason: ReportReason | null | null;
   created_at: Generated<Timestamp>;
   custom_name: string | null;
-  default_contact_links: Json | null;
+  default_contact_links: ContactLinks | null | null;
   default_dorm_building_id: number | null;
   deleted_at: Timestamp | null;
   display_name: string | null;
@@ -245,8 +246,8 @@ export interface Users {
   id: Generated<string>;
   is_chula_verified: Generated<boolean>;
   public_name: string | null;
-  role: Generated<string>;
-  status: Generated<string>;
+  role: Generated<UserRole>;
+  status: Generated<UserStatus>;
   updated_at: Generated<Timestamp>;
 }
 

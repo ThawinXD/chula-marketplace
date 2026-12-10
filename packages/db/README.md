@@ -61,7 +61,7 @@ const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
 * `TIMESTAMPTZ` is a `Date`.
 * `JSONB` is parsed JSON.
 * Columns of the `item_phases` view all allow `null`, because Postgres reports every view column as nullable.
-* Status-like columns (`TEXT` limited by a `CHECK`) are still typed as `string`. They will get their exact unions once `packages/shared` exists.
+* Enumerated columns (`TEXT` limited by a `CHECK`) and contact-link `JSONB` columns are overridden with their exact types from `@chula-marketplace/shared`. `tests/enums.test.ts` checks every SQL `CHECK` constraint against the matching shared constant array.
 
 The monthly `access_logs_YYYYMM` partitions are left out, so the file doesn't change from one month to the next. `.gitattributes` keeps it LF on every system, because `--verify` compares it byte for byte.
 

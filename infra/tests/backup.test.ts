@@ -1,6 +1,7 @@
 // The backup image (infra/backup) against real containers: a migrated Postgres 17 holding data, a
 // restic repository inside the backup container, and a second, empty Postgres 17 to restore into.
 // The tests run in order and share state: each backup changes what the later tests see.
+import { randomUUID } from 'node:crypto';
 import { insertItem, insertRow, insertUser, startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
@@ -165,6 +166,29 @@ describe('backup.sh', () => {
     const ages = (await snapshots()).map((s) => Math.round((Date.now() - Date.parse(s.time)) / 86_400_000));
     expect(ages.sort((a, b) => a - b)).toEqual([0, 0, 0, 3, 10]);
   });
+
+  it('backs up on the erasure tag only when an account was erased since the newest snapshot', async () => {
+    const newest = async () => Math.max(...(await snapshots()).map((s) => Date.parse(s.time)));
+    const eraseAt = (at: number) =>
+      sourceClient.query(`INSERT INTO erasures (user_id, erased_at) VALUES ($1, $2)`, [randomUUID(), new Date(at)]);
+    const count = (await snapshots()).length;
+
+    // Erased well before the newest snapshot, so already in it: nothing to do.
+    await eraseAt((await newest()) - 10 * 60_000);
+    let result = await backup({ BACKUP_TAG: 'erasure' });
+    expect(result.exitCode, result.output).toBe(0);
+    expect(result.stdout).toContain('nothing to do');
+    expect(await snapshots()).toHaveLength(count);
+
+    // Erased 2 minutes before the newest snapshot began: it may have committed after the dump
+    // started, so it counts. The run backs up and prunes nothing.
+    await eraseAt((await newest()) - 2 * 60_000);
+    result = await backup({ BACKUP_TAG: 'erasure' });
+    expect(result.exitCode, result.output).toBe(0);
+    const all = await snapshots();
+    expect(all).toHaveLength(count + 1);
+    expect(all.find((s) => Date.parse(s.time) === Math.max(...all.map((x) => Date.parse(x.time))))?.tags).toEqual(['erasure']);
+  });
 });
 
 describe('restore.sh', () => {
@@ -224,6 +248,45 @@ describe('restore.sh', () => {
 
     const result = await restore('0123abcd', '--yes');                 // no such snapshot
     expect(result.exitCode).not.toBe(0);
+    expect(await fingerprint(targetClient)).toEqual(before);
+  });
+
+  it('keeps the erasures recorded after the snapshot, so they can be re-applied', async () => {
+    const { rows: users } = await sourceClient.query<{ id: string; google_id: string; email: string }>(
+      `SELECT id, google_id, email FROM users ORDER BY id`,
+    );
+    const [inSnapshot, afterSnapshot] = users;
+    // An erasures row the snapshot already has.
+    await sourceClient.query(`INSERT INTO erasures (user_id, google_id, email) VALUES ($1, $2, $3)`,
+      [inSnapshot!.id, inSnapshot!.google_id, inSnapshot!.email]);
+    expect((await backup()).exitCode).toBe(0);
+    expect((await restore('latest', '--yes')).exitCode).toBe(0);
+
+    // An account erased after the snapshot: only the database being replaced records it.
+    await targetClient.query(`INSERT INTO erasures (user_id, google_id, email, erased_at) VALUES ($1, $2, $3, '2026-12-01T00:00:00Z')`,
+      [afterSnapshot!.id, afterSnapshot!.google_id, afterSnapshot!.email]);
+    const erasures = async () => (await targetClient.query(`SELECT user_id, google_id, email, erased_at FROM erasures ORDER BY user_id`)).rows;
+    const recorded = await erasures();
+    expect(recorded.map((r) => r.user_id)).toEqual(expect.arrayContaining([inSnapshot!.id, afterSnapshot!.id]));
+
+    const result = await restore('latest', '--yes');
+    expect(result.exitCode, result.output).toBe(0);
+    expect(await erasures()).toEqual(recorded);                        // both rows, once each, unchanged
+    // The snapshot brought that account's personal data back, which reapply-erasures then removes.
+    const { rows } = await targetClient.query(`SELECT google_id FROM users WHERE id = $1`, [afterSnapshot!.id]);
+    expect(rows[0].google_id).toBe(afterSnapshot!.google_id);
+  });
+
+  it('refuses a snapshot with no erasures table when there are erasures to keep', async () => {
+    // A snapshot of an empty database: the server's default `postgres` database.
+    const empty = await backup({ PG_OWNER_URL: sourceUrl.replace('/marketplace?', '/postgres?'), BACKUP_TAG: 'pre-deploy' });
+    expect(empty.exitCode, empty.output).toBe(0);
+    const newest = (await snapshots()).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0]!;
+    const before = await fingerprint(targetClient);                    // holds the two erasures rows
+
+    const result = await restore(newest.id, '--yes');
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('would be lost');
     expect(await fingerprint(targetClient)).toEqual(before);
   });
 });
