@@ -10,7 +10,7 @@ let box: StartedTestContainer;
 const dir = '/srv/marketplace/infra';
 const sh = (script: string) => run(box, ['bash', '-c', `cd ${dir} && ${script}`]);
 const files = [
-  '.env.postgres', '.env.meili', '.env.backup', '.env.alerts', '.env.cloudflared',
+  '.env.postgres', '.env.meili', '.env.backup', '.env.owner', '.env.alerts', '.env.cloudflared',
   'secrets/garage_rpc_secret', 'secrets/restic_password',
 ];
 
@@ -43,10 +43,11 @@ describe('init-secrets.sh', () => {
   });
 
   it('writes random values of the right shape, and the same Postgres password in both files', async () => {
-    const env = (await sh('cat .env.postgres .env.meili .env.backup secrets/garage_rpc_secret')).stdout;
+    const env = (await sh('cat .env.postgres .env.meili .env.backup .env.owner secrets/garage_rpc_secret')).stdout;
     const pgPassword = /^POSTGRES_PASSWORD=([0-9a-f]{48})$/m.exec(env)?.[1];
     expect(pgPassword).toBeDefined();
     expect(env).toContain(`PG_OWNER_URL=postgres://app_owner:${pgPassword}@postgres:5432/marketplace?sslmode=disable`);
+    expect(env).toContain(`DATABASE_URL_OWNER=postgres://app_owner:${pgPassword}@postgres:5432/marketplace?sslmode=disable`);
     expect(env).toMatch(/^MEILI_MASTER_KEY=[0-9a-f]{64}$/m);
     expect(env).toMatch(/^[0-9a-f]{64}$/m);                       // Garage's RPC secret: 32 bytes as hex
   });
