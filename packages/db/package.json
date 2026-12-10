@@ -29,6 +29,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@chula-marketplace/shared": "workspace:*",
     "kysely": "^0.29.9"
   }
 }

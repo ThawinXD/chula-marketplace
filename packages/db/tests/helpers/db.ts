@@ -17,7 +17,10 @@ export const migrationsDir = path.join(packageRoot, 'migrations');
 
 export interface TestDatabase {
   container: StartedPostgreSqlContainer;
+  /** Connection URL as app_owner (migrations, nightly job, restores). */
   url: string;
+  /** Connection URL as app_api (the least-privilege API role). */
+  apiUrl: string;
   /** Opens a new connection as app_owner. Close it with `end()`. */
   connect(): Promise<pg.Client>;
   /** Runs the real dbmate CLI against this database, e.g. dbmate('up'). */
@@ -33,10 +36,12 @@ export async function startDatabase(): Promise<TestDatabase> {
     .withEnvironment({ TZ: 'UTC', PGTZ: 'UTC' })
     .start();
   const url = `${container.getConnectionUri()}?sslmode=disable`;
+  const apiUrl = `postgres://app_api:test-only@${container.getHost()}:${container.getPort()}/marketplace?sslmode=disable`;
 
   const db: TestDatabase = {
     container,
     url,
+    apiUrl,
     async connect() {
       const client = new pg.Client({ connectionString: container.getConnectionUri() });
       await client.connect();
@@ -52,6 +57,12 @@ export async function startDatabase(): Promise<TestDatabase> {
     },
   };
   db.dbmate('up');
+  const owner = await db.connect();
+  try {
+    await owner.query(`ALTER ROLE app_api PASSWORD 'test-only'`);
+  } finally {
+    await owner.end();
+  }
   return db;
 }
 

@@ -47,7 +47,11 @@ Then set up the database, Garage and Meilisearch with the setup scripts in `pack
 * forgets snapshots older than 21 days and prunes their data completely (`--max-unused 0`);
 * reads back 5% of the repository to check it.
 
-`BACKUP_TAG=pre-deploy` takes a snapshot only, so a deploy stays quick. Both kinds count towards the same 21 days.
+`BACKUP_TAG=pre-deploy` takes a snapshot only, so a deploy stays quick.
+
+`BACKUP_TAG=erasure` runs every 15 minutes. It backs up only if an account was erased since the newest snapshot, and it doesn't prune. If the server's disk died, a restore would only have the snapshots, and an erasure newer than all of them would be undone; this keeps that to the last 15 minutes or so. An erasure up to 5 minutes before the newest snapshot also counts, because it may have committed after that dump started.
+
+All three kinds count towards the same 21 days.
 
 * restic runs `pg_dump` itself and saves a snapshot only if the dump succeeds, so a half-finished dump never becomes the newest backup.
 * Every snapshot has host `marketplace` and file `/marketplace.dump`. restic applies retention per host and path, so a new name per run would mean nothing is ever pruned.
@@ -56,7 +60,17 @@ Then set up the database, Garage and Meilisearch with the setup scripts in `pack
 ```bash
 docker compose run --rm backup restic snapshots          # list snapshots
 docker compose run --rm -e BACKUP_TAG=pre-deploy backup  # a backup that doesn't prune
+docker compose run --rm -e BACKUP_TAG=erasure backup     # what cron runs every 15 minutes
 ```
+
+**Schedule.** Until the full crontab, with failure alerts, comes with the API, these two lines in `/etc/cron.d/marketplace` run the backups. Replace `deploy` with the user that runs compose, and the path if your checkout is elsewhere:
+
+```cron
+0    4 * * *  deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-backup.lock docker compose run --rm backup
+*/15 * * * *  deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-backup.lock docker compose run --rm -e BACKUP_TAG=erasure backup
+```
+
+The server's time zone should be Asia/Bangkok, so 4 is 04:00 local. Until alerts exist, a failed run is only visible in the cron log, so check `restic snapshots` now and then.
 
 ### Backup bucket
 
@@ -97,14 +111,22 @@ Before go-live, check once on a test bucket that `restic forget --prune` works w
 
 * It creates the `app_api` role first if it's missing, because a dump holds no roles and its grants need the role. The role has no password; set one afterwards.
 * The dump streams from restic into one transaction, so personal data never lands on disk. If anything fails, the transaction rolls back and the database stays exactly as it was.
+* The same transaction carries the replaced database's `erasures` rows into the restored one. An account erased after the snapshot is listed only there, while the snapshot still holds its personal data.
 * A bucket key that can only read is enough.
 
 ```bash
 docker compose stop api                                  # once the API exists
 docker compose run --rm backup restic snapshots          # the newest, or the pre-deploy one after a bad migration
 docker compose run --rm backup restore.sh <snapshot-id | latest> --yes
-# Once the API exists: run the reapply-erasures and reindex jobs, then start the API.
+# Once the API exists, before starting it again:
+docker compose run --rm nightly node dist/jobs/reapply-erasures.js   # erase those accounts again
+docker compose run --rm api node dist/jobs/reindex.js                # rebuild search (api is stopped, so run, not exec)
+docker compose start api
 ```
+
+`reapply-erasures` runs in the `nightly` service as `app_owner`, because the API's own role can't read `erasures`.
+
+If the database being replaced is lost too (a dead disk), its `erasures` rows go with it, and accounts erased after the newest snapshot would come back. The `erasure` backups keep that to about the last 15 minutes.
 
 **Restore drill, each semester.** Do it on a machine other than the server (a laptop with Docker), using only the break-glass record, never files from the server:
 1. Create a read-only bucket key that expires within a day.

@@ -55,7 +55,8 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Started by cron (docker compose run --rm backup) and by deploy.sh (with BACKUP_TAG=pre-deploy).
+  # Started by cron (nightly, and every 15 minutes with BACKUP_TAG=erasure) and by deploy.sh
+  # (with BACKUP_TAG=pre-deploy).
   # Restore: docker compose run --rm backup restore.sh <snapshot> --yes   (README.md)
   backup:
     image: ghcr.io/thawinxd/marketplace-backup:${API_TAG:-local}
