@@ -9,6 +9,7 @@
 #   packages/storage/src/testing.ts (GARAGE_IMAGE), packages/search/src/testing.ts (MEILISEARCH_IMAGE).
 #
 # First time: bash init-secrets.sh, fill in .env.backup and .env.alerts, then  docker compose up -d --wait
+# and  docker compose run --rm migrate
 # The tunnel starts once its token is in .env.cloudflared and .env has COMPOSE_PROFILES=tunnel.
 name: marketplace
 
@@ -66,6 +67,24 @@ services:
     networks: [edge]
     restart: unless-stopped
     profiles: [tunnel]
+
+  # Database migrations from this checkout's packages/db/migrations, as app_owner (README.md):
+  #   docker compose run --rm migrate             apply the new ones
+  #   docker compose run --rm migrate status      list applied and pending
+  migrate:
+    image: ghcr.io/amacneil/dbmate:2.38.2   # the dbmate version in pnpm-lock.yaml, which the tests use
+    entrypoint: [/usr/local/bin/dbmate, --env, DATABASE_URL_OWNER]
+    command: [up]
+    env_file: .env.owner                    # DATABASE_URL_OWNER
+    environment:
+      DBMATE_MIGRATIONS_DIR: /db/migrations
+      DBMATE_NO_DUMP_SCHEMA: "true"
+    volumes:
+      - ../packages/db/migrations:/db/migrations:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+    profiles: [jobs]
 
   # Started by cron (nightly, and every 15 minutes with BACKUP_TAG=erasure) and by deploy.sh
   # (with BACKUP_TAG=pre-deploy).

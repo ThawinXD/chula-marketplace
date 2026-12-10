@@ -74,6 +74,7 @@ Local services, all on this machine only:
 | `pnpm db:psql` | Open `psql` as `app_owner` |
 | `pnpm migrate`, `pnpm migrate:status`, `pnpm migrate:rollback` | Apply, list or undo migrations |
 | `pnpm migrate:new <name>` | Create a new migration in `packages/db/migrations/` |
+| `docker compose run --rm migrate` (in `infra/`, on the server) | Apply migrations to production; see [`infra/README.md`](infra/README.md#migrations) |
 | `pnpm db:types` | Regenerate the Kysely table types (`packages/db/src/schema.ts`) after a migration; `--verify` only checks them |
 
 If another project already uses one of these ports, change `POSTGRES_PORT` (and the port in `DATABASE_URL`) in `.env`, or the port mappings in `docker-compose.yml`.

@@ -25,6 +25,7 @@ rm -rf "$W"/* "$W"/.[!.]* 2>/dev/null || true
 mkdir -p "$W/infra" "$W/packages/storage"
 cp -r /src/infra/docker-compose.yml /src/infra/init-secrets.sh /src/infra/backup /src/infra/bin "$W/infra/"
 cp /src/packages/storage/garage.toml "$W/packages/storage/"
+mkdir -p "$W/packages/db" && cp -r /src/packages/db/migrations "$W/packages/db/"
 cd "$W/infra"
 
 step "init-secrets.sh"
@@ -32,7 +33,8 @@ bash init-secrets.sh
 stat -c '%a %U %n' secrets .env.* secrets/*
 
 step "compose config validates"
-dc config -q && echo ok
+dc config -q
+echo ok
 
 step "up --wait: the three stores become healthy"
 dc up -d --wait --wait-timeout 180
@@ -94,13 +96,28 @@ sed -i "s#^RESTIC_REPOSITORY=.*#RESTIC_REPOSITORY=s3:http://garage:3900/backups#
 echo "AWS_DEFAULT_REGION=garage" >> .env.backup
 echo "bucket ready"
 
-step "some data, owned by app_owner, with a grant to app_api"
+step "migrate applies the real migrations, then has nothing pending, and is safe to run again"
+dc run --rm -T migrate
+dc run --rm -T migrate status | grep -x 'Pending: 0'
+dc run --rm -T migrate
+if [[ "$(dc exec -T postgres psql -X -U app_owner -d marketplace -Atc "SELECT to_regclass('erasures') IS NOT NULL AND EXISTS (SELECT FROM pg_roles WHERE rolname = 'app_api')")" == t ]]; then
+  echo "the schema and the app_api role exist"
+else
+  echo "MIGRATIONS DIDN'T CREATE THE SCHEMA"; exit 1
+fi
+
+step "some data in the real schema"
 dc exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U app_owner -d marketplace <<'SQL'
-CREATE ROLE app_api LOGIN PASSWORD 'compose-test';
-CREATE TABLE items (id int PRIMARY KEY, title text NOT NULL);
-INSERT INTO items VALUES (1, 'ตู้เย็นมินิ'), (2, 'พัดลม');
-GRANT SELECT ON items TO app_api;
+WITH seller AS (
+  INSERT INTO users (google_id, email, display_name, public_name)
+  VALUES ('google-compose-check', 'nat.s@student.chula.ac.th', 'ณัฐ สมใจ', 'ณัฐ ส.') RETURNING id
+)
+INSERT INTO items (id, seller_id, category_id, title, price_thb, contact_links, expires_at)
+SELECT gen_random_uuid(), seller.id, (SELECT id FROM categories WHERE slug = 'other'), title, 1500,
+       '{"line": "nat.s"}', now() + interval '14 days'
+FROM seller, unnest(ARRAY['ตู้เย็นมินิ', 'พัดลม']) AS title;
 SQL
+echo "one seller, two listings"
 
 step "db-access opens Postgres on the server's loopback only, and closes it again"
 export DB_ACCESS_PORT=25432 COMPOSE_PROJECT_NAME="$P"
@@ -130,18 +147,29 @@ expect_fail dc run --rm -T backup                                   # no reposit
 dc run --rm -T backup restic init
 dc run --rm -T backup
 dc run --rm -T -e BACKUP_TAG=pre-deploy backup
+dc run --rm -T -e BACKUP_TAG=erasure backup | grep 'nothing to do'
+dc exec -T postgres psql -X -q -U app_owner -d marketplace -c "INSERT INTO erasures (user_id) VALUES (gen_random_uuid())"
+dc run --rm -T -e BACKUP_TAG=erasure backup | grep 'snapshot .* saved'
 dc run --rm -T backup restic snapshots --compact
 
 step "the backup container can reach the internet (edge)"
-dc run --rm -T backup bash -c 'timeout 5 bash -c "</dev/tcp/1.1.1.1/443"' && echo "edge reachable"
+dc run --rm -T backup bash -c 'timeout 5 bash -c "</dev/tcp/1.1.1.1/443"'
+echo "edge reachable"
 
 step "restore the newest snapshot over changed data"
 dc exec -T postgres psql -X -q -U app_owner -d marketplace -c "UPDATE items SET title = 'changed'; CREATE TABLE junk (x int);"
 expect_fail dc run --rm -T backup restore.sh latest                 # no --yes
 dc run --rm -T backup restore.sh latest --yes
-dc exec -T postgres psql -X -U app_owner -d marketplace -At -c "SELECT string_agg(title, ',' ORDER BY id) FROM items" \
-  | grep -qx 'ตู้เย็นมินิ,พัดลม' && echo "data restored"
-dc exec -T postgres psql -X -U app_owner -d marketplace -At -c "SELECT to_regclass('junk') IS NULL AND has_table_privilege('app_api', 'items', 'SELECT')" \
-  | grep -qx t && echo "junk gone, grant back"
+# (set -e doesn't stop on a failing command before && , so each check is an if.)
+if [[ "$(dc exec -T postgres psql -X -U app_owner -d marketplace -At -c "SELECT string_agg(title, ',' ORDER BY title COLLATE \"C\") FROM items")" == 'ตู้เย็นมินิ,พัดลม' ]]; then
+  echo "data restored"
+else
+  echo "DATA NOT RESTORED"; exit 1
+fi
+if [[ "$(dc exec -T postgres psql -X -U app_owner -d marketplace -At -c "SELECT to_regclass('junk') IS NULL AND has_table_privilege('app_api', 'items', 'SELECT')")" == t ]]; then
+  echo "junk gone, grant back"
+else
+  echo "JUNK STILL THERE OR GRANT MISSING"; exit 1
+fi
 
 step "ALL CHECKS PASSED"

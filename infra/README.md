@@ -4,7 +4,7 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 
 | File | What it does |
 | :--- | :--- |
-| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch, `cloudflared` and the `backup` job. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
+| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch, `cloudflared`, and the `migrate` and `backup` jobs. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
 | `init-secrets.sh` | Creates the secret files below with random values and `chmod 600`. Never overwrites a file that exists |
 | `cron/marketplace` | The crontab: the nightly backup and the erasure backups every 15 minutes |
 | `bin/install-cron.sh` | Installs the crontab as `/etc/cron.d/marketplace`, with this checkout's path and your user |
@@ -28,6 +28,7 @@ All are created by `init-secrets.sh`, `chmod 600`, and ignored by git. Never com
 | `.env.postgres` | The `app_owner` password |
 | `.env.meili` | The Meilisearch master key |
 | `.env.backup` | `PG_OWNER_URL`, `RESTIC_REPOSITORY` and the backup bucket key (filled in by hand) |
+| `.env.owner` | `DATABASE_URL_OWNER`: Postgres as `app_owner`, for `migrate` |
 | `.env.alerts` | `ADMIN_ALERT_WEBHOOK_URL`, the Discord webhook for alerts (filled in by hand) |
 | `.env.cloudflared` | `TUNNEL_TOKEN`, the Cloudflare Tunnel's token (filled in by hand) |
 | `secrets/garage_rpc_secret` | Garage's cluster secret. Garage refuses to start if the file is readable by anyone but its owner |
@@ -43,6 +44,7 @@ bash init-secrets.sh
 # Fill in RESTIC_REPOSITORY and the bucket key in .env.backup (see Backup bucket),
 # and the Discord webhook URL in .env.alerts (see Schedule and alerts).
 docker compose up -d --wait
+docker compose run --rm migrate                 # create the schema (see Migrations)
 docker compose --profile jobs build backup      # until CI publishes the backup image
 docker compose run --rm backup restic init      # once: creates the encrypted repository
 docker compose run --rm backup                  # a first backup
@@ -51,7 +53,28 @@ bash bin/install-cron.sh                        # schedule the backups (asks for
 
 The tunnel comes later, once there's something to serve (see Tunnel).
 
-Then set up the database, Garage and Meilisearch with the setup scripts in `packages/db`, `packages/storage` and `packages/search`. They aren't wired to this compose project yet.
+Garage's buckets and keys, and Meilisearch's index and keys, aren't set up by anything here yet; that comes with the API.
+
+## Migrations
+
+The `migrate` service applies the migrations in this checkout's `packages/db/migrations`, as `app_owner`. It runs dbmate from its official image, at the version in `pnpm-lock.yaml`, which the tests use (a test fails if the two drift apart). The server needs no Node.js or pnpm.
+
+```bash
+cd /srv/marketplace                  # your checkout
+git pull                             # brings the new migrations
+cd infra
+docker compose run --rm -e BACKUP_TAG=pre-deploy backup   # a backup first, so a bad migration can be undone
+docker compose run --rm migrate status                     # what's applied and what's pending
+docker compose run --rm migrate                            # apply the pending ones
+```
+
+* Each migration runs in a transaction of its own: a failing one changes nothing and stops the run. Running `migrate` again is safe; it applies only what's still pending.
+* The first run on an empty database creates the whole schema and the `app_api` role. That role has no password until the API is deployed (`ALTER ROLE app_api PASSWORD ...`).
+* Migrations must stay compatible with the API version that's running, because the API keeps running while they apply.
+* To undo one, prefer restoring the `pre-deploy` snapshot (see Restore). `docker compose run --rm migrate rollback` undoes only the newest migration, and can drop data.
+* Once the API exists, `deploy.sh` will check out the release's commit and run these steps itself.
+
+On your laptop, `pnpm migrate` does the same against the local stack (see the main README).
 
 ## Backups
 
@@ -259,7 +282,8 @@ pnpm -F @chula-marketplace/infra test
 | :--- | :--- |
 | `backup.test.ts` | Backup and restore against real Postgres 17 containers. A restore reproduces the schema, grants, sequences and every row; it can be done with read-only access; a failed restore changes nothing. Also retention, and that a failed `pg_dump` never becomes a snapshot |
 | `init-secrets.test.ts` | File modes, value formats, and that nothing is overwritten |
+| `versions.test.ts` | Production runs the versions the tests run: the Postgres, Garage and Meilisearch tags match the tests and the development stack, and `migrate`'s dbmate matches `pnpm-lock.yaml` |
 | `monitoring.test.ts` | `notify`, `alert-on-fail`, `install-cron.sh` and `backup-freshness.sh`, run in the AWS CLI image with Garage standing in for B2 and a small server standing in for Discord. A failed job's alert never carries its output |
-| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It opens `db-access.sh`, checks that it is bound to `127.0.0.1` only and kept off `edge`, reads the database through it, and checks that `stop` closes it. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
+| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It runs the real migrations through `migrate` (then has nothing pending, and runs again safely) and the erasure check against the real schema. It opens `db-access.sh`, checks that it is bound to `127.0.0.1` only and kept off `edge`, reads the database through it, and checks that `stop` closes it. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
 
 `compose-check.sh` works in `/tmp/mkt-infratest` on the Docker host. It uses its own project name, `marketplace-infratest`, and removes everything when it's done. The first run downloads `docker:29-cli` and needs internet access.

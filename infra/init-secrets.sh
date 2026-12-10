@@ -32,7 +32,7 @@ chmod 700 secrets
 
 pg_password="$(hex 24)"
 if [[ -e .env.postgres ]]; then
-  # Keep .env.backup consistent with the password Postgres already has.
+  # Keep .env.backup and .env.owner consistent with the password Postgres already has.
   pg_password="$(sed -n 's/^POSTGRES_PASSWORD=//p' .env.postgres)"
 fi
 
@@ -50,6 +50,9 @@ PG_OWNER_URL=postgres://app_owner:$pg_password@postgres:5432/marketplace?sslmode
 RESTIC_REPOSITORY=s3:https://s3.REGION.backblazeb2.com/BUCKET
 AWS_ACCESS_KEY_ID=CHANGE_ME
 AWS_SECRET_ACCESS_KEY=CHANGE_ME"
+
+write .env.owner "# Postgres as app_owner, for migrations (docker compose run --rm migrate).
+DATABASE_URL_OWNER=postgres://app_owner:$pg_password@postgres:5432/marketplace?sslmode=disable"
 
 write .env.alerts "# A Discord webhook URL. Alerts carry job names and times only, never job output.
 ADMIN_ALERT_WEBHOOK_URL="
