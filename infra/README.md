@@ -64,10 +64,28 @@ Use Backblaze B2: the bucket must keep earlier versions of files, and accept a k
 
 | Setting | Value |
 | :--- | :--- |
+| Bucket type | **Private** (`allPrivate`). Never public: every download needs a key |
+| Default encryption | On. Harmless; restic already encrypts everything before upload |
+| Object Lock | **Off.** It would block restic's own clean-up, and can't be turned off once on |
 | Lifecycle rule | `daysFromHidingToDeleting: 7` on the whole bucket |
-| Server's key (`.env.backup`) | This bucket only: `listBuckets`, `listFiles`, `readFiles`, `writeFiles`. **Never `deleteFiles`** |
+| Server's key (`.env.backup`) | This bucket only: `listBuckets`, `listAllBucketNames`, `listFiles`, `readFiles`, `writeFiles`. **Never `deleteFiles`** |
+| Monitor key (GitHub Actions secret, for the freshness check) | This bucket only: `listBuckets`, `listAllBucketNames`, `listFiles` |
 | `RESTIC_REPOSITORY` | `s3:https://s3.<region>.backblazeb2.com/<bucket>` |
 | Account login | Never on the server; kept in the break-glass record |
+
+B2 turns a delete by name (which is all restic does) into a hide marker, and that needs only `writeFiles`. `deleteFiles` is what destroys a version, so the server's key doesn't get it. Keys restricted to one bucket need `listAllBucketNames` to use B2's S3 API.
+
+**Creating it.** Do this on your own computer, never on the server:
+1. In the B2 web console, create the bucket with *Files in bucket: Private*, *Default encryption: Enable* and *Object Lock: Disable*.
+2. Open its *Lifecycle Settings* and choose *Keep prior versions for this number of days: 7*. Don't choose *Keep only the last version of the file*, which destroys hidden files after one day. Don't keep the default either: it never destroys them, which breaks the 30-day erasure bound.
+3. Create both keys with the [b2 CLI](https://www.backblaze.com/docs/cloud-storage-command-line-tools). The console only offers preset access types, and its *Read and Write* includes `deleteFiles`:
+
+   ```bash
+   b2 account authorize          # your account's master key; it never goes on the server
+   b2 key create --bucket <bucket> marketplace-server  listBuckets,listAllBucketNames,listFiles,readFiles,writeFiles
+   b2 key create --bucket <bucket> marketplace-monitor listBuckets,listAllBucketNames,listFiles
+   ```
+4. In `.env.backup`, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the server key's ID and secret. Set `RESTIC_REPOSITORY` to `s3:https://<endpoint shown on the bucket>/<bucket>`.
 
 With this key, someone who takes over the server can hide backup files but not destroy them. Every earlier version survives for 7 days after it is hidden. Snapshots are kept 21 days, and hidden files are destroyed 7 days later, so an erased account is gone from every backup within 30 days.
 
