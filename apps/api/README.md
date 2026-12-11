@@ -11,7 +11,7 @@ Three strict layers, enforced by Nest module boundaries and `.oxlintrc.json` imp
 - `src/services/` (`ServicesModule`, business): business rules, transaction boundaries, lock order (user row first), `access_logs`, and `outbox`.
 - `src/data/` (`DataModule`, data access): Kysely provider (`app_api` or `app_owner`), SQL repositories, and external adapters (Garage S3, Meilisearch, Google JWKS, Cloudflare, email, webhook).
 
-All routes are served under `/v1` on port `8080` by default.
+All routes are served under `/v1` on port `8080` by default. Outside production (`NODE_ENV !== 'production'`), interactive OpenAPI docs are mounted at `http://127.0.0.1:8080/docs` (JSON at `/docs-json`).
 
 ## Commands
 

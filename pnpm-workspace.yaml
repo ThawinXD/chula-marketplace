@@ -5,10 +5,12 @@ packages:
 
 # Install scripts that dependencies ship but this repository doesn't need. pnpm refuses to install
 # until each one is decided.
+# - @scarf/scarf: telemetry script inside swagger-ui-dist
 # - cpu-features, ssh2: Testcontainers' optional SSH support
 # - protobufjs: a version check
 # - sharp, unrs-resolver: apps/web (create-next-app's choice); both use prebuilt binaries
 allowBuilds:
+  '@scarf/scarf': false
   cpu-features: false
   protobufjs: false
   sharp: false

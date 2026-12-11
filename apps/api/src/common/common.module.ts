@@ -11,7 +11,7 @@ import { CONFIG, LIMITERS, PINO_LOGGER, VIEW_DEDUP } from './tokens.ts';
     {
       provide: PINO_LOGGER,
       inject: [CONFIG],
-      useFactory: (config: Config) => createPinoLogger(config.LOG_LEVEL),
+      useFactory: (config: Config) => createPinoLogger(config.LOG_LEVEL, config.NODE_ENV),
     },
     { provide: LIMITERS, useFactory: createLimiters },
     { provide: VIEW_DEDUP, useFactory: () => new ViewDeduplicator() },

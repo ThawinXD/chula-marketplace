@@ -1,5 +1,5 @@
 import type { LoggerService } from '@nestjs/common';
-import pino, { type Logger as PinoLogger } from 'pino';
+import pino, { type Logger as PinoLogger, type LoggerOptions } from 'pino';
 
 export const REDACT_PATHS = [
   'req.headers.authorization',
@@ -11,14 +11,29 @@ export const REDACT_PATHS = [
   '*.email',
 ];
 
-export function createPinoLogger(level = 'info'): PinoLogger {
-  return pino({
+export function createPinoLogger(level = 'info', nodeEnv = 'production'): PinoLogger {
+  const options: LoggerOptions = {
     level,
     redact: {
       paths: REDACT_PATHS,
       censor: '[REDACTED]',
     },
-  });
+  };
+
+  // Pretty, colorized output in local development only; production and tests stay raw JSON stdout.
+  if (nodeEnv === 'development') {
+    options.transport = {
+      target: 'pino-pretty',
+      options: {
+        colorize: true,
+        singleLine: true,
+        translateTime: 'SYS:HH:MM:ss.l',
+        ignore: 'pid,hostname',
+      },
+    };
+  }
+
+  return pino(options);
 }
 
 /**
@@ -52,7 +67,11 @@ export class NestPinoLogger implements LoggerService {
     this.emit('fatal', message, optionalParams);
   }
 
-  private emit(level: 'info' | 'error' | 'warn' | 'debug' | 'trace' | 'fatal', message: unknown, params: unknown[]): void {
+  private emit(
+    level: 'info' | 'error' | 'warn' | 'debug' | 'trace' | 'fatal',
+    message: unknown,
+    params: unknown[],
+  ): void {
     const context = typeof params.at(-1) === 'string' ? (params.at(-1) as string) : undefined;
     const extra = context !== undefined ? params.slice(0, -1) : params;
     const bindings: Record<string, unknown> = {};
