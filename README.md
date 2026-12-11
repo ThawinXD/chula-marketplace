@@ -12,7 +12,7 @@ A secondhand marketplace for Chulalongkorn University dorm students. The UI is m
 | [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, generated Kysely table types, tests | Done |
 | [`packages/storage`](packages/storage) | Garage (S3) for photos: config, bucket and key setup, tests | Done |
 | [`packages/search`](packages/search) | Meilisearch for Thai search: index settings, scoped keys, setup, tests | Done |
-| [`infra`](infra) | Home-server production compose: the data stores, Cloudflare Tunnel, backups and restore, cron jobs with alerts, an off-server backup check, with tests. The API service and deploy come with the API | Started |
+| [`infra`](infra) | Home-server production compose: the data stores, API, Cloudflare Tunnel, migrations, backups and restore, `deploy.sh`, cron jobs with alerts, off-server backup check, with tests | Core stack & deploy done |
 | `docker-compose.yml` | Local development stack: Postgres, Garage and Meilisearch | Done |
 
 ## Requirements

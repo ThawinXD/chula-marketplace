@@ -8,7 +8,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4          # pnpm version from package.json "packageManager"
@@ -18,7 +18,48 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm -F @chula-marketplace/api lint
+      - run: pnpm -F @chula-marketplace/api build
       # The generated Kysely table types must match the migrations.
       - run: pnpm db:types --verify
-      # Testcontainers starts a Postgres 17 container per test file on the runner's Docker.
+      # Testcontainers starts real Postgres 17, Garage and Meilisearch containers on the runner's Docker.
       - run: pnpm test
+
+  images:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            image: ghcr.io/thawinxd/marketplace-api
+            context: .
+            file: apps/api/Dockerfile
+          - name: backup
+            image: ghcr.io/thawinxd/marketplace-backup
+            context: infra/backup
+            file: infra/backup/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ${{ matrix.name }} image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: ${{ matrix.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

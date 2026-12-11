@@ -16,9 +16,9 @@ dc() { docker compose -p "$P" "$@"; }
 expect_fail() { if "$@" > /dev/null 2>&1; then echo "UNEXPECTED SUCCESS: $*"; exit 1; else echo "failed, as expected: $*"; fi; }
 
 docker compose -p "$P" --profile jobs --profile tunnel down -v --remove-orphans > /dev/null 2>&1 || true   # an earlier run's stack
-docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1 || true
+docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest ghcr.io/thawinxd/marketplace-api:infratest > /dev/null 2>&1 || true
 # set +e: the cleanup must run to the end even when a step finds nothing to remove.
-trap 'set +e; cd /; docker rm -f "$P-db-access" > /dev/null 2>&1; docker network rm "$P-db-access" > /dev/null 2>&1; docker compose -p "$P" --profile jobs --profile tunnel down -v --remove-orphans > /dev/null 2>&1; docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest > /dev/null 2>&1; rm -rf "${W:?}"/* "$W"/.[!.]*' EXIT
+trap 'set +e; cd /; docker rm -f "$P-db-access" > /dev/null 2>&1; docker network rm "$P-db-access" > /dev/null 2>&1; docker compose -p "$P" --profile jobs --profile tunnel down -v --remove-orphans > /dev/null 2>&1; docker image rm -f ghcr.io/thawinxd/marketplace-backup:infratest ghcr.io/thawinxd/marketplace-api:infratest > /dev/null 2>&1; rm -rf "${W:?}"/* "$W"/.[!.]*' EXIT
 
 step "copy the repo's infra files to a Linux file system"
 rm -rf "$W"/* "$W"/.[!.]* 2>/dev/null || true
@@ -38,7 +38,7 @@ dc config -q
 echo ok
 
 step "up --wait: the three stores become healthy"
-dc up -d --wait --wait-timeout 180
+dc up -d --wait --wait-timeout 180 postgres garage meilisearch
 dc ps --format '{{.Service}}: {{.Status}}'
 
 step "no service publishes a port"
@@ -217,7 +217,28 @@ step "the backup container can reach the internet (edge)"
 dc run --rm -T backup bash -c 'timeout 5 bash -c "</dev/tcp/1.1.1.1/443"'
 echo "edge reachable"
 
+step "build the api image and deploy it with deploy.sh"
+docker build -q -f /src/apps/api/Dockerfile -t "ghcr.io/thawinxd/marketplace-api:${API_TAG}" /src > /dev/null
+export COMPOSE_PROJECT_NAME="$P" DEPLOY_SKIP_GIT=1 DEPLOY_SKIP_PULL=1 BACKUP_LOCK_FILE="$W/backup.lock"
+expect_fail bash bin/deploy.sh "$API_TAG"                                # .env.api still has CHANGE_ME
+sed -i 's#^GOOGLE_CLIENT_ID=.*#GOOGLE_CLIENT_ID=compose-check-client-id#; s#^WEB_BASE_URL=.*#WEB_BASE_URL=https://compose-check.test#; s#^S3_PUBLIC_UPLOAD_ENDPOINT=.*#S3_PUBLIC_UPLOAD_ENDPOINT=https://upload.compose-check.test#' .env.api
+bash bin/deploy.sh "$API_TAG"
+if [[ "$(grep -E '^API_TAG=' .env)" != "API_TAG=${API_TAG}" ]]; then echo "DEPLOY DID NOT RECORD API_TAG"; exit 1; fi
+if [[ -n "$(docker port "$(dc ps -q api)")" ]]; then echo "API PUBLISHED A PORT"; exit 1; fi
+# What cloudflared sees over edge: 401 without the internal token, 200 ok with it.
+no_tok="$(docker run --rm --network "${P}_edge" --entrypoint curl amazon/aws-cli:2.43.6 -s -o /dev/null -w '%{http_code}' http://api:8080/v1/health)"
+if [[ "$no_tok" != 401 ]]; then echo "EXPECTED 401 WITHOUT TOKEN, GOT $no_tok"; exit 1; fi
+tok="$(sed -n 's/^INTERNAL_API_TOKENS=//p' .env.api | cut -d, -f1)"
+health="$(docker run --rm --network "${P}_edge" -e TOK="$tok" --entrypoint sh amazon/aws-cli:2.43.6 -c 'curl -sf -H "X-Internal-Token: $TOK" http://api:8080/v1/health')"
+if ! printf '%s' "$health" | grep -q '"status":"ok"'; then echo "UNHEALTHY API RESPONSE: $health"; exit 1; fi
+# Verify native sharp binary loads and encodes WebP in the runtime image.
+webp_magic="$(dc exec -T api node -e "import('sharp').then(async ({ default: sharp }) => { const b = await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: 1, g: 2, b: 3 } } }).webp().toBuffer(); process.stdout.write(b.subarray(0, 4).toString('ascii')); })")"
+if [[ "$webp_magic" != RIFF ]]; then echo "SHARP FAILED IN API IMAGE: $webp_magic"; exit 1; fi
+echo "api deployed, private, healthy over edge, and sharp encodes WebP"
+unset COMPOSE_PROJECT_NAME DEPLOY_SKIP_GIT DEPLOY_SKIP_PULL BACKUP_LOCK_FILE
+
 step "restore the newest snapshot over changed data"
+dc stop api > /dev/null
 dc exec -T postgres psql -X -q -U app_owner -d marketplace -c "UPDATE items SET title = 'changed'; CREATE TABLE junk (x int);"
 expect_fail dc run --rm -T backup restore.sh latest                 # no --yes
 dc run --rm -T backup restore.sh latest --yes

@@ -2,14 +2,16 @@
 # at /srv/marketplace and runs compose from /srv/marketplace/infra (see README.md).
 #
 # No service publishes a port to the host: everything public comes in through cloudflared, which
-# reaches only the services on the edge network. The API and the nightly job are added once the API
-# exists.
+# reaches only the services on the edge network. The nightly job is added with the scheduled jobs.
 #
 # Image tags must match the ones the tests use and the root docker-compose.yml:
 #   packages/storage/src/testing.ts (GARAGE_IMAGE), packages/search/src/testing.ts (MEILISEARCH_IMAGE).
 #
-# First time: bash init-secrets.sh, fill in .env.backup and .env.alerts, then  docker compose up -d --wait
-# and  docker compose run --rm migrate
+# First time: bash init-secrets.sh, fill in .env.backup, .env.alerts and .env.api, then:
+#   docker compose up -d --wait postgres garage meilisearch
+#   docker compose run --rm migrate
+#   bash bin/setup-stores.sh
+#   docker compose up -d --wait api
 # The tunnel starts once its token is in .env.cloudflared and .env has COMPOSE_PROFILES=tunnel.
 name: marketplace
 
@@ -57,8 +59,39 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # Home-server API (NestJS 12 on Fastify 5). Reached only by cloudflared over edge (http://api:8080).
+  # Health requires db and storage to be ok; degraded search still passes so browsing stays online.
+  api:
+    image: ghcr.io/thawinxd/marketplace-api:${API_TAG:-local}
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    env_file: .env.api
+    depends_on:
+      postgres: { condition: service_healthy }
+      garage: { condition: service_healthy }
+      meilisearch: { condition: service_started }
+    networks: [backend, edge]               # edge: outbound internet (Google JWKS, Cloudflare, alerts) and cloudflared
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const t=(process.env.INTERNAL_API_TOKENS||'').split(',')[0].trim();fetch('http://127.0.0.1:8080/v1/health',{headers:{'x-internal-token':t}}).then(async r=>{const b=await r.json();process.exit(r.ok&&b.db==='ok'&&b.storage==='ok'?0:1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
   # The Cloudflare Tunnel: the only way in from the internet. Its routes are set in the Cloudflare
-  # dashboard (README.md). Only on edge, so it can reach Garage (and the API) but never Postgres or
+  # dashboard (README.md). Only on edge, so it can reach Garage and the API but never Postgres or
   # Meilisearch. In the tunnel profile, so it starts only once its token exists.
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0

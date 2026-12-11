@@ -49,9 +49,31 @@ describe('image versions', () => {
     expect(locked).toBeDefined();
     expect(production.migrate).toBe(`ghcr.io/amacneil/dbmate:${locked}`);
   });
+
+  it('the API Dockerfile matches .nvmrc (Node major) and package.json (pnpm version)', () => {
+    const dockerfile = read('apps/api/Dockerfile');
+    const nodeMajor = read('.nvmrc').trim();
+    const pkg = JSON.parse(read('package.json')) as { packageManager: string };
+    const fromTags = [...dockerfile.matchAll(/^FROM node:(\d+)-slim\b/gm)].map((m) => m[1]);
+    expect(fromTags.length).toBeGreaterThanOrEqual(2);
+    for (const tag of fromTags) {
+      expect(tag).toBe(nodeMajor);
+    }
+    expect(dockerfile).toContain(`npm install -g ${pkg.packageManager}`);
+  });
+
+  it('CI builds and pushes the same api and backup image repositories that compose pulls', () => {
+    const ci = read('.github/workflows/ci.yml');
+    const apiRepo = production.api?.split(':')[0];
+    const backupRepo = production.backup?.split(':')[0];
+    expect(apiRepo).toBe('ghcr.io/thawinxd/marketplace-api');
+    expect(backupRepo).toBe('ghcr.io/thawinxd/marketplace-backup');
+    expect(ci).toContain(`image: ${apiRepo}`);
+    expect(ci).toContain(`image: ${backupRepo}`);
+  });
 });
 
-describe('bin/setup-stores.sh does what the packages\' setup code does', () => {
+describe("bin/setup-stores.sh does what the packages' setup code does", () => {
   const script = read('infra/bin/setup-stores.sh');
   const storage = read('packages/storage/src/setup.ts');
   const search = read('packages/search/src/setup.ts');

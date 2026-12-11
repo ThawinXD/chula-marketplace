@@ -17,7 +17,7 @@ it('starts the stack, keeps it private, and backs up and restores through S3', a
     '-v', `${workDir}:${workDir}`,
     '-v', `${path.dirname(infraDir)}:/src:ro`,
     'docker:29-cli',
-    'sh', '-c', 'apk add --no-cache -q bash coreutils && bash /src/infra/tests/compose-check.sh',
+    'sh', '-c', 'apk add --no-cache -q bash coreutils util-linux && bash /src/infra/tests/compose-check.sh',
   ], { maxBuffer: 16 * 1024 * 1024 }).catch((e: { stdout?: string; stderr?: string; message: string }) => {
     throw new Error(`compose-check.sh failed:\n${e.stdout ?? ''}\n${e.stderr ?? e.message}`);
   });

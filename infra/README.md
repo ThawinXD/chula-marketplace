@@ -4,9 +4,10 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 
 | File | What it does |
 | :--- | :--- |
-| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch, `cloudflared`, and the `migrate` and `backup` jobs. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
+| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch, the API, `cloudflared`, and the `migrate` and `backup` jobs. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
 | `init-secrets.sh` | Creates the secret files below with random values and `chmod 600`. Never overwrites a file that exists |
 | `cron/marketplace` | The crontab: the nightly backup and the erasure backups every 15 minutes |
+| `bin/deploy.sh` | Pulls the release's `api` and `backup` images, checks out its commit, takes a `pre-deploy` backup, applies migrations, starts `api` and rolls back automatically if health checks fail |
 | `bin/install-cron.sh` | Installs the crontab as `/etc/cron.d/marketplace`, with this checkout's path and your user |
 | `bin/alert-on-fail` | Runs a scheduled job, keeps its output in `logs/`, and alerts on failure |
 | `bin/notify` | Posts an alert to the admin's Discord webhook |
@@ -18,7 +19,7 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 | `backup/restore.sh` | Replaces the database with a snapshot, all or nothing |
 | `tests/` | Tests against real containers |
 
-**Not here yet:** the API and its nightly job, `deploy.sh` and staging. They come with the API.
+**Not here yet:** the API's hourly and nightly scheduled jobs, and staging.
 
 ## Secret files
 
@@ -45,13 +46,14 @@ cd /srv/marketplace/infra
 bash init-secrets.sh
 # Fill in RESTIC_REPOSITORY and the bucket key in .env.backup (see Backup bucket),
 # and the Discord webhook URL in .env.alerts (see Schedule and alerts).
-docker compose up -d --wait
+docker compose up -d --wait postgres garage meilisearch
 docker compose run --rm migrate                 # create the schema (see Migrations)
 # Replace the CHANGE_ME values in .env.api (see Store setup).
 bash bin/setup-stores.sh                        # Garage and Meilisearch for the API
-docker compose --profile jobs build backup      # until CI publishes the backup image
+docker compose --profile jobs build backup      # or pull a release tag with deploy.sh
 docker compose run --rm backup restic init      # once: creates the encrypted repository
 docker compose run --rm backup                  # a first backup
+bash bin/deploy.sh <commit-sha>                 # pull, pre-deploy backup, migrate, start api
 bash bin/install-cron.sh                        # schedule the backups (asks for sudo)
 ```
 
@@ -95,7 +97,25 @@ docker compose run --rm migrate                            # apply the pending o
 * The first run on an empty database creates the whole schema and the `app_api` role. That role has no password until the API is deployed (`ALTER ROLE app_api PASSWORD ...`).
 * Migrations must stay compatible with the API version that's running, because the API keeps running while they apply.
 * To undo one, prefer restoring the `pre-deploy` snapshot (see Restore). `docker compose run --rm migrate rollback` undoes only the newest migration, and can drop data.
-* Once the API exists, `deploy.sh` will check out the release's commit and run these steps itself.
+* `bin/deploy.sh <commit-sha>` checks out the release commit and runs these steps automatically (see Deploy).
+
+## Deploy
+
+CI builds and pushes `ghcr.io/thawinxd/marketplace-api:<sha>` and `ghcr.io/thawinxd/marketplace-backup:<sha>` on every push to `main` after all checks pass. To deploy a commit on the server:
+
+```bash
+cd /srv/marketplace/infra
+bash bin/deploy.sh <commit-sha>
+```
+
+The script refuses a dirty working tree or unconfigured `.env.api`, then:
+1. Pulls `api` and `backup` for `API_TAG=<sha>` before touching git or the database.
+2. Checks out `<sha>` (detached `HEAD`) so `packages/db/migrations` and `infra/docker-compose.yml` match the image.
+3. Takes a `pre-deploy` backup under `/tmp/mp-backup.lock`; if it fails, aborts before any migration runs.
+4. Runs pending database migrations as `app_owner`.
+5. Records `API_TAG=<sha>` in `infra/.env`, starts `api` and waits for `/v1/health` to report `db` and `storage` as `ok`. If the new container fails health checks, `deploy.sh` restores the previous `API_TAG` and restarts the previous `api` container automatically.
+
+To roll back by hand, run `bash bin/deploy.sh <previous-sha>`. If a migration damaged data, restore the `pre-deploy` snapshot first (see Restore).
 
 On your laptop, `pnpm migrate` does the same against the local stack (see the main README).
 
@@ -431,8 +451,8 @@ pnpm -F @chula-marketplace/infra test
 | :--- | :--- |
 | `backup.test.ts` | Backup and restore against real Postgres 17 containers. A restore reproduces the schema, grants, sequences and every row; it can be done with read-only access; a failed restore changes nothing. Also retention, and that a failed `pg_dump` never becomes a snapshot |
 | `init-secrets.test.ts` | File modes, value formats, and that nothing is overwritten |
-| `versions.test.ts` | Production runs the versions the tests run: the Postgres, Garage and Meilisearch tags match the tests and the development stack, and `migrate`'s dbmate matches `pnpm-lock.yaml`. `setup-stores.sh` uses the packages' buckets, key name, index and Meilisearch key definitions |
+| `versions.test.ts` | Production runs the versions the tests run: the Postgres, Garage and Meilisearch tags match the tests and the development stack, `migrate`'s dbmate matches `pnpm-lock.yaml`, `apps/api/Dockerfile` matches `.nvmrc` and `packageManager`, CI image names match compose, and `setup-stores.sh` matches the packages' setup code |
 | `monitoring.test.ts` | `notify`, `alert-on-fail`, `install-cron.sh` and `backup-freshness.sh`, run in the AWS CLI image with Garage standing in for B2 and a small server standing in for Discord. A failed job's alert never carries its output |
-| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It runs `setup-stores.sh` twice and checks the result: `app_api` logs in, the API's Garage key reaches only its buckets, `img.<domain>` serves a stored photo, the search key can only search, and the settings are applied. It runs the real migrations through `migrate` (then has nothing pending, and runs again safely) and the erasure check against the real schema. It opens `db-access.sh`, checks that it is bound to `127.0.0.1` only and kept off `edge`, reads the database through it, and checks that `stop` closes it. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
+| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stores up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It runs `setup-stores.sh` twice, applies migrations, tests `db-access.sh`, runs nightly/pre-deploy/erasure backups, builds `apps/api/Dockerfile`, deploys `api` through `bin/deploy.sh`, verifies `api` has no published ports, answers `401`/`200` on `/v1/health` over `edge`, and encodes WebP with `sharp`, then tests restore through restic's S3 backend |
 
 `compose-check.sh` works in `/tmp/mkt-infratest` on the Docker host. It uses its own project name, `marketplace-infratest`, and removes everything when it's done. The first run downloads `docker:29-cli` and needs internet access.
