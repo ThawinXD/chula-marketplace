@@ -227,6 +227,45 @@ No SSL is needed inside SSH. Away from home, reach SSH through something like Ta
 
 **It's real personal data.** `users`, `access_logs` and `erasures` hold emails, names and IP addresses: don't export them or paste them anywhere. Use `app_owner` only for the runbook tasks that need it, such as an official data request, and record those in the admin register.
 
+## Stored photos (Garage)
+
+Garage has no web interface, and its own command shows bucket totals but can't list files. From `infra/`:
+
+**Totals per bucket:**
+
+```bash
+docker compose exec garage /garage bucket list
+docker compose exec garage /garage bucket info images      # object count and total size
+```
+
+**List the files.** This runs the AWS CLI in a throwaway container on the internal network, with the API's Garage key from `.env.api`, never printed:
+
+```bash
+docker run --rm --network marketplace_backend -e AWS_DEFAULT_REGION=garage \
+  --env-file <(grep -E '^S3_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)=' .env.api | sed 's/^S3_/AWS_/') \
+  amazon/aws-cli:2.43.6 --endpoint-url http://garage:3900 s3 ls s3://images --recursive --human-readable
+```
+
+Keys look like `items/<itemId>/<imageId>-full.webp` (and `-thumb.webp`) and `avatars/<avatarId>.webp`. Use `s3://uploads` instead for raw uploads waiting to be processed.
+
+**Look at one photo.** Once the tunnel has the `img.` route, open `https://img.<domain>/items/<itemId>/<imageId>-full.webp` in a browser: exactly what visitors get, through Cloudflare's cache. Before that, fetch it on the server the way the tunnel does, copy it to your laptop, then delete it from the server:
+
+```bash
+docker run --rm --network marketplace_edge --entrypoint curl amazon/aws-cli:2.43.6 \
+  -sf -H "Host: img.<domain>" http://garage:3902/items/<itemId>/<imageId>-full.webp > ~/photo.webp
+```
+
+```powershell
+scp <server>:photo.webp .
+```
+
+```bash
+rm ~/photo.webp
+```
+
+* The buckets stay empty until the API runs on the server: only the API writes photos.
+* **`uploads` holds personal data:** the photos exactly as students sent them, often with their GPS location in the metadata. The API strips it when it re-encodes them into `images`, and uploads expire after a day (a rule the API sets). Don't copy them off the server.
+
 ## Schedule and alerts
 
 `cron/marketplace` is the crontab. Install it from `infra/`, as the user that runs `docker compose` (it must be in the `docker` group):

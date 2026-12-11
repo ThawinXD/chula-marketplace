@@ -126,7 +126,9 @@ else
   echo "APP_API CAN'T LOG IN"; exit 1
 fi
 # The API's Garage key: write a photo, then read it back as the CDN does, from the edge network.
-aws() { docker run --rm --network "$1" -e AWS_ACCESS_KEY_ID="$(api S3_ACCESS_KEY_ID)" -e AWS_SECRET_ACCESS_KEY="$(api S3_SECRET_ACCESS_KEY)" \
+# The key goes in the way the README's commands pass it: an env file made from .env.api, never printed.
+key_env() { grep -E '^S3_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)=' .env.api | sed 's/^S3_/AWS_/'; }
+aws() { docker run --rm --network "$1" --env-file <(key_env) \
   -e AWS_DEFAULT_REGION=garage -e AWS_REQUEST_CHECKSUM_CALCULATION=when_required --entrypoint bash amazon/aws-cli:2.43.6 -c "$2"; }
 buckets="$(aws "${P}_backend" 'echo compose-check-photo > /tmp/p && aws --endpoint-url http://garage:3900 s3api put-object --bucket images --key items/check.webp --body /tmp/p > /dev/null && aws --endpoint-url http://garage:3900 s3api list-buckets --query "Buckets[].Name" --output text' | tr '\t' '\n' | sort | paste -sd' ' -)"
 # Garage lists global aliases as buckets too: img.<domain> is the images bucket's.
@@ -135,7 +137,16 @@ if [[ "$buckets" == "images img.compose-check.test uploads" ]]; then
 else
   echo "THE API'S KEY SEES [$buckets]"; exit 1
 fi
-if [[ "$(aws "${P}_edge" 'curl -s -H "Host: img.compose-check.test" http://garage:3902/items/check.webp')" == compose-check-photo ]]; then
+# The README's commands, word for word apart from the network names and the domain.
+if docker run --rm --network "${P}_backend" -e AWS_DEFAULT_REGION=garage \
+    --env-file <(grep -E '^S3_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)=' .env.api | sed 's/^S3_/AWS_/') \
+    amazon/aws-cli:2.43.6 --endpoint-url http://garage:3900 s3 ls s3://images --recursive --human-readable | grep -q ' items/check.webp$'; then
+  echo "the README's listing command shows the stored photo"
+else
+  echo "THE README'S LISTING COMMAND DOESN'T WORK"; exit 1
+fi
+if [[ "$(docker run --rm --network "${P}_edge" --entrypoint curl amazon/aws-cli:2.43.6 \
+    -sf -H "Host: img.compose-check.test" http://garage:3902/items/check.webp)" == compose-check-photo ]]; then
   echo "img.<domain> serves the photo through the website endpoint"
 else
   echo "THE WEBSITE ENDPOINT DOESN'T SERVE IMAGES"; exit 1
