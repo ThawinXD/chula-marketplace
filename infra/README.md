@@ -297,7 +297,7 @@ To make the webhook: in Discord, open a private channel's *Edit Channel > Integr
 | Public hostname | Service | Protection |
 | :--- | :--- | :--- |
 | `api.<domain>` | `http://api:8080` | A Cloudflare Access application that accepts only the web app's service token. Once the API exists |
-| `upload.<domain>` | `http://garage:3900` | Cache bypass. WAF: only `POST` and `OPTIONS` to `/uploads`; at most 30 requests a minute per IP |
+| `upload.<domain>` | `http://garage:3900` | Cache bypass. WAF: only `POST` and `OPTIONS` to `/uploads`; at most 20 requests per 10 seconds per IP |
 | `img.<domain>` | `http://garage:3902` | Cached 30 days at the edge, 1 hour in browsers. WAF: only `GET` and `HEAD` under `/items/` and `/avatars/` |
 
 The tunnel keeps each request's own `Host` header, which is how Garage finds the `images` bucket for `img.<domain>`. `cloudflared` is on the `edge` network only, so it can reach Garage (and later the API), never Postgres or Meilisearch.
@@ -305,7 +305,7 @@ The tunnel keeps each request's own `Host` header, which is how Garage finds the
 To turn it on:
 1. In Cloudflare *Zero Trust > Networks > Tunnels*, create a tunnel of type *Cloudflared*, and copy the token from its install command (the long string after `--token`).
 2. Put it in `.env.cloudflared` as `TUNNEL_TOKEN=...`.
-3. Add the public hostnames above to the tunnel.
+3. Add the public hostnames above to the tunnel, after the Cloudflare settings below are in place, so no hostname is ever live without its protection.
 4. Enable it, then start it:
 
 ```bash
@@ -315,6 +315,93 @@ docker compose logs cloudflared       # "Registered tunnel connection" four time
 ```
 
 It sits in the `tunnel` profile so that it starts only once its token exists. With a placeholder token it would restart forever and make `docker compose up --wait` fail.
+
+## Cloudflare settings
+
+All of these are set in the Cloudflare dashboard for your domain; nothing in this repository applies them. They work on the free plan. Replace `<domain>` with your domain.
+
+### Access
+
+**`api.<domain>`: only the web app may call the API.** Create this before the tunnel route for `api.`.
+1. *Zero Trust > Access controls > Service credentials > Service Tokens > Create Service Token*. Copy the **Client ID** (it ends in `.access`) and the **Client Secret** at once: the secret is shown only once. If it's lost, use the token's **⋯ > Rotate secret**.
+2. *Access controls > Applications > Add an application > Self-hosted*, domain `api.<domain>`. Give it one policy: action **Service Auth**, including that service token. Add nothing else, so everyone else is refused.
+3. In Vercel, set `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. The web app sends them as headers on every API call, and the API checks `X-Internal-Token` as well.
+
+To rotate the token: create a second one, add it to the same policy, switch Vercel to it, then delete the old one.
+
+**SSH, if it goes through a tunnel:** give its hostname an Access application that allows only the maintainers' email addresses.
+
+### Cache rules
+
+*Caching > Cache Rules > Create rule*, matching **Hostname equals**:
+
+| Rule | Hostname | Settings |
+| :--- | :--- | :--- |
+| `images` | `img.<domain>` | **Eligible for cache**. *Edge TTL*: "Ignore cache-control header and use this TTL", **1 month**, plus a status code TTL of **400–599: no store**. *Browser TTL*: "Override origin", **1 hour** |
+| `uploads` | `upload.<domain>` | **Bypass cache** |
+
+The month at the edge is safe because the API purges a photo's URL from Cloudflare the moment it's deleted. Browsers can't be purged, so they keep a photo for an hour at most. Error responses aren't cached, so a URL requested before its photo exists can't stay "not found".
+
+### WAF custom rules
+
+*Security > Security rules > Create rule > **Custom rules*** (not *Rate limiting rules*, which can't match on the hostname). Two rules, **in this order**:
+
+**1. Allowed requests: action Skip**, with only *All remaining custom rules* ticked. Leave rate limiting unticked, so uploads still count towards the rate limit:
+
+```
+(http.host eq "img.<domain>" and (http.request.method eq "GET" or http.request.method eq "HEAD") and (http.request.uri.path wildcard r"/items/*" or http.request.uri.path wildcard r"/avatars/*"))
+or (http.host eq "upload.<domain>" and (http.request.method eq "POST" or http.request.method eq "OPTIONS") and (http.request.uri.path eq "/uploads" or http.request.uri.path eq "/uploads/"))
+```
+
+**2. Everything else on those two hostnames: action Block:**
+
+```
+(http.host eq "img.<domain>") or (http.host eq "upload.<domain>")
+```
+
+So `img.` only serves photos and avatars, and `upload.` only takes the browser's upload form and its CORS preflight.
+* Paste the expressions through **Edit expression**.
+* If Cloudflare offers to switch to the expression builder and says the expression "is not supported by the expression builder and will be discarded", click **Cancel**. The expression is fine; the visual builder just can't draw nested brackets.
+* A *Skip* rule followed by a *Block* rule keeps each expression simple, with no `not`.
+
+### Rate limiting rule
+
+*Security > Security rules > Create rule > Rate limiting rules*. The free plan allows one rule, matching on the path only, counted per IP over 10 seconds:
+- Expression: `(http.request.uri.path eq "/uploads")`. Only `upload.<domain>` uses that path, because the API's paths start with `/v1/`.
+- **20 requests per 10 seconds**, then **Block** for 10 seconds.
+
+The browser's CORS preflight counts too, so that's about 10 photos per 10 seconds from one IP. A listing has at most 3 photos, and the API itself allows each user 20 uploads an hour, so this is only a backstop. It's kept loose because many students share a dorm's public IP.
+
+### Cache purge token
+
+The API removes deleted photos from Cloudflare's cache with this token.
+1. *My Profile > API Tokens > Create Token > Start from scratch*.
+2. One permission: **Zone > Cache Purge > Purge**, for one zone only, yours.
+3. Copy the token at once.
+4. Put it in `.env.api` as `CF_API_TOKEN`, with `CF_ZONE_ID` (on the domain's *Overview* page, in the *API* box).
+
+If it leaks, all anyone can do is empty your cache. Test it on the server; this prints only whether it worked:
+
+```bash
+( set -a; . ./.env.api; curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+  -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" \
+  --data '{"files":["https://img.<domain>/items/purge-test.webp"]}' | grep -o '"success":[a-z]*' )
+```
+
+### Checking it from outside
+
+Single requests, from any computer:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://img.<domain>/items/x.webp    # 403: blocked by Cloudflare
+curl -s -o /dev/null -w '%{http_code}\n' https://img.<domain>/                        # 403: blocked by Cloudflare
+curl -s https://upload.<domain>/uploads | head -c 150; echo                           # Cloudflare's block page
+curl -s -o /dev/null -w '%{http_code}\n' https://img.<domain>/items/missing.webp      # 404 from Garage: the route works
+curl -sI https://img.<domain>/items/missing.webp | grep -i cf-cache-status            # run twice: never HIT
+curl -s https://api.<domain>/v1/health | grep -o '<title>[^<]*'                       # "Error ・ Cloudflare Access"
+```
+
+Look at the body when a request to `upload.` returns 403. Cloudflare's block page means the WAF stopped it. Garage's XML (`<Error><Code>AccessDenied`) means the request got past Cloudflare: the custom rules aren't active. Until the API has started once, `upload.`'s CORS preflight also gets Garage's "CORS request is not allowed", because the API sets that rule itself when it starts.
 
 ## Off-server freshness check
 
