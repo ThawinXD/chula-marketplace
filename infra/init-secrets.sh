@@ -8,7 +8,9 @@
 #   2. Copy secrets/restic_password into the break-glass record (two places, off this server).
 #      Without it no backup can ever be read.
 #   3. Put the Discord webhook URL in .env.alerts, so failed jobs can alert.
-#   4. When the Cloudflare Tunnel exists: its token in .env.cloudflared, then
+#   4. Replace the CHANGE_ME values in .env.api (your domain, the Google client ID), then run
+#      bash bin/setup-stores.sh, which sets up Garage and Meilisearch for the API.
+#   5. When the Cloudflare Tunnel exists: its token in .env.cloudflared, then
 #      echo COMPOSE_PROFILES=tunnel >> .env
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -54,6 +56,40 @@ AWS_SECRET_ACCESS_KEY=CHANGE_ME"
 write .env.owner "# Postgres as app_owner, for migrations (docker compose run --rm migrate).
 DATABASE_URL_OWNER=postgres://app_owner:$pg_password@postgres:5432/marketplace?sslmode=disable"
 
+# The webhook already in .env.alerts, if any, so the API alerts to the same place.
+alert_url="$(sed -n 's/^ADMIN_ALERT_WEBHOOK_URL=//p' .env.alerts 2> /dev/null || true)"
+
+write .env.api "# The API's settings. Values only this server needs are generated. Replace each CHANGE_ME,
+# and fill in the empty ones that apply. bin/setup-stores.sh gives app_api the password in
+# DATABASE_URL and fills in MEILI_SEARCH_KEY and MEILI_WRITE_KEY.
+NODE_ENV=production
+DATABASE_URL=postgres://app_api:$(hex 24)@postgres:5432/marketplace?sslmode=disable
+# The web app sends one of these as X-Internal-Token; two, comma-separated, while rotating.
+INTERNAL_API_TOKENS=$(hex 32)
+GOOGLE_CLIENT_ID=CHANGE_ME
+# Your domain: the web app, photos (img.) and browser uploads (upload.).
+WEB_BASE_URL=https://CHANGE_ME
+IMG_PUBLIC_BASE=https://img.CHANGE_ME
+S3_PUBLIC_UPLOAD_ENDPOINT=https://upload.CHANGE_ME
+S3_INTERNAL_ENDPOINT=http://garage:3900
+S3_REGION=garage
+S3_ACCESS_KEY_ID=GK$(hex 12)
+S3_SECRET_ACCESS_KEY=$(hex 32)
+MEILI_URL=http://meilisearch:7700
+MEILI_SEARCH_KEY=
+MEILI_WRITE_KEY=
+# Open product decisions, each a switch; these are the current defaults.
+AUTH_REQUIRE_CHULA=false
+REVEAL_REQUIRE_CHULA=false
+MAX_ACTIVE_LISTINGS=5
+# Cloudflare cache purge: a token with only the Zone > Cache Purge permission.
+CF_ZONE_ID=
+CF_API_TOKEN=
+# Email: the API supports only console and noop so far.
+EMAIL_PROVIDER=console
+EMAIL_FROM=
+ADMIN_ALERT_WEBHOOK_URL=$alert_url"
+
 write .env.alerts "# A Discord webhook URL. Alerts carry job names and times only, never job output.
 ADMIN_ALERT_WEBHOOK_URL="
 
@@ -75,6 +111,9 @@ if grep -q CHANGE_ME .env.backup; then
 fi
 if grep -qx 'ADMIN_ALERT_WEBHOOK_URL=' .env.alerts; then
   echo "Put the Discord webhook URL in .env.alerts, so failed jobs can alert."
+fi
+if grep -q CHANGE_ME .env.api; then
+  echo "Replace the CHANGE_ME values in .env.api, then run: bash bin/setup-stores.sh"
 fi
 if grep -q CHANGE_ME .env.cloudflared; then
   echo "Once the Cloudflare Tunnel exists: its token in .env.cloudflared, then: echo COMPOSE_PROFILES=tunnel >> .env"
