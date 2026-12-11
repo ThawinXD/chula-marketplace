@@ -25,7 +25,8 @@ rm -rf "$W"/* "$W"/.[!.]* 2>/dev/null || true
 mkdir -p "$W/infra" "$W/packages/storage"
 cp -r /src/infra/docker-compose.yml /src/infra/init-secrets.sh /src/infra/backup /src/infra/bin "$W/infra/"
 cp /src/packages/storage/garage.toml "$W/packages/storage/"
-mkdir -p "$W/packages/db" && cp -r /src/packages/db/migrations "$W/packages/db/"
+mkdir -p "$W/packages/db" "$W/packages/search" && cp -r /src/packages/db/migrations "$W/packages/db/"
+cp /src/packages/search/settings.json "$W/packages/search/"
 cd "$W/infra"
 
 step "init-secrets.sh"
@@ -82,20 +83,6 @@ if dc logs --tail 5 garage 2>&1 | grep -i 'world-readable'; then echo "refused, 
 chmod 600 secrets/garage_rpc_secret
 dc up -d --force-recreate --wait garage
 
-step "Garage as a stand-in for the backup bucket"
-g() { dc exec -T -e RUST_LOG=warn garage /garage "$@"; }
-node_id="$(g node id -q | grep -oE '[0-9a-f]{64}' | head -1)"
-g layout assign -z home -c 1G "$node_id" > /dev/null
-g layout apply --version 1 > /dev/null
-key_id="GK$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
-key_secret="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
-g key import --yes -n backup-test "$key_id" "$key_secret" > /dev/null
-g bucket create backups > /dev/null
-g bucket allow --read --write backups --key "$key_id" > /dev/null
-sed -i "s#^RESTIC_REPOSITORY=.*#RESTIC_REPOSITORY=s3:http://garage:3900/backups#; s#^AWS_ACCESS_KEY_ID=.*#AWS_ACCESS_KEY_ID=$key_id#; s#^AWS_SECRET_ACCESS_KEY=.*#AWS_SECRET_ACCESS_KEY=$key_secret#" .env.backup
-echo "AWS_DEFAULT_REGION=garage" >> .env.backup
-echo "bucket ready"
-
 step "migrate applies the real migrations, then has nothing pending, and is safe to run again"
 dc run --rm -T migrate
 dc run --rm -T migrate status | grep -x 'Pending: 0'
@@ -118,6 +105,69 @@ SELECT gen_random_uuid(), seller.id, (SELECT id FROM categories WHERE slug = 'ot
 FROM seller, unnest(ARRAY['ตู้เย็นมินิ', 'พัดลม']) AS title;
 SQL
 echo "one seller, two listings"
+
+step "setup-stores sets up Postgres, Garage and Meilisearch for the API, and is safe to run again"
+export COMPOSE_PROJECT_NAME="$P"
+expect_fail bash bin/setup-stores.sh                                 # IMG_PUBLIC_BASE is still CHANGE_ME
+sed -i 's#^IMG_PUBLIC_BASE=.*#IMG_PUBLIC_BASE=https://img.compose-check.test#' .env.api
+GARAGE_CAPACITY=1G bash bin/setup-stores.sh
+keys="$(grep -E '^MEILI_(SEARCH|WRITE)_KEY=' .env.api)"
+if [[ "$(grep -cE '^MEILI_(SEARCH|WRITE)_KEY=[0-9a-f]{64}$' .env.api)" != 2 || "$(stat -c %a .env.api)" != 600 ]]; then
+  echo "MEILISEARCH KEYS NOT WRITTEN, OR .env.api LOST ITS MODE"; exit 1
+fi
+GARAGE_CAPACITY=1G bash bin/setup-stores.sh > /dev/null
+if [[ "$(grep -E '^MEILI_(SEARCH|WRITE)_KEY=' .env.api)" != "$keys" ]]; then echo "A SECOND RUN CHANGED THE KEYS"; exit 1; fi
+echo "a second run changed nothing"
+api() { sed -n "s/^$1=//p" .env.api; }
+pw="$(api DATABASE_URL | sed -n 's#^postgres://app_api:\([^@]*\)@.*#\1#p')"
+if [[ "$(docker run --rm --network "${P}_backend" -e PGPASSWORD="$pw" postgres:17 psql -X -h postgres -U app_api -d marketplace -Atc 'SELECT count(*) FROM items')" == 2 ]]; then
+  echo "app_api logs in with the password from .env.api"
+else
+  echo "APP_API CAN'T LOG IN"; exit 1
+fi
+# The API's Garage key: write a photo, then read it back as the CDN does, from the edge network.
+aws() { docker run --rm --network "$1" -e AWS_ACCESS_KEY_ID="$(api S3_ACCESS_KEY_ID)" -e AWS_SECRET_ACCESS_KEY="$(api S3_SECRET_ACCESS_KEY)" \
+  -e AWS_DEFAULT_REGION=garage -e AWS_REQUEST_CHECKSUM_CALCULATION=when_required --entrypoint bash amazon/aws-cli:2.43.6 -c "$2"; }
+buckets="$(aws "${P}_backend" 'echo compose-check-photo > /tmp/p && aws --endpoint-url http://garage:3900 s3api put-object --bucket images --key items/check.webp --body /tmp/p > /dev/null && aws --endpoint-url http://garage:3900 s3api list-buckets --query "Buckets[].Name" --output text' | tr '\t' '\n' | sort | paste -sd' ' -)"
+# Garage lists global aliases as buckets too: img.<domain> is the images bucket's.
+if [[ "$buckets" == "images img.compose-check.test uploads" ]]; then
+  echo "the API's key reaches exactly the uploads and images buckets"
+else
+  echo "THE API'S KEY SEES [$buckets]"; exit 1
+fi
+if [[ "$(aws "${P}_edge" 'curl -s -H "Host: img.compose-check.test" http://garage:3902/items/check.webp')" == compose-check-photo ]]; then
+  echo "img.<domain> serves the photo through the website endpoint"
+else
+  echo "THE WEBSITE ENDPOINT DOESN'T SERVE IMAGES"; exit 1
+fi
+# The API's Meilisearch keys: search can search and nothing else; write can add documents.
+meili_as() { # meili_as <variable in .env.api> <path> <JSON body>: the HTTP status, using that key
+  local K; K="$(api "$1")"; export K
+  dc exec -T -e K meilisearch sh -c "curl -s -o /dev/null -w '%{http_code}' -X POST -H \"Authorization: Bearer \$K\" -H 'Content-Type: application/json' --data '$3' http://127.0.0.1:7700$2"
+}
+codes="$(meili_as MEILI_SEARCH_KEY /indexes/items/search '{"q":"ตู้เย็น"}') $(meili_as MEILI_SEARCH_KEY /indexes/items/documents '[{"id":"x"}]') $(meili_as MEILI_WRITE_KEY /indexes/items/documents '[{"id":"x"}]')"
+if [[ "$codes" == "200 403 202" ]]; then
+  echo "search key: search only; write key: adds documents"
+else
+  echo "MEILISEARCH KEY SCOPES ARE WRONG: $codes"; exit 1
+fi
+if dc exec -T meilisearch sh -c 'curl -s -H "Authorization: Bearer $MEILI_MASTER_KEY" http://127.0.0.1:7700/indexes/items/settings' | grep -q '"locales":\["tha","eng"\]'; then
+  echo "settings.json is applied, Thai locale included"
+else
+  echo "SETTINGS NOT APPLIED"; exit 1
+fi
+unset COMPOSE_PROJECT_NAME
+
+step "Garage as a stand-in for the backup bucket (setup-stores has laid it out)"
+g() { dc exec -T -e RUST_LOG=warn garage /garage "$@"; }
+key_id="GK$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
+key_secret="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+g key import --yes -n backup-test "$key_id" "$key_secret" > /dev/null
+g bucket create backups > /dev/null
+g bucket allow --read --write backups --key "$key_id" > /dev/null
+sed -i "s#^RESTIC_REPOSITORY=.*#RESTIC_REPOSITORY=s3:http://garage:3900/backups#; s#^AWS_ACCESS_KEY_ID=.*#AWS_ACCESS_KEY_ID=$key_id#; s#^AWS_SECRET_ACCESS_KEY=.*#AWS_SECRET_ACCESS_KEY=$key_secret#" .env.backup
+echo "AWS_DEFAULT_REGION=garage" >> .env.backup
+echo "bucket ready"
 
 step "db-access opens Postgres on the server's loopback only, and closes it again"
 export DB_ACCESS_PORT=25432 COMPOSE_PROJECT_NAME="$P"

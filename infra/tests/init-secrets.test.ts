@@ -10,7 +10,7 @@ let box: StartedTestContainer;
 const dir = '/srv/marketplace/infra';
 const sh = (script: string) => run(box, ['bash', '-c', `cd ${dir} && ${script}`]);
 const files = [
-  '.env.postgres', '.env.meili', '.env.backup', '.env.owner', '.env.alerts', '.env.cloudflared',
+  '.env.postgres', '.env.meili', '.env.backup', '.env.owner', '.env.api', '.env.alerts', '.env.cloudflared',
   'secrets/garage_rpc_secret', 'secrets/restic_password',
 ];
 
@@ -49,6 +49,15 @@ describe('init-secrets.sh', () => {
     expect(env).toContain(`PG_OWNER_URL=postgres://app_owner:${pgPassword}@postgres:5432/marketplace?sslmode=disable`);
     expect(env).toContain(`DATABASE_URL_OWNER=postgres://app_owner:${pgPassword}@postgres:5432/marketplace?sslmode=disable`);
     expect(env).toMatch(/^MEILI_MASTER_KEY=[0-9a-f]{64}$/m);
+
+    // The API's settings: what only this server needs is generated, the rest left to fill in.
+    const api = (await sh('cat .env.api')).stdout;
+    expect(api).toMatch(/^DATABASE_URL=postgres:\/\/app_api:[0-9a-f]{48}@postgres:5432\/marketplace\?sslmode=disable$/m);
+    expect(api).toMatch(/^INTERNAL_API_TOKENS=[0-9a-f]{64}$/m);
+    expect(api).toMatch(/^S3_ACCESS_KEY_ID=GK[0-9a-f]{24}$/m);
+    expect(api).toMatch(/^S3_SECRET_ACCESS_KEY=[0-9a-f]{64}$/m);
+    expect(api).toMatch(/^IMG_PUBLIC_BASE=https:\/\/img\.CHANGE_ME$/m);
+    expect(api).toMatch(/^MEILI_SEARCH_KEY=$/m);
     expect(env).toMatch(/^[0-9a-f]{64}$/m);                       // Garage's RPC secret: 32 bytes as hex
   });
 

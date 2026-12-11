@@ -50,3 +50,26 @@ describe('image versions', () => {
     expect(production.migrate).toBe(`ghcr.io/amacneil/dbmate:${locked}`);
   });
 });
+
+describe('bin/setup-stores.sh does what the packages\' setup code does', () => {
+  const script = read('infra/bin/setup-stores.sh');
+  const storage = read('packages/storage/src/setup.ts');
+  const search = read('packages/search/src/setup.ts');
+  const tsString = (source: string, pattern: RegExp) => pattern.exec(source)?.[1];
+
+  it('the same buckets, key name and index', () => {
+    const buckets = /for bucket in ([\w ]+); do/.exec(script)?.[1]?.split(' ');
+    expect(buckets).toEqual([tsString(storage, /uploads: '(\w+)'/), tsString(storage, /images: '(\w+)'/)]);
+    expect(/key import --yes -n (\S+) /.exec(script)?.[1]).toBe(tsString(storage, /API_KEY_NAME = '([^']+)'/));
+    expect(/\{"uid":"(\w+)","primaryKey":"id"\}/.exec(script)?.[1]).toBe(tsString(search, /INDEX_UID = '([^']+)'/));
+  });
+
+  it('the same Meilisearch keys: UIDs, names and actions', () => {
+    const fromTs = [...search.matchAll(/(\w+): \{\s*(?:\/\*\*.*?\*\/\s*)?uid: '([^']+)',\s*name: '([^']+)',\s*actions: \[([^\]]*)\]/gs)]
+      .map((m) => ({ uid: m[2], name: m[3], actions: [...m[4]!.matchAll(/'([^']+)'/g)].map((a) => a[1]).sort() }));
+    const fromScript = [...script.matchAll(/^define_key \w+ (\S+) (\S+) '(\[[^']*\])'$/gm)]
+      .map((m) => ({ uid: m[1], name: m[2], actions: (JSON.parse(m[3]!) as string[]).sort() }));
+    expect(fromTs).toHaveLength(2);
+    expect(fromScript).toEqual(fromTs);
+  });
+});

@@ -11,6 +11,7 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 | `bin/alert-on-fail` | Runs a scheduled job, keeps its output in `logs/`, and alerts on failure |
 | `bin/notify` | Posts an alert to the admin's Discord webhook |
 | `bin/backup-freshness.sh` | The off-server check that backups keep arriving; GitHub Actions runs it daily |
+| `bin/setup-stores.sh` | Sets up Postgres, Garage and Meilisearch for the API from `.env.api`; safe to run again |
 | `bin/db-access.sh` | Opens the database to DBeaver for a few hours, on the server's loopback address only |
 | `backup/Dockerfile` | The backup image: `pg_dump`, `pg_restore` and `psql` from Postgres 17, and restic |
 | `backup/backup.sh` | Dumps the database into the restic repository. Nightly runs also prune and check |
@@ -29,6 +30,7 @@ All are created by `init-secrets.sh`, `chmod 600`, and ignored by git. Never com
 | `.env.meili` | The Meilisearch master key |
 | `.env.backup` | `PG_OWNER_URL`, `RESTIC_REPOSITORY` and the backup bucket key (filled in by hand) |
 | `.env.owner` | `DATABASE_URL_OWNER`: Postgres as `app_owner`, for `migrate` |
+| `.env.api` | The API's settings. Generated: the `app_api` password, the internal token, the Garage key. `CHANGE_ME`: your domain, the Google client ID. `setup-stores.sh` adds the Meilisearch keys |
 | `.env.alerts` | `ADMIN_ALERT_WEBHOOK_URL`, the Discord webhook for alerts (filled in by hand) |
 | `.env.cloudflared` | `TUNNEL_TOKEN`, the Cloudflare Tunnel's token (filled in by hand) |
 | `secrets/garage_rpc_secret` | Garage's cluster secret. Garage refuses to start if the file is readable by anyone but its owner |
@@ -45,6 +47,8 @@ bash init-secrets.sh
 # and the Discord webhook URL in .env.alerts (see Schedule and alerts).
 docker compose up -d --wait
 docker compose run --rm migrate                 # create the schema (see Migrations)
+# Replace the CHANGE_ME values in .env.api (see Store setup).
+bash bin/setup-stores.sh                        # Garage and Meilisearch for the API
 docker compose --profile jobs build backup      # until CI publishes the backup image
 docker compose run --rm backup restic init      # once: creates the encrypted repository
 docker compose run --rm backup                  # a first backup
@@ -53,7 +57,26 @@ bash bin/install-cron.sh                        # schedule the backups (asks for
 
 The tunnel comes later, once there's something to serve (see Tunnel).
 
-Garage's buckets and keys, and Meilisearch's index and keys, aren't set up by anything here yet; that comes with the API.
+## Store setup
+
+`bin/setup-stores.sh` prepares the stores for the API from the values in `.env.api`. It runs the same steps as the packages' setup code that the local stack uses (`pnpm dev:setup`), through `docker compose exec`, so the server needs no Node.js and no open ports. It is safe to run again.
+
+| Store | What it sets up |
+| :--- | :--- |
+| Postgres | Gives `app_api` the password in `DATABASE_URL`. The password goes in through the environment, never on a command line |
+| Garage | This node's storage (`GARAGE_CAPACITY`, default `200G`), the API's key from `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, the `uploads` and `images` buckets, and public reads of `images` through the website endpoint for the host in `IMG_PUBLIC_BASE` |
+| Meilisearch | The `items` index with `packages/search/settings.json`, and the API's two keys: one that can only search, and one that can write. It writes their values into `.env.api`, never to the screen. The master key never leaves the Meilisearch container |
+
+```bash
+cd /srv/marketplace/infra
+bash init-secrets.sh                 # once: creates .env.api (existing files untouched)
+nano .env.api                        # replace each CHANGE_ME: your domain, the Google client ID
+docker compose run --rm migrate      # the app_api role comes from the migrations
+bash bin/setup-stores.sh
+```
+
+The API applies the `uploads` bucket's CORS and expiry rules itself when it starts. A test keeps this script's buckets, key name and Meilisearch key definitions identical to the packages' setup code.
+
 
 ## Migrations
 
@@ -282,8 +305,8 @@ pnpm -F @chula-marketplace/infra test
 | :--- | :--- |
 | `backup.test.ts` | Backup and restore against real Postgres 17 containers. A restore reproduces the schema, grants, sequences and every row; it can be done with read-only access; a failed restore changes nothing. Also retention, and that a failed `pg_dump` never becomes a snapshot |
 | `init-secrets.test.ts` | File modes, value formats, and that nothing is overwritten |
-| `versions.test.ts` | Production runs the versions the tests run: the Postgres, Garage and Meilisearch tags match the tests and the development stack, and `migrate`'s dbmate matches `pnpm-lock.yaml` |
+| `versions.test.ts` | Production runs the versions the tests run: the Postgres, Garage and Meilisearch tags match the tests and the development stack, and `migrate`'s dbmate matches `pnpm-lock.yaml`. `setup-stores.sh` uses the packages' buckets, key name, index and Meilisearch key definitions |
 | `monitoring.test.ts` | `notify`, `alert-on-fail`, `install-cron.sh` and `backup-freshness.sh`, run in the AWS CLI image with Garage standing in for B2 and a small server standing in for Discord. A failed job's alert never carries its output |
-| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It runs the real migrations through `migrate` (then has nothing pending, and runs again safely) and the erasure check against the real schema. It opens `db-access.sh`, checks that it is bound to `127.0.0.1` only and kept off `edge`, reads the database through it, and checks that `stop` closes it. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
+| `compose.test.ts` | Runs `tests/compose-check.sh` from a `docker:cli` container against the real `docker-compose.yml`. It brings the stack up healthy and checks that nothing publishes a port, `backend` has no internet, and Garage refuses a readable secret. It checks that `cloudflared` stays off without its profile and runs on `edge` only, and that `edge` reaches Garage but not Postgres or Meilisearch. It runs `setup-stores.sh` twice and checks the result: `app_api` logs in, the API's Garage key reaches only its buckets, `img.<domain>` serves a stored photo, the search key can only search, and the settings are applied. It runs the real migrations through `migrate` (then has nothing pending, and runs again safely) and the erasure check against the real schema. It opens `db-access.sh`, checks that it is bound to `127.0.0.1` only and kept off `edge`, reads the database through it, and checks that `stop` closes it. It then backs up and restores through restic's S3 backend, with Garage standing in for B2 |
 
 `compose-check.sh` works in `/tmp/mkt-infratest` on the Docker host. It uses its own project name, `marketplace-infratest`, and removes everything when it's done. The first run downloads `docker:29-cli` and needs internet access.
