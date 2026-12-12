@@ -1,27 +1,37 @@
 import 'reflect-metadata';
-import { GoogleAuthRequestSchema } from '@chula-marketplace/shared';
+import {
+  EditRequestSchema,
+  GoogleAuthRequestSchema,
+  PublishRequestSchema,
+} from '@chula-marketplace/shared';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 import { configureApp, createFastifyAdapter } from '../app-factory.ts';
 import { createPinoLogger, NestPinoLogger } from '../common/logger.ts';
+import { AnnouncementsService } from '../services/announcements.service.ts';
 import { AuthService } from '../services/auth.service.ts';
 import { HealthService } from '../services/health.service.ts';
+import { ItemsService } from '../services/items.service.ts';
 import { MetaService } from '../services/meta.service.ts';
-import { AuthController } from './controllers/auth.controller.ts';
-import { HealthController } from './controllers/health.controller.ts';
-import { MetaController } from './controllers/meta.controller.ts';
+import { SearchService } from '../services/search.service.ts';
+import { UploadsService } from '../services/uploads.service.ts';
+import { HTTP_CONTROLLERS } from './http.module.ts';
 import { zodOpenApi } from './swagger.ts';
 
 async function createMinimalApp(enableSwagger: boolean): Promise<NestFastifyApplication> {
   const logger = createPinoLogger('silent');
   const moduleRef = await Test.createTestingModule({
-    controllers: [HealthController, MetaController, AuthController],
+    controllers: [...HTTP_CONTROLLERS],
     providers: [
-      { provide: HealthService, useValue: {} },
-      { provide: MetaService, useValue: {} },
-      { provide: AuthService, useValue: {} },
-    ],
+      HealthService,
+      MetaService,
+      AnnouncementsService,
+      AuthService,
+      UploadsService,
+      ItemsService,
+      SearchService,
+    ].map((provide) => ({ provide, useValue: {} })),
   }).compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
@@ -35,12 +45,21 @@ async function createMinimalApp(enableSwagger: boolean): Promise<NestFastifyAppl
 }
 
 describe('Swagger / OpenAPI', () => {
-  it('converts shared Zod 4 schemas into clean OpenAPI 3.0 schema objects', () => {
+  it('converts shared Zod 4 schemas (including transforms) into clean OpenAPI 3.0 schema objects', () => {
     const schema = zodOpenApi(GoogleAuthRequestSchema);
     expect('$schema' in schema).toBe(false);
     expect(schema.type).toBe('object');
     expect(Object.keys(schema.properties ?? {})).toEqual(['idToken', 'nonce', 'reauth']);
     expect(schema.required).toEqual(['idToken', 'nonce']);
+
+    const publishSchema = zodOpenApi(PublishRequestSchema);
+    expect(publishSchema.type).toBe('object');
+    expect(publishSchema.properties?.['title']).toBeDefined();
+    expect(publishSchema.properties?.['uploadIds']).toBeDefined();
+
+    const editSchema = zodOpenApi(EditRequestSchema);
+    expect(editSchema.type).toBe('object');
+    expect(editSchema.properties?.['images']).toBeDefined();
   });
 
   it('serves Swagger UI at /docs and OpenAPI JSON at /docs-json when enabled', async () => {
@@ -59,6 +78,45 @@ describe('Swagger / OpenAPI', () => {
         'idToken',
         'nonce',
       ]);
+
+      // Query parameters derived from shared Zod schemas
+      const browseParams: Array<{ name: string; in: string; required?: boolean }> =
+        spec.paths['/v1/items']?.get?.parameters ?? [];
+      expect(browseParams.every((p) => p.in === 'query')).toBe(true);
+      expect(browseParams.map((p) => p.name)).toEqual([
+        'q',
+        'category',
+        'dorm',
+        'tags',
+        'minPrice',
+        'maxPrice',
+        'sort',
+        'page',
+        'limit',
+        'purpose',
+      ]);
+
+      const myItemsParams: Array<{ name: string; in: string; schema?: { enum?: string[] } }> =
+        spec.paths['/v1/me/items']?.get?.parameters ?? [];
+      expect(myItemsParams).toHaveLength(1);
+      expect(myItemsParams[0]).toMatchObject({
+        name: 'tab',
+        in: 'query',
+        schema: { type: 'string', enum: ['live', 'expired', 'ended'], default: 'live' },
+      });
+
+      // Every path placeholder across all routes has a matching OpenAPI path parameter
+      for (const [routePath, methods] of Object.entries<Record<string, { parameters?: Array<{ name: string; in: string }> }>>(spec.paths)) {
+        const placeholders = [...routePath.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!);
+        for (const [method, op] of Object.entries(methods)) {
+          const pathParams = (op.parameters ?? []).filter((p) => p.in === 'path').map((p) => p.name);
+          for (const placeholder of placeholders) {
+            expect(pathParams, `${method.toUpperCase()} ${routePath} missing path param ${placeholder}`).toContain(
+              placeholder,
+            );
+          }
+        }
+      }
       expect(spec.components.securitySchemes['internal-token']).toMatchObject({
         type: 'apiKey',
         in: 'header',

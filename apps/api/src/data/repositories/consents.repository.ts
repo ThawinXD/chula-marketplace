@@ -11,6 +11,13 @@ export interface InsertPolicyAcksInput {
   ipAddress: string | null;
 }
 
+export interface InsertContactVisibilityAckInput {
+  userId: string;
+  itemId: string;
+  privacyVersion: string;
+  ipAddress: string | null;
+}
+
 @Injectable()
 export class ConsentsRepository {
   async findLatestPolicyVersions(db: Executor, userId: string): Promise<AckedPolicyVersions> {
@@ -57,6 +64,21 @@ export class ConsentsRepository {
           ip_address: input.ipAddress,
         },
       ])
+      .execute();
+  }
+
+  async insertContactVisibilityAck(tx: Tx, input: InsertContactVisibilityAckInput): Promise<void> {
+    await tx
+      .insertInto('user_consents')
+      .values({
+        user_id: input.userId,
+        item_id: input.itemId,
+        policy_version: input.privacyVersion,
+        record_type: 'ACKNOWLEDGEMENT',
+        consent_type: 'CONTACT_VISIBILITY_ACK',
+        granted: true,
+        ip_address: input.ipAddress,
+      })
       .execute();
   }
 }

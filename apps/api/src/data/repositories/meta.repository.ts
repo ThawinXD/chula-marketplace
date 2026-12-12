@@ -49,4 +49,44 @@ export class MetaRepository {
       .execute();
     return rows.map((r) => r.name);
   }
+
+  async isActiveCategory(db: Executor, id: number): Promise<boolean> {
+    const row = await db
+      .selectFrom('categories')
+      .select('id')
+      .where('id', '=', id)
+      .where('is_active', '=', true)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
+  async isActiveDormBuilding(db: Executor, id: number): Promise<boolean> {
+    const row = await db
+      .selectFrom('dorm_buildings')
+      .select('id')
+      .where('id', '=', id)
+      .where('is_active', '=', true)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
+  async findCategoryIdBySlug(db: Executor, slug: string): Promise<number | null> {
+    const row = await db
+      .selectFrom('categories')
+      .select('id')
+      .where('slug', '=', slug)
+      .where('is_active', '=', true)
+      .executeTakeFirst();
+    return row?.id ?? null;
+  }
+
+  async findDormIdBySlug(db: Executor, slug: string): Promise<number | null> {
+    const row = await db
+      .selectFrom('dorm_buildings')
+      .select('id')
+      .where('slug', '=', slug)
+      .where('is_active', '=', true)
+      .executeTakeFirst();
+    return row?.id ?? null;
+  }
 }

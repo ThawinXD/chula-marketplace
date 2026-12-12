@@ -5,8 +5,10 @@ import { AppErrorFilter } from './app-error.filter.ts';
 import { AnnouncementsController } from './controllers/announcements.controller.ts';
 import { AuthController } from './controllers/auth.controller.ts';
 import { HealthController } from './controllers/health.controller.ts';
+import { ItemsController } from './controllers/items.controller.ts';
 import { MeController } from './controllers/me.controller.ts';
 import { MetaController } from './controllers/meta.controller.ts';
+import { UploadsController } from './controllers/uploads.controller.ts';
 import { ClientContextGuard } from './guards/client-context.guard.ts';
 import { InternalAuthGuard } from './guards/internal-auth.guard.ts';
 import { IpRateLimitGuard } from './guards/ip-rate-limit.guard.ts';
@@ -18,8 +20,10 @@ export const HTTP_CONTROLLERS = [
   AnnouncementsController,
   AuthController,
   HealthController,
+  ItemsController,
   MeController,
   MetaController,
+  UploadsController,
 ] as const;
 
 /**

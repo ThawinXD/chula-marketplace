@@ -3,16 +3,30 @@ import { DataModule, type DataModuleOptions } from '../data/data.module.ts';
 import { AnnouncementsService } from './announcements.service.ts';
 import { AuthService } from './auth.service.ts';
 import { HealthService } from './health.service.ts';
+import { ImagesService } from './images.service.ts';
+import { ItemsService } from './items.service.ts';
 import { MetaService } from './meta.service.ts';
+import { OutboxService } from './outbox.service.ts';
+import { PurgeService } from './purge.service.ts';
+import { SearchService } from './search.service.ts';
 import { StartupChecksService } from './startup.service.ts';
+import { UploadsService } from './uploads.service.ts';
 
 const SERVICES = [
   AnnouncementsService,
   AuthService,
   HealthService,
+  ImagesService,
+  ItemsService,
   MetaService,
+  OutboxService,
+  PurgeService,
+  SearchService,
   StartupChecksService,
+  UploadsService,
 ];
+
+const servicesModuleCache = new Map<string, DynamicModule>();
 
 /**
  * Business layer module. Imports DataModule and exports only services so the presentation layer
@@ -21,11 +35,16 @@ const SERVICES = [
 @Module({})
 export class ServicesModule {
   static forRoot(options: DataModuleOptions): DynamicModule {
-    return {
+    const cached = servicesModuleCache.get(options.databaseRole);
+    if (cached) return cached;
+
+    const dynamicModule: DynamicModule = {
       module: ServicesModule,
       imports: [DataModule.forRoot(options)],
       providers: [...SERVICES],
       exports: [...SERVICES],
     };
+    servicesModuleCache.set(options.databaseRole, dynamicModule);
+    return dynamicModule;
   }
 }

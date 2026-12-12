@@ -7,7 +7,7 @@ A secondhand marketplace for Chulalongkorn University dorm students. The UI is m
 | Path | What | Status |
 | :--- | :--- | :--- |
 | [`apps/web`](apps/web) | Next.js App Router on Vercel, acting as the BFF | Scaffold only (`create-next-app`) |
-| [`apps/api`](apps/api) | NestJS API on Fastify 5, behind Cloudflare Tunnel | Initial backend (Phases 1–3) |
+| [`apps/api`](apps/api) | NestJS API on Fastify 5, behind Cloudflare Tunnel | Core marketplace & workers (Phases 1–4) |
 | [`packages/shared`](packages/shared) | Zod schemas, error codes, limits, normalizers and status constants used by web and API | Done |
 | [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, generated Kysely table types, tests | Done |
 | [`packages/storage`](packages/storage) | Garage (S3) for photos: config, bucket and key setup, tests | Done |

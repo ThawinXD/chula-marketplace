@@ -10,13 +10,19 @@ import { StorageAdapter } from './adapters/storage.adapter.ts';
 import { WebhookAlertAdapter } from './adapters/webhook.adapter.ts';
 import { createDatabase, DatabaseLifecycle, type DatabaseRole } from './database.ts';
 import { AccessLogsRepository } from './repositories/access-logs.repository.ts';
+import { AnalyticsRepository } from './repositories/analytics.repository.ts';
 import { AnnouncementsRepository } from './repositories/announcements.repository.ts';
+import { AvatarsRepository } from './repositories/avatars.repository.ts';
 import { ConsentsRepository } from './repositories/consents.repository.ts';
 import { HealthRepository } from './repositories/health.repository.ts';
+import { ImagesRepository } from './repositories/images.repository.ts';
 import { ItemsRepository } from './repositories/items.repository.ts';
 import { MetaRepository } from './repositories/meta.repository.ts';
+import { OutboxRepository } from './repositories/outbox.repository.ts';
 import { SessionsRepository } from './repositories/sessions.repository.ts';
+import { TagsRepository } from './repositories/tags.repository.ts';
 import { UsersRepository } from './repositories/users.repository.ts';
+import { ViewsRepository } from './repositories/views.repository.ts';
 
 export interface DataModuleOptions {
   databaseRole: DatabaseRole;
@@ -24,13 +30,19 @@ export interface DataModuleOptions {
 
 const REPOSITORIES = [
   AccessLogsRepository,
+  AnalyticsRepository,
   AnnouncementsRepository,
+  AvatarsRepository,
   ConsentsRepository,
   HealthRepository,
+  ImagesRepository,
   ItemsRepository,
   MetaRepository,
+  OutboxRepository,
   SessionsRepository,
+  TagsRepository,
   UsersRepository,
+  ViewsRepository,
 ];
 
 const ADAPTERS = [
@@ -41,10 +53,15 @@ const ADAPTERS = [
   WebhookAlertAdapter,
 ];
 
+const dataModuleCache = new Map<DatabaseRole, DynamicModule>();
+
 @Module({})
 export class DataModule {
   static forRoot(options: DataModuleOptions): DynamicModule {
-    return {
+    const cached = dataModuleCache.get(options.databaseRole);
+    if (cached) return cached;
+
+    const dynamicModule: DynamicModule = {
       module: DataModule,
       providers: [
         {
@@ -64,5 +81,7 @@ export class DataModule {
       ],
       exports: [DB, EMAIL_SENDER, ...REPOSITORIES, ...ADAPTERS],
     };
+    dataModuleCache.set(options.databaseRole, dynamicModule);
+    return dynamicModule;
   }
 }

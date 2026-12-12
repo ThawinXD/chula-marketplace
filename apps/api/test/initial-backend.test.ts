@@ -67,6 +67,7 @@ function makeTestConfig(
     EMAIL_PROVIDER: 'noop',
     WEB_BASE_URL: 'http://localhost:3000',
     RUN_STARTUP_CHECKS: 'true',
+    RUN_WORKERS: 'false',
     ...extra,
   });
 }

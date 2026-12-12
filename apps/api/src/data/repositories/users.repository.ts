@@ -107,4 +107,19 @@ export class UsersRepository {
       .executeTakeFirst();
     return row ?? null;
   }
+
+  async updateDefaultContactLinks(
+    tx: Tx,
+    userId: string,
+    contactLinks: ContactLinks | null,
+  ): Promise<void> {
+    await tx
+      .updateTable('users')
+      .set({
+        default_contact_links: contactLinks,
+        updated_at: sql`NOW()`,
+      })
+      .where('id', '=', userId)
+      .execute();
+  }
 }

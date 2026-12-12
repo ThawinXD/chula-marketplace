@@ -1,0 +1,178 @@
+import type { Db, Tx } from '@chula-marketplace/db';
+import type { ItemStatus } from '@chula-marketplace/shared';
+import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
+
+type Executor = Db | Tx;
+
+export interface InsertItemImageInput {
+  id: string;
+  objectKey: string;
+  thumbKey: string;
+  width: number;
+  height: number;
+  displayOrder: number;
+}
+
+export interface LiveItemImageRow {
+  id: string;
+  itemId: string;
+  objectKey: string;
+  thumbKey: string;
+  width: number;
+  height: number;
+  displayOrder: number;
+}
+
+export interface PendingItemImageRow {
+  id: string;
+  itemId: string;
+  objectKey: string;
+  thumbKey: string;
+  purgeAttempts: number;
+  itemStatus: ItemStatus;
+}
+
+@Injectable()
+export class ImagesRepository {
+  async insertMany(tx: Tx, itemId: string, images: readonly InsertItemImageInput[]): Promise<void> {
+    if (images.length === 0) return;
+    await tx
+      .insertInto('item_images')
+      .values(
+        images.map((img) => ({
+          id: img.id,
+          item_id: itemId,
+          object_key: img.objectKey,
+          thumb_key: img.thumbKey,
+          width: img.width,
+          height: img.height,
+          display_order: img.displayOrder,
+        })),
+      )
+      .execute();
+  }
+
+  async listLiveByItemId(db: Executor, itemId: string): Promise<LiveItemImageRow[]> {
+    return db
+      .selectFrom('item_images')
+      .select([
+        'id',
+        'item_id as itemId',
+        'object_key as objectKey',
+        'thumb_key as thumbKey',
+        'width',
+        'height',
+        'display_order as displayOrder',
+      ])
+      .where('item_id', '=', itemId)
+      .where('purge_status', '=', 'NONE')
+      .orderBy('display_order', 'asc')
+      .execute();
+  }
+
+  async listLiveByItemIds(db: Executor, itemIds: readonly string[]): Promise<LiveItemImageRow[]> {
+    if (itemIds.length === 0) return [];
+    return db
+      .selectFrom('item_images')
+      .select([
+        'id',
+        'item_id as itemId',
+        'object_key as objectKey',
+        'thumb_key as thumbKey',
+        'width',
+        'height',
+        'display_order as displayOrder',
+      ])
+      .where('item_id', 'in', [...itemIds])
+      .where('purge_status', '=', 'NONE')
+      .orderBy('item_id', 'asc')
+      .orderBy('display_order', 'asc')
+      .execute();
+  }
+
+  async updateDisplayOrder(tx: Tx, imageId: string, displayOrder: number): Promise<void> {
+    await tx
+      .updateTable('item_images')
+      .set({ display_order: displayOrder })
+      .where('id', '=', imageId)
+      .execute();
+  }
+
+  async markPendingByIds(tx: Tx, imageIds: readonly string[]): Promise<void> {
+    if (imageIds.length === 0) return;
+    await tx
+      .updateTable('item_images')
+      .set({ purge_status: 'PENDING', next_attempt_at: sql`NOW()` })
+      .where('id', 'in', [...imageIds])
+      .where('purge_status', '=', 'NONE')
+      .execute();
+  }
+
+  async markPendingByItemId(tx: Tx, itemId: string): Promise<void> {
+    await sql`
+      UPDATE item_images
+      SET purge_status = 'PENDING', next_attempt_at = NOW()
+      WHERE item_id = ${itemId}
+        AND purge_status = 'NONE'
+        AND NOT (SELECT legal_hold FROM items WHERE id = ${itemId})
+    `.execute(tx);
+  }
+
+  async markPendingByItemIds(tx: Tx, itemIds: readonly string[]): Promise<void> {
+    if (itemIds.length === 0) return;
+    await tx
+      .updateTable('item_images')
+      .set({ purge_status: 'PENDING', next_attempt_at: sql`NOW()` })
+      .where('item_id', 'in', [...itemIds])
+      .where('purge_status', '=', 'NONE')
+      .execute();
+  }
+
+  /**
+   * Claims due PENDING listing images for deletion using FOR UPDATE OF ii SKIP LOCKED,
+   * skipping items under legal hold.
+   */
+  async claimPendingForPurge(
+    tx: Tx,
+    options: { limit: number; itemId?: string },
+  ): Promise<PendingItemImageRow[]> {
+    const itemFilter = options.itemId ? sql`AND ii.item_id = ${options.itemId}` : sql``;
+    const result = await sql<PendingItemImageRow>`
+      SELECT ii.id,
+             ii.item_id AS "itemId",
+             ii.object_key AS "objectKey",
+             ii.thumb_key AS "thumbKey",
+             ii.purge_attempts AS "purgeAttempts",
+             i.status AS "itemStatus"
+      FROM item_images ii
+      JOIN items i ON i.id = ii.item_id
+      WHERE ii.purge_status = 'PENDING'
+        AND ii.next_attempt_at <= NOW()
+        AND i.legal_hold = FALSE
+        ${itemFilter}
+      ORDER BY ii.next_attempt_at
+      LIMIT ${options.limit}
+      FOR UPDATE OF ii SKIP LOCKED
+    `.execute(tx);
+    return result.rows;
+  }
+
+  async markPurged(tx: Tx, id: string): Promise<void> {
+    await tx
+      .updateTable('item_images')
+      .set({ purge_status: 'PURGED', purged_at: sql`NOW()`, last_error: null })
+      .where('id', '=', id)
+      .execute();
+  }
+
+  async recordPurgeFailure(tx: Tx, id: string, message: string): Promise<void> {
+    await sql`
+      UPDATE item_images
+      SET purge_attempts = purge_attempts + 1,
+          last_error = LEFT(${message}, 500),
+          next_attempt_at = NOW() + LEAST(POWER(2, purge_attempts) * INTERVAL '5 minutes', INTERVAL '24 hours')
+      WHERE id = ${id}
+    `.execute(tx);
+  }
+}

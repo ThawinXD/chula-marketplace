@@ -91,8 +91,9 @@ export const ConfigSchema = z.object({
   TAKEDOWN_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
   WEB_BASE_URL: z.url(),
 
-  // Controls startup bucket/index checks (enabled in production and dev; tests can control it)
+  // Controls startup checks and background worker loops (enabled in production/dev; tests can step manually)
   RUN_STARTUP_CHECKS: BooleanEnv.default(true),
+  RUN_WORKERS: BooleanEnv.default(true),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

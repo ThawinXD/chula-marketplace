@@ -1,8 +1,115 @@
 import type { Db, Tx } from '@chula-marketplace/db';
+import {
+  LIMITS,
+  type BrowseSort,
+  type ContactLinks,
+  type EndOutcome,
+  type ItemStatus,
+  type RemovalReason,
+  type SellerTab,
+  type UserStatus,
+} from '@chula-marketplace/shared';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 
 type Executor = Db | Tx;
+
+export interface InsertItemInput {
+  id: string;
+  sellerId: string;
+  categoryId: number;
+  dormBuildingId: number | null;
+  title: string;
+  description: string;
+  priceThb: number;
+  contactLinks: ContactLinks;
+}
+
+export interface UpdateItemFieldsInput {
+  title?: string;
+  description?: string;
+  priceThb?: number;
+  categoryId?: number;
+  dormBuildingId?: number | null;
+  contactLinks?: ContactLinks;
+}
+
+export interface PublicItemDetailRow {
+  id: string;
+  title: string;
+  description: string;
+  priceThb: number;
+  categoryId: number;
+  dormBuildingId: number | null;
+  publishedAt: Date;
+  expiresAt: Date;
+  sellerVerified: boolean;
+  sellerName: string | null;
+  sellerAvatarObjectKey: string | null;
+}
+
+export interface SellerItemRow extends PublicItemDetailRow {
+  status: ItemStatus;
+  contactLinks: ContactLinks | null;
+  renewCount: number;
+  endedAt: Date | null;
+  removalReason: RemovalReason | null;
+}
+
+export interface OwnedItemLockRow {
+  id: string;
+  sellerId: string;
+  status: ItemStatus;
+  expiresAt: Date;
+  legalHold: boolean;
+}
+
+export interface SearchDocRow {
+  id: string;
+  title: string;
+  description: string;
+  priceThb: number;
+  categoryId: number;
+  dormBuildingId: number | null;
+  status: ItemStatus;
+  expiresAt: Date;
+  publishedAt: Date;
+  sellerVerified: boolean;
+  tags: string[];
+  coverImageId: string | null;
+}
+
+export interface BrowseFallbackFilters {
+  categoryId?: number;
+  dormBuildingId?: number;
+  minPrice?: number;
+  maxPrice?: number;
+  tags?: string[];
+  sort: BrowseSort;
+  limit: number;
+  offset: number;
+}
+
+export interface BrowseFallbackCardRow {
+  id: string;
+  title: string;
+  priceThb: number;
+  categoryId: number;
+  dormBuildingId: number | null;
+  publishedAt: Date;
+  sellerVerified: boolean;
+  coverImageId: string | null;
+}
+
+export interface ItemEmailContextRow {
+  itemId: string;
+  title: string;
+  priceThb: number;
+  itemStatus: ItemStatus;
+  expiresAt: Date;
+  sellerEmail: string | null;
+  sellerStatus: UserStatus;
+}
 
 @Injectable()
 export class ItemsRepository {
@@ -16,5 +123,313 @@ export class ItemsRepository {
       .where(sql<boolean>`expires_at > NOW()`)
       .executeTakeFirstOrThrow();
     return row.count;
+  }
+
+  async insert(tx: Tx, input: InsertItemInput): Promise<void> {
+    await tx
+      .insertInto('items')
+      .values({
+        id: input.id,
+        seller_id: input.sellerId,
+        category_id: input.categoryId,
+        dorm_building_id: input.dormBuildingId,
+        title: input.title,
+        description: input.description,
+        price_thb: input.priceThb,
+        contact_links: input.contactLinks,
+        expires_at: sql<Date>`NOW() + make_interval(days => ${LIMITS.listingDays})`,
+      })
+      .execute();
+  }
+
+  /**
+   * Public listing detail: strictly enforces live visibility (status = 'ACTIVE' AND expires_at > NOW())
+   * and never selects contact links, email, full Google display_name, or Google avatar_url.
+   */
+  async findLiveDetailById(db: Executor, itemId: string): Promise<PublicItemDetailRow | null> {
+    const result = await sql<PublicItemDetailRow>`
+      SELECT i.id,
+             i.title,
+             i.description,
+             i.price_thb AS "priceThb",
+             i.category_id AS "categoryId",
+             i.dorm_building_id AS "dormBuildingId",
+             i.published_at AS "publishedAt",
+             i.expires_at AS "expiresAt",
+             u.is_chula_verified AS "sellerVerified",
+             COALESCE(u.custom_name, u.public_name) AS "sellerName",
+             ua.object_key AS "sellerAvatarObjectKey"
+      FROM items i
+      JOIN users u ON u.id = i.seller_id
+      LEFT JOIN user_avatars ua ON ua.user_id = u.id AND ua.purge_status = 'NONE'
+      WHERE i.id = ${itemId}
+        AND i.status = 'ACTIVE'
+        AND i.expires_at > NOW()
+    `.execute(db);
+    return result.rows[0] ?? null;
+  }
+
+  async findOwnedById(db: Executor, itemId: string, sellerId: string): Promise<SellerItemRow | null> {
+    const result = await sql<SellerItemRow>`
+      SELECT i.id,
+             i.title,
+             i.description,
+             i.price_thb AS "priceThb",
+             i.category_id AS "categoryId",
+             i.dorm_building_id AS "dormBuildingId",
+             i.published_at AS "publishedAt",
+             i.expires_at AS "expiresAt",
+             i.status,
+             i.contact_links AS "contactLinks",
+             i.renew_count AS "renewCount",
+             i.ended_at AS "endedAt",
+             i.removal_reason AS "removalReason",
+             u.is_chula_verified AS "sellerVerified",
+             COALESCE(u.custom_name, u.public_name) AS "sellerName",
+             ua.object_key AS "sellerAvatarObjectKey"
+      FROM items i
+      JOIN users u ON u.id = i.seller_id
+      LEFT JOIN user_avatars ua ON ua.user_id = u.id AND ua.purge_status = 'NONE'
+      WHERE i.id = ${itemId}
+        AND i.seller_id = ${sellerId}
+    `.execute(db);
+    return result.rows[0] ?? null;
+  }
+
+  async listBySellerAndTab(db: Executor, sellerId: string, tab: SellerTab): Promise<SellerItemRow[]> {
+    const phases =
+      tab === 'live'
+        ? ['LIVE', 'UNDER_REVIEW']
+        : tab === 'expired'
+          ? ['GRACE', 'DUE_FOR_PURGE']
+          : ['ENDED'];
+
+    const result = await sql<SellerItemRow>`
+      SELECT i.id,
+             i.title,
+             i.description,
+             i.price_thb AS "priceThb",
+             i.category_id AS "categoryId",
+             i.dorm_building_id AS "dormBuildingId",
+             i.published_at AS "publishedAt",
+             i.expires_at AS "expiresAt",
+             i.status,
+             i.contact_links AS "contactLinks",
+             i.renew_count AS "renewCount",
+             i.ended_at AS "endedAt",
+             i.removal_reason AS "removalReason",
+             u.is_chula_verified AS "sellerVerified",
+             COALESCE(u.custom_name, u.public_name) AS "sellerName",
+             ua.object_key AS "sellerAvatarObjectKey"
+      FROM items i
+      JOIN item_phases ip ON ip.id = i.id
+      JOIN users u ON u.id = i.seller_id
+      LEFT JOIN user_avatars ua ON ua.user_id = u.id AND ua.purge_status = 'NONE'
+      WHERE i.seller_id = ${sellerId}
+        AND ip.phase = ANY(${phases}::text[])
+      ORDER BY i.created_at DESC
+    `.execute(db);
+    return result.rows;
+  }
+
+  async findOwnedForUpdate(
+    tx: Tx,
+    itemId: string,
+    sellerId: string,
+  ): Promise<OwnedItemLockRow | null> {
+    const row = await tx
+      .selectFrom('items')
+      .select([
+        'id',
+        'seller_id as sellerId',
+        'status',
+        'expires_at as expiresAt',
+        'legal_hold as legalHold',
+      ])
+      .where('id', '=', itemId)
+      .where('seller_id', '=', sellerId)
+      .forUpdate()
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  /** Updates mutable fields on a live listing. Never alters expires_at or published_at. */
+  async updateFields(tx: Tx, itemId: string, fields: UpdateItemFieldsInput): Promise<void> {
+    const patch: Record<string, unknown> = { updated_at: sql`NOW()` };
+    if (fields.title !== undefined) patch['title'] = fields.title;
+    if (fields.description !== undefined) patch['description'] = fields.description;
+    if (fields.priceThb !== undefined) patch['price_thb'] = fields.priceThb;
+    if (fields.categoryId !== undefined) patch['category_id'] = fields.categoryId;
+    if (fields.dormBuildingId !== undefined) patch['dorm_building_id'] = fields.dormBuildingId;
+    if (fields.contactLinks !== undefined) patch['contact_links'] = fields.contactLinks;
+
+    await tx.updateTable('items').set(patch).where('id', '=', itemId).execute();
+  }
+
+  async renew(tx: Tx, itemId: string): Promise<Date> {
+    const row = await tx
+      .updateTable('items')
+      .set({
+        expires_at: sql<Date>`NOW() + make_interval(days => ${LIMITS.listingDays})`,
+        published_at: sql<Date>`NOW()`,
+        last_renewed_at: sql<Date>`NOW()`,
+        renew_count: sql<number>`renew_count + 1`,
+        reminder_sent_at: null,
+        updated_at: sql<Date>`NOW()`,
+      })
+      .where('id', '=', itemId)
+      .returning('expires_at as expiresAt')
+      .executeTakeFirstOrThrow();
+    return row.expiresAt;
+  }
+
+  async end(tx: Tx, itemId: string, outcome: EndOutcome): Promise<void> {
+    await sql`
+      UPDATE items
+      SET status = ${outcome},
+          ended_at = NOW(),
+          updated_at = NOW(),
+          contact_links = CASE WHEN legal_hold THEN contact_links ELSE NULL END
+      WHERE id = ${itemId}
+    `.execute(tx);
+  }
+
+  /**
+   * Conditional claim-before-purge for items past the 72-hour grace window.
+   * Any renewal that commits first no longer matches expires_at <= NOW() - 72 hours and is skipped.
+   */
+  async claimDueForPurge(tx: Tx, limit = 100): Promise<string[]> {
+    const result = await sql<{ id: string }>`
+      WITH due AS (
+        SELECT id
+        FROM items
+        WHERE status IN ('ACTIVE', 'UNDER_REVIEW')
+          AND expires_at <= NOW() - make_interval(hours => ${LIMITS.graceHours})
+          AND legal_hold = FALSE
+        ORDER BY expires_at
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE items i
+      SET status = 'PURGED',
+          contact_links = NULL,
+          ended_at = NOW(),
+          updated_at = NOW()
+      FROM due
+      WHERE i.id = due.id
+      RETURNING i.id
+    `.execute(tx);
+    return result.rows.map((r) => r.id);
+  }
+
+  /** Reads the authoritative current listing state for Meilisearch synchronization. */
+  async findForSearchDoc(db: Executor, itemId: string): Promise<SearchDocRow | null> {
+    const result = await sql<SearchDocRow>`
+      SELECT i.id,
+             i.title,
+             i.description,
+             i.price_thb AS "priceThb",
+             i.category_id AS "categoryId",
+             i.dorm_building_id AS "dormBuildingId",
+             i.status,
+             i.expires_at AS "expiresAt",
+             i.published_at AS "publishedAt",
+             u.is_chula_verified AS "sellerVerified",
+             COALESCE(ARRAY_AGG(t.name ORDER BY t.name) FILTER (WHERE t.id IS NOT NULL), '{}') AS tags,
+             (SELECT im.id
+              FROM item_images im
+              WHERE im.item_id = i.id AND im.purge_status = 'NONE'
+              ORDER BY im.display_order
+              LIMIT 1) AS "coverImageId"
+      FROM items i
+      JOIN users u ON u.id = i.seller_id
+      LEFT JOIN item_tags it ON it.item_id = i.id
+      LEFT JOIN tags t ON t.id = it.tag_id
+      WHERE i.id = ${itemId}
+      GROUP BY i.id, u.is_chula_verified
+    `.execute(db);
+    return result.rows[0] ?? null;
+  }
+
+  /**
+   * Public browse fallback used when Meilisearch is unavailable and no search query `q` is set.
+   * Enforces live visibility and never returns seller names or contact links.
+   */
+  async browseFallback(
+    db: Executor,
+    filters: BrowseFallbackFilters,
+  ): Promise<{ rows: BrowseFallbackCardRow[]; total: number }> {
+    const cat = filters.categoryId ?? null;
+    const dorm = filters.dormBuildingId ?? null;
+    const minPrice = filters.minPrice ?? null;
+    const maxPrice = filters.maxPrice ?? null;
+    const tags = filters.tags && filters.tags.length > 0 ? filters.tags : null;
+
+    const orderBy =
+      filters.sort === 'price_asc'
+        ? sql`i.price_thb ASC, i.published_at DESC`
+        : filters.sort === 'price_desc'
+          ? sql`i.price_thb DESC, i.published_at DESC`
+          : sql`i.published_at DESC`;
+
+    const where = sql`
+      i.status = 'ACTIVE'
+      AND i.expires_at > NOW()
+      AND (${cat}::smallint IS NULL OR i.category_id = ${cat})
+      AND (${dorm}::smallint IS NULL OR i.dorm_building_id = ${dorm})
+      AND (${minPrice}::int IS NULL OR i.price_thb >= ${minPrice})
+      AND (${maxPrice}::int IS NULL OR i.price_thb <= ${maxPrice})
+      AND (${tags}::text[] IS NULL OR EXISTS (
+        SELECT 1
+        FROM item_tags it
+        JOIN tags t ON t.id = it.tag_id
+        WHERE it.item_id = i.id AND t.name = ANY(${tags}::text[])
+      ))
+    `;
+
+    const [countRes, rowsRes] = await Promise.all([
+      sql<{ total: number }>`SELECT COUNT(*)::int AS total FROM items i WHERE ${where}`.execute(db),
+      sql<BrowseFallbackCardRow>`
+        SELECT i.id,
+               i.title,
+               i.price_thb AS "priceThb",
+               i.category_id AS "categoryId",
+               i.dorm_building_id AS "dormBuildingId",
+               i.published_at AS "publishedAt",
+               u.is_chula_verified AS "sellerVerified",
+               (SELECT im.id
+                FROM item_images im
+                WHERE im.item_id = i.id AND im.purge_status = 'NONE'
+                ORDER BY im.display_order
+                LIMIT 1) AS "coverImageId"
+        FROM items i
+        JOIN users u ON u.id = i.seller_id
+        WHERE ${where}
+        ORDER BY ${orderBy}
+        LIMIT ${filters.limit} OFFSET ${filters.offset}
+      `.execute(db),
+    ]);
+
+    return {
+      rows: rowsRes.rows,
+      total: countRes.rows[0]?.total ?? 0,
+    };
+  }
+
+  /** Reads current seller email and listing state at outbox dispatch time. */
+  async findEmailContext(db: Executor, itemId: string): Promise<ItemEmailContextRow | null> {
+    const result = await sql<ItemEmailContextRow>`
+      SELECT i.id AS "itemId",
+             i.title,
+             i.price_thb AS "priceThb",
+             i.status AS "itemStatus",
+             i.expires_at AS "expiresAt",
+             u.email AS "sellerEmail",
+             u.status AS "sellerStatus"
+      FROM items i
+      JOIN users u ON u.id = i.seller_id
+      WHERE i.id = ${itemId}
+    `.execute(db);
+    return result.rows[0] ?? null;
   }
 }

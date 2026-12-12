@@ -1,5 +1,6 @@
+import { applyDecorators } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { DocumentBuilder, SwaggerModule, type SchemaObject } from '@nestjs/swagger';
+import { ApiQuery, DocumentBuilder, SwaggerModule, type SchemaObject } from '@nestjs/swagger';
 import { z } from 'zod';
 
 /**
@@ -7,9 +8,45 @@ import { z } from 'zod';
  * so Swagger stays in sync with runtime validation without duplicating DTO classes.
  */
 export function zodOpenApi(schema: z.ZodType): SchemaObject {
-  const jsonSchema = z.toJSONSchema(schema, { target: 'openapi-3.0' }) as Record<string, unknown>;
+  const jsonSchema = z.toJSONSchema(schema, {
+    target: 'openapi-3.0',
+    io: 'input',
+    unrepresentable: 'any',
+  }) as Record<string, unknown>;
   delete jsonSchema['$schema'];
   return jsonSchema as SchemaObject;
+}
+
+/**
+ * Converts a Zod 4 object schema for query parameters into individual @ApiQuery decorators
+ * so Swagger UI renders every query parameter with its type, enum, default, and bounds.
+ */
+export function ApiZodQuery(
+  schema: z.ZodType,
+  descriptions?: Record<string, string>,
+): MethodDecorator {
+  const jsonSchema = zodOpenApi(schema);
+  const properties = (jsonSchema.properties ?? {}) as Record<string, SchemaObject>;
+  const requiredSet = new Set(Array.isArray(jsonSchema.required) ? jsonSchema.required : []);
+
+  const decorators = Object.entries(properties).map(([name, rawProp]) => {
+    let propSchema: SchemaObject = rawProp;
+    if (Array.isArray(rawProp.anyOf)) {
+      const hasString = rawProp.anyOf.some((s) => 'type' in s && s.type === 'string');
+      if (hasString) {
+        propSchema = { type: 'string' };
+      }
+    }
+
+    return ApiQuery({
+      name,
+      required: requiredSet.has(name),
+      schema: propSchema,
+      ...(descriptions?.[name] ? { description: descriptions[name] } : {}),
+    });
+  });
+
+  return applyDecorators(...decorators);
 }
 
 /**

@@ -1,22 +1,31 @@
 import {
   IdParamsSchema,
+  SellerItemsQuerySchema,
   type IdParams,
   type MeResponse,
   type PolicyAckResponse,
+  type Quota,
+  type SellerItem,
+  type SellerItemsQuery,
   type SessionInfo,
 } from '@chula-marketplace/shared';
-import { Controller, Delete, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { RequestContext } from '../../common/request-context.ts';
 import { AuthService } from '../../services/auth.service.ts';
+import { ItemsService } from '../../services/items.service.ts';
 import { Auth, Ctx, PolicyExempt } from '../decorators.ts';
+import { ApiZodQuery } from '../swagger.ts';
 import { zod } from '../zod.pipe.ts';
 
 @ApiTags('Me')
 @ApiSecurity('session')
 @Controller('me')
 export class MeController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly itemsService: ItemsService,
+  ) {}
 
   @Get()
   @Auth('user')
@@ -33,6 +42,30 @@ export class MeController {
   @ApiOperation({ summary: 'Record acknowledgement of the current Terms of Service and Privacy Notice versions' })
   acknowledgePolicies(@Ctx() ctx: RequestContext): Promise<PolicyAckResponse> {
     return this.authService.acknowledgePolicies(ctx);
+  }
+
+  @Get('items')
+  @Auth('user')
+  @ApiOperation({ summary: 'Seller dashboard listings filtered by tab (live, expired, ended) with quota' })
+  @ApiZodQuery(SellerItemsQuerySchema, {
+    tab: 'Seller listing bucket (live, expired, or ended)',
+  })
+  listMyItems(
+    @Ctx() ctx: RequestContext,
+    @Query(zod(SellerItemsQuerySchema)) { tab }: SellerItemsQuery,
+  ): Promise<{ items: SellerItem[]; quota: Quota }> {
+    return this.itemsService.listMine(ctx, tab);
+  }
+
+  @Get('items/:id')
+  @Auth('user')
+  @ApiOperation({ summary: 'Seller detail for an owned listing in any phase, including contact links' })
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  getMyItem(
+    @Ctx() ctx: RequestContext,
+    @Param(zod(IdParamsSchema)) { id }: IdParams,
+  ): Promise<SellerItem> {
+    return this.itemsService.getMine(ctx, id);
   }
 
   @Get('sessions')

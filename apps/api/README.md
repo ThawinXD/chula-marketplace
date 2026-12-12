@@ -8,6 +8,7 @@ Three strict layers, enforced by Nest module boundaries and `.oxlintrc.json` imp
 
 - `src/common/` (`CommonModule`, global): Zod-parsed `Config`, `AppError`, `RequestContext`, in-memory `RateLimiterMemory` buckets, and pino logger with redaction.
 - `src/http/` (`HttpModule`, presentation): controllers, 6 global guards (internal token, client context, IP rate limit, session/role auth, user rate limit, policy gate), `zod(schema)` validation pipe, and `AppErrorFilter`.
+- `src/worker/` (`WorkerModule`, presentation): background `setTimeout` loops for transactional outbox dispatch (`OutboxLoop`) and storage/CDN purge retries (`PurgeLoop`) with graceful shutdown drain.
 - `src/services/` (`ServicesModule`, business): business rules, transaction boundaries, lock order (user row first), `access_logs`, and `outbox`.
 - `src/data/` (`DataModule`, data access): Kysely provider (`app_api` or `app_owner`), SQL repositories, and external adapters (Garage S3, Meilisearch, Google JWKS, Cloudflare, email, webhook).
 
