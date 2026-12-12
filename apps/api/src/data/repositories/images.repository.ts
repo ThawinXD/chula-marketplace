@@ -130,6 +130,24 @@ export class ImagesRepository {
   }
 
   /**
+   * Marks all non-held live images belonging to a seller as PENDING purge during account erasure.
+   * Returns distinct affected item IDs so the caller can run immediate post-commit purges.
+   */
+  async markPendingForSellerErasure(tx: Tx, sellerId: string): Promise<string[]> {
+    const result = await sql<{ itemId: string }>`
+      UPDATE item_images ii
+      SET purge_status = 'PENDING', next_attempt_at = NOW()
+      FROM items i
+      WHERE i.id = ii.item_id
+        AND i.seller_id = ${sellerId}
+        AND NOT i.legal_hold
+        AND ii.purge_status = 'NONE'
+      RETURNING ii.item_id AS "itemId"
+    `.execute(tx);
+    return [...new Set(result.rows.map((r) => r.itemId))];
+  }
+
+  /**
    * Claims due PENDING listing images for deletion using FOR UPDATE OF ii SKIP LOCKED,
    * skipping items under legal hold.
    */

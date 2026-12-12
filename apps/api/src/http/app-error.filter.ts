@@ -26,6 +26,9 @@ export class AppErrorFilter implements ExceptionFilter {
     const reply = http.getResponse<FastifyReply>();
 
     if (exception instanceof AppError) {
+      if (exception.retryAfterSeconds !== undefined) {
+        reply.header('Retry-After', String(exception.retryAfterSeconds));
+      }
       const body: ApiErrorBody = {
         error: {
           code: exception.code,

@@ -14,11 +14,13 @@ import { AnalyticsRepository } from './repositories/analytics.repository.ts';
 import { AnnouncementsRepository } from './repositories/announcements.repository.ts';
 import { AvatarsRepository } from './repositories/avatars.repository.ts';
 import { ConsentsRepository } from './repositories/consents.repository.ts';
+import { ErasuresRepository } from './repositories/erasures.repository.ts';
 import { HealthRepository } from './repositories/health.repository.ts';
 import { ImagesRepository } from './repositories/images.repository.ts';
 import { ItemsRepository } from './repositories/items.repository.ts';
 import { MetaRepository } from './repositories/meta.repository.ts';
 import { OutboxRepository } from './repositories/outbox.repository.ts';
+import { ReportsRepository } from './repositories/reports.repository.ts';
 import { SessionsRepository } from './repositories/sessions.repository.ts';
 import { TagsRepository } from './repositories/tags.repository.ts';
 import { UsersRepository } from './repositories/users.repository.ts';
@@ -34,11 +36,13 @@ const REPOSITORIES = [
   AnnouncementsRepository,
   AvatarsRepository,
   ConsentsRepository,
+  ErasuresRepository,
   HealthRepository,
   ImagesRepository,
   ItemsRepository,
   MetaRepository,
   OutboxRepository,
+  ReportsRepository,
   SessionsRepository,
   TagsRepository,
   UsersRepository,

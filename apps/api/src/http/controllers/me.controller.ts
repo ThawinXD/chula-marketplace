@@ -1,21 +1,47 @@
 import {
+  AvatarRequestSchema,
+  DeleteAccountRequestSchema,
   IdParamsSchema,
+  ProfileUpdateRequestSchema,
   SellerItemsQuerySchema,
+  type AvatarRequest,
+  type DataExportResponse,
+  type DeleteAccountRequest,
+  type DeleteAccountResponse,
   type IdParams,
   type MeResponse,
   type PolicyAckResponse,
+  type ProfileMutationResponse,
+  type ProfileUpdateRequest,
   type Quota,
   type SellerItem,
   type SellerItemsQuery,
   type SessionInfo,
 } from '@chula-marketplace/shared';
-import { Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
+import { ApiBody, ApiOperation, ApiParam, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import type { FastifyReply } from 'fastify';
 import type { RequestContext } from '../../common/request-context.ts';
 import { AuthService } from '../../services/auth.service.ts';
+import { ErasureService } from '../../services/erasure.service.ts';
+import { ExportService } from '../../services/export.service.ts';
 import { ItemsService } from '../../services/items.service.ts';
-import { Auth, Ctx, PolicyExempt } from '../decorators.ts';
-import { ApiZodQuery } from '../swagger.ts';
+import { ProfileService } from '../../services/profile.service.ts';
+import { Auth, Ctx, PolicyExempt, RateBucket } from '../decorators.ts';
+import { ApiZodQuery, zodOpenApi } from '../swagger.ts';
 import { zod } from '../zod.pipe.ts';
 
 @ApiTags('Me')
@@ -25,6 +51,9 @@ export class MeController {
   constructor(
     private readonly authService: AuthService,
     private readonly itemsService: ItemsService,
+    private readonly profileService: ProfileService,
+    private readonly exportService: ExportService,
+    private readonly erasureService: ErasureService,
   ) {}
 
   @Get()
@@ -33,6 +62,38 @@ export class MeController {
   @ApiOperation({ summary: 'Current user profile, active listing quota, and policy acknowledgement status' })
   getMe(@Ctx() ctx: RequestContext): Promise<MeResponse> {
     return this.authService.getMe(ctx);
+  }
+
+  @Patch('profile')
+  @Auth('user')
+  @RateBucket('profile')
+  @ApiOperation({ summary: 'Update custom seller name, default dorm building, or opt-in saved contacts' })
+  @ApiBody({ schema: zodOpenApi(ProfileUpdateRequestSchema) })
+  updateProfile(
+    @Ctx() ctx: RequestContext,
+    @Body(zod(ProfileUpdateRequestSchema)) body: ProfileUpdateRequest,
+  ): Promise<ProfileMutationResponse> {
+    return this.profileService.updateProfile(ctx, body);
+  }
+
+  @Put('avatar')
+  @Auth('user')
+  @RateBucket('profile')
+  @ApiOperation({ summary: 'Set a new 256px WebP profile photo from an upload slot' })
+  @ApiBody({ schema: zodOpenApi(AvatarRequestSchema) })
+  setAvatar(
+    @Ctx() ctx: RequestContext,
+    @Body(zod(AvatarRequestSchema)) { uploadId }: AvatarRequest,
+  ): Promise<ProfileMutationResponse> {
+    return this.profileService.setAvatar(ctx, uploadId);
+  }
+
+  @Delete('avatar')
+  @Auth('user')
+  @RateBucket('profile')
+  @ApiOperation({ summary: 'Remove the current profile photo and purge it from storage' })
+  removeAvatar(@Ctx() ctx: RequestContext): Promise<ProfileMutationResponse> {
+    return this.profileService.removeAvatar(ctx);
   }
 
   @Post('policy-acks')
@@ -94,5 +155,35 @@ export class MeController {
     @Param(zod(IdParamsSchema)) { id }: IdParams,
   ): Promise<void> {
     return this.authService.revokeSession(ctx, id);
+  }
+
+  @Get('export')
+  @Auth('user')
+  @PolicyExempt()
+  @RateBucket('export')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Download a JSON export of all personal data on the account' })
+  async exportData(
+    @Ctx() ctx: RequestContext,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<DataExportResponse> {
+    const { data, filename } = await this.exportService.exportUserData(ctx);
+    reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+    return data;
+  }
+
+  @Delete()
+  @HttpCode(200)
+  @Auth('user')
+  @PolicyExempt()
+  @ApiOperation({
+    summary: 'Permanently erase the current account (requires recent login within 15 minutes and confirmation text)',
+  })
+  @ApiBody({ schema: zodOpenApi(DeleteAccountRequestSchema) })
+  deleteMyAccount(
+    @Ctx() ctx: RequestContext,
+    @Body(zod(DeleteAccountRequestSchema)) _body: DeleteAccountRequest,
+  ): Promise<DeleteAccountResponse> {
+    return this.erasureService.eraseMyAccount(ctx);
   }
 }

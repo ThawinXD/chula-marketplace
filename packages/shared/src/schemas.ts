@@ -154,6 +154,77 @@ export const DeleteAccountRequestSchema = z.object({
 });
 export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
 
+export interface ProfileMutationResponse {
+  profile: Profile;
+  liveItemIds: string[];
+}
+
+export interface DeleteAccountResponse {
+  removedItemIds: string[];
+}
+
+export interface ReportCreatedResponse {
+  id: string;
+}
+
+export interface DataExportResponse {
+  generatedAt: string;
+  profile: {
+    email: string | null;
+    displayName: string | null;
+    publicName: string | null;
+    customName: string | null;
+    avatarUrl: string | null;
+    defaultDormBuildingId: number | null;
+    defaultContactLinks: ContactLinks | null;
+    isChulaVerified: boolean;
+    createdAt: string;
+  };
+  listings: Array<{
+    id: string;
+    title: string;
+    description: string;
+    priceThb: number;
+    categoryId: number;
+    dormBuildingId: number | null;
+    status: ItemStatus;
+    removalReason: RemovalReason | null;
+    contactLinks: ContactLinks | null;
+    publishedAt: string;
+    expiresAt: string;
+    endedAt: string | null;
+    createdAt: string;
+    images: ItemImageDetail[];
+  }>;
+  sessions: Array<{
+    createdAt: string;
+    createdIp: string;
+    lastIp: string;
+    userAgent: string | null;
+    revokedAt: string | null;
+  }>;
+  acknowledgementsAndConsents: Array<{
+    type: string;
+    recordType: string;
+    policyVersion: string;
+    itemId: string | null;
+    granted: boolean;
+    createdAt: string;
+  }>;
+  reportsFiled: Array<{
+    itemId: string;
+    reason: ReportReason;
+    details: string | null;
+    createdAt: string;
+  }>;
+  accessLog: Array<{
+    eventType: string;
+    targetId: string | null;
+    ipAddress: string | null;
+    createdAt: string;
+  }>;
+}
+
 // ---------------------------------------------------------------------------
 // Meta & Health
 // ---------------------------------------------------------------------------

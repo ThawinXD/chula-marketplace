@@ -1,9 +1,17 @@
 import type { Db, JsonValue, Tx } from '@chula-marketplace/db';
 import type { AccessLogEventType, ActorType } from '@chula-marketplace/shared';
 import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 import type { RequestContext } from '../../common/request-context.ts';
 
 type Executor = Db | Tx;
+
+export interface AccessLogExportRow {
+  eventType: string;
+  targetId: string | null;
+  ipAddress: string | null;
+  createdAt: Date;
+}
 
 export interface InsertAccessLogOptions {
   targetId?: string | null;
@@ -45,6 +53,42 @@ export class AccessLogsRepository {
         user_agent: ctx.client?.ua ?? null,
         metadata,
       })
+      .execute();
+  }
+
+  /**
+   * Returns true if this user had a counted (non-repeat) CONTACT_VIEWED for the item
+   * within the last 24 hours. Only counted reveals open the 24-hour repeat window.
+   */
+  async hasRecentCountedContactReveal(
+    db: Executor,
+    userId: string,
+    itemId: string,
+  ): Promise<boolean> {
+    const result = await sql<{ found: number }>`
+      SELECT 1 AS found
+      FROM access_logs
+      WHERE actor_id = ${userId}
+        AND target_id = ${itemId}
+        AND event_type = 'CONTACT_VIEWED'
+        AND created_at > NOW() - INTERVAL '24 hours'
+        AND NOT (metadata ? 'repeat')
+      LIMIT 1
+    `.execute(db);
+    return result.rows.length > 0;
+  }
+
+  async listByActorForExport(db: Executor, userId: string): Promise<AccessLogExportRow[]> {
+    return db
+      .selectFrom('access_logs')
+      .select([
+        'event_type as eventType',
+        'target_id as targetId',
+        'ip_address as ipAddress',
+        'created_at as createdAt',
+      ])
+      .where('actor_id', '=', userId)
+      .orderBy('created_at', 'desc')
       .execute();
   }
 }

@@ -11,9 +11,14 @@ import { configureApp, createFastifyAdapter } from '../app-factory.ts';
 import { createPinoLogger, NestPinoLogger } from '../common/logger.ts';
 import { AnnouncementsService } from '../services/announcements.service.ts';
 import { AuthService } from '../services/auth.service.ts';
+import { ContactService } from '../services/contact.service.ts';
+import { ErasureService } from '../services/erasure.service.ts';
+import { ExportService } from '../services/export.service.ts';
 import { HealthService } from '../services/health.service.ts';
 import { ItemsService } from '../services/items.service.ts';
 import { MetaService } from '../services/meta.service.ts';
+import { ProfileService } from '../services/profile.service.ts';
+import { ReportsService } from '../services/reports.service.ts';
 import { SearchService } from '../services/search.service.ts';
 import { UploadsService } from '../services/uploads.service.ts';
 import { HTTP_CONTROLLERS } from './http.module.ts';
@@ -28,6 +33,11 @@ async function createMinimalApp(enableSwagger: boolean): Promise<NestFastifyAppl
       MetaService,
       AnnouncementsService,
       AuthService,
+      ContactService,
+      ErasureService,
+      ExportService,
+      ProfileService,
+      ReportsService,
       UploadsService,
       ItemsService,
       SearchService,
@@ -104,6 +114,15 @@ describe('Swagger / OpenAPI', () => {
         in: 'query',
         schema: { type: 'string', enum: ['live', 'expired', 'ended'], default: 'live' },
       });
+
+      // Phase 5 request bodies & paths
+      expect(spec.paths['/v1/me/profile']?.patch?.requestBody?.content?.['application/json']?.schema).toBeDefined();
+      expect(spec.paths['/v1/me/avatar']?.put?.requestBody?.content?.['application/json']?.schema).toBeDefined();
+      expect(spec.paths['/v1/me']?.delete?.requestBody?.content?.['application/json']?.schema).toBeDefined();
+      expect(spec.paths['/v1/items/{id}/reports']?.post?.requestBody?.content?.['application/json']?.schema).toBeDefined();
+      expect(spec.paths['/v1/items/{id}/contact-state']?.get).toBeDefined();
+      expect(spec.paths['/v1/items/{id}/contact']?.get).toBeDefined();
+      expect(spec.paths['/v1/me/export']?.get).toBeDefined();
 
       // Every path placeholder across all routes has a matching OpenAPI path parameter
       for (const [routePath, methods] of Object.entries<Record<string, { parameters?: Array<{ name: string; in: string }> }>>(spec.paths)) {

@@ -111,6 +111,27 @@ export interface ItemEmailContextRow {
   sellerStatus: UserStatus;
 }
 
+export interface LiveItemContactRow {
+  sellerId: string;
+  contactLinks: ContactLinks | null;
+}
+
+export interface ItemExportRow {
+  id: string;
+  title: string;
+  description: string;
+  priceThb: number;
+  categoryId: number;
+  dormBuildingId: number | null;
+  status: ItemStatus;
+  removalReason: RemovalReason | null;
+  contactLinks: ContactLinks | null;
+  publishedAt: Date;
+  expiresAt: Date;
+  endedAt: Date | null;
+  createdAt: Date;
+}
+
 @Injectable()
 export class ItemsRepository {
   /** Counts listings that currently occupy a seller's active quota slot (ACTIVE and not expired). */
@@ -431,5 +452,95 @@ export class ItemsRepository {
       WHERE i.id = ${itemId}
     `.execute(db);
     return result.rows[0] ?? null;
+  }
+
+  /** Selects seller_id and contact_links only while the listing is LIVE (ACTIVE and unexpired). */
+  async findLiveContactById(db: Executor, itemId: string): Promise<LiveItemContactRow | null> {
+    const row = await db
+      .selectFrom('items')
+      .select(['seller_id as sellerId', 'contact_links as contactLinks'])
+      .where('id', '=', itemId)
+      .where('status', '=', 'ACTIVE')
+      .where(sql<boolean>`expires_at > NOW()`)
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  /** Locks any item row FOR UPDATE regardless of owner (used by report submission and moderation). */
+  async findForUpdate(tx: Tx, itemId: string): Promise<OwnedItemLockRow | null> {
+    const row = await tx
+      .selectFrom('items')
+      .select([
+        'id',
+        'seller_id as sellerId',
+        'status',
+        'expires_at as expiresAt',
+        'legal_hold as legalHold',
+      ])
+      .where('id', '=', itemId)
+      .forUpdate()
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  async markUnderReview(tx: Tx, itemId: string): Promise<void> {
+    await tx
+      .updateTable('items')
+      .set({ status: 'UNDER_REVIEW', updated_at: sql`NOW()` })
+      .where('id', '=', itemId)
+      .execute();
+  }
+
+  async listLiveIdsBySeller(db: Executor, sellerId: string): Promise<string[]> {
+    const rows = await db
+      .selectFrom('items')
+      .select('id')
+      .where('seller_id', '=', sellerId)
+      .where('status', '=', 'ACTIVE')
+      .where(sql<boolean>`expires_at > NOW()`)
+      .orderBy('created_at', 'desc')
+      .execute();
+    return rows.map((r) => r.id);
+  }
+
+  async listAllBySellerForExport(db: Executor, sellerId: string): Promise<ItemExportRow[]> {
+    return db
+      .selectFrom('items')
+      .select([
+        'id',
+        'title',
+        'description',
+        'price_thb as priceThb',
+        'category_id as categoryId',
+        'dorm_building_id as dormBuildingId',
+        'status',
+        'removal_reason as removalReason',
+        'contact_links as contactLinks',
+        'published_at as publishedAt',
+        'expires_at as expiresAt',
+        'ended_at as endedAt',
+        'created_at as createdAt',
+      ])
+      .where('seller_id', '=', sellerId)
+      .orderBy('created_at', 'desc')
+      .execute();
+  }
+
+  /**
+   * Ends all ACTIVE / UNDER_REVIEW items belonging to a seller during account erasure,
+   * preserving contact_links only on items under legal hold.
+   */
+  async removeActiveForSellerErasure(tx: Tx, sellerId: string): Promise<string[]> {
+    const result = await sql<{ id: string }>`
+      UPDATE items
+      SET status = 'REMOVED',
+          ended_at = NOW(),
+          updated_at = NOW(),
+          contact_links = CASE WHEN legal_hold THEN contact_links ELSE NULL END
+      WHERE seller_id = ${sellerId}
+        AND status IN ('ACTIVE', 'UNDER_REVIEW')
+      RETURNING id
+    `.execute(tx);
+    return result.rows.map((r) => r.id);
   }
 }

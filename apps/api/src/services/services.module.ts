@@ -2,12 +2,17 @@ import { Module, type DynamicModule } from '@nestjs/common';
 import { DataModule, type DataModuleOptions } from '../data/data.module.ts';
 import { AnnouncementsService } from './announcements.service.ts';
 import { AuthService } from './auth.service.ts';
+import { ContactService } from './contact.service.ts';
+import { ErasureService } from './erasure.service.ts';
+import { ExportService } from './export.service.ts';
 import { HealthService } from './health.service.ts';
 import { ImagesService } from './images.service.ts';
 import { ItemsService } from './items.service.ts';
 import { MetaService } from './meta.service.ts';
 import { OutboxService } from './outbox.service.ts';
+import { ProfileService } from './profile.service.ts';
 import { PurgeService } from './purge.service.ts';
+import { ReportsService } from './reports.service.ts';
 import { SearchService } from './search.service.ts';
 import { StartupChecksService } from './startup.service.ts';
 import { UploadsService } from './uploads.service.ts';
@@ -15,12 +20,17 @@ import { UploadsService } from './uploads.service.ts';
 const SERVICES = [
   AnnouncementsService,
   AuthService,
+  ContactService,
+  ErasureService,
+  ExportService,
   HealthService,
   ImagesService,
   ItemsService,
   MetaService,
   OutboxService,
+  ProfileService,
   PurgeService,
+  ReportsService,
   SearchService,
   StartupChecksService,
   UploadsService,

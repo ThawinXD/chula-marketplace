@@ -9,8 +9,36 @@ export interface PendingAvatarRow {
   purgeAttempts: number;
 }
 
+export interface InsertAvatarInput {
+  id: string;
+  userId: string;
+  objectKey: string;
+}
+
 @Injectable()
 export class AvatarsRepository {
+  async insert(tx: Tx, input: InsertAvatarInput): Promise<void> {
+    await tx
+      .insertInto('user_avatars')
+      .values({
+        id: input.id,
+        user_id: input.userId,
+        object_key: input.objectKey,
+      })
+      .execute();
+  }
+
+  /** Marks any active (NONE) profile photo for this user as PENDING purge, returning affected IDs. */
+  async markCurrentPending(tx: Tx, userId: string): Promise<string[]> {
+    const rows = await tx
+      .updateTable('user_avatars')
+      .set({ purge_status: 'PENDING', next_attempt_at: sql`NOW()` })
+      .where('user_id', '=', userId)
+      .where('purge_status', '=', 'NONE')
+      .returning('id')
+      .execute();
+    return rows.map((r) => r.id);
+  }
   async claimPendingForPurge(
     tx: Tx,
     options: { limit: number; avatarId?: string },

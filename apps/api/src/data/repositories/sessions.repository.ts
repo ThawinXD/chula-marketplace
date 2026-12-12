@@ -34,6 +34,14 @@ export interface SessionListRow {
   expiresAt: Date;
 }
 
+export interface SessionExportRow {
+  createdAt: Date;
+  createdIp: string;
+  lastIp: string;
+  userAgent: string | null;
+  revokedAt: Date | null;
+}
+
 @Injectable()
 export class SessionsRepository {
   async create(tx: Tx, input: CreateSessionInput): Promise<{ id: string }> {
@@ -150,5 +158,29 @@ export class SessionsRepository {
       .returning('id')
       .execute();
     return rows.length;
+  }
+
+  async revokeAllForUser(tx: Tx, userId: string): Promise<void> {
+    await tx
+      .updateTable('sessions')
+      .set({ revoked_at: sql`NOW()` })
+      .where('user_id', '=', userId)
+      .where('revoked_at', 'is', null)
+      .execute();
+  }
+
+  async listAllByUserForExport(db: Executor, userId: string): Promise<SessionExportRow[]> {
+    return db
+      .selectFrom('sessions')
+      .select([
+        'created_at as createdAt',
+        'created_ip as createdIp',
+        'last_ip as lastIp',
+        'user_agent as userAgent',
+        'revoked_at as revokedAt',
+      ])
+      .where('user_id', '=', userId)
+      .orderBy('created_at', 'desc')
+      .execute();
   }
 }

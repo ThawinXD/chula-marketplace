@@ -29,6 +29,6 @@ describe('HTTP controller route metadata', () => {
       }
     }
 
-    expect(routeCount).toBeGreaterThanOrEqual(21);
+    expect(routeCount).toBeGreaterThanOrEqual(29);
   });
 });

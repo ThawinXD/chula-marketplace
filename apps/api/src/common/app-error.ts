@@ -7,11 +7,18 @@ import { ERROR_DEFAULT_MESSAGE, type ErrorCode } from '@chula-marketplace/shared
 export class AppError extends Error {
   readonly code: ErrorCode;
   readonly details: Record<string, unknown> | undefined;
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(code: ErrorCode, details?: Record<string, unknown>, message?: string) {
+  constructor(
+    code: ErrorCode,
+    details?: Record<string, unknown>,
+    message?: string,
+    retryAfterSeconds?: number,
+  ) {
     super(message ?? ERROR_DEFAULT_MESSAGE[code]);
     this.name = 'AppError';
     this.code = code;
     this.details = details;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }

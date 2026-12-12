@@ -18,6 +18,15 @@ export interface InsertContactVisibilityAckInput {
   ipAddress: string | null;
 }
 
+export interface ConsentExportRow {
+  consentType: string;
+  recordType: string;
+  policyVersion: string;
+  itemId: string | null;
+  granted: boolean;
+  createdAt: Date;
+}
+
 @Injectable()
 export class ConsentsRepository {
   async findLatestPolicyVersions(db: Executor, userId: string): Promise<AckedPolicyVersions> {
@@ -79,6 +88,31 @@ export class ConsentsRepository {
         granted: true,
         ip_address: input.ipAddress,
       })
+      .execute();
+  }
+
+  async listByUserForExport(db: Executor, userId: string): Promise<ConsentExportRow[]> {
+    return db
+      .selectFrom('user_consents')
+      .select([
+        'consent_type as consentType',
+        'record_type as recordType',
+        'policy_version as policyVersion',
+        'item_id as itemId',
+        'granted',
+        'created_at as createdAt',
+      ])
+      .where('user_id', '=', userId)
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
+      .execute();
+  }
+
+  async nullIpAddressesForUser(tx: Tx, userId: string): Promise<void> {
+    await tx
+      .updateTable('user_consents')
+      .set({ ip_address: null })
+      .where('user_id', '=', userId)
       .execute();
   }
 }
