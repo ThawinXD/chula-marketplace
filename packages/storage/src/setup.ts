@@ -65,7 +65,8 @@ export async function setupGarage(garage: GarageCli, opts: GarageSetupOptions): 
   // 4. Public reads of images through the website endpoint, for Host: img.<domain>.
   await garage(['bucket', 'website', '--allow', BUCKETS.images]);
   const images = await garage(['bucket', 'info', BUCKETS.images]);
-  if (!new RegExp(`\\b${opts.imgHost.replace(/[.]/g, '\\.')}\\b`).test(images)) {
+  const escapedHost = opts.imgHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!new RegExp(`(?:^|[\\s,])${escapedHost}(?:[\\s,]|$)`, 'm').test(images)) {
     await garage(['bucket', 'alias', BUCKETS.images, opts.imgHost]);
   }
 }

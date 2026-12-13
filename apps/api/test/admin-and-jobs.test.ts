@@ -682,6 +682,36 @@ describe('admin RBAC and moderation workflows', () => {
     );
     expect(reportStatus.rows[0]).toEqual({ status: 'UPHELD', resolved_by: admin.userId });
   });
+
+  it('blocks banning another ADMIN account while preserving self-ban rejection', async () => {
+    const admin1 = await createAuthedUser('ban-peer-admin-1', { role: 'ADMIN' });
+    const admin2 = await createAuthedUser('ban-peer-admin-2', { role: 'ADMIN' });
+
+    const peerBan = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/users/${admin2.userId}/ban`,
+      headers: headers({ authorization: `Session ${admin1.token}` }),
+      payload: { reason: 'SCAM' },
+    });
+    expect(peerBan.statusCode).toBe(403);
+    expect(peerBan.json().error.code).toBe('FORBIDDEN');
+
+    const selfBan = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/users/${admin1.userId}/ban`,
+      headers: headers({ authorization: `Session ${admin1.token}` }),
+      payload: { reason: 'SCAM' },
+    });
+    expect(selfBan.statusCode).toBe(409);
+    expect(selfBan.json().error.code).toBe('INVALID_STATE');
+
+    const stillActive = await app.inject({
+      method: 'GET',
+      url: '/v1/me',
+      headers: headers({ authorization: `Session ${admin2.token}` }),
+    });
+    expect(stillActive.statusCode).toBe(200);
+  });
 });
 
 describe('takedown register, announcements, and audited access logs', () => {

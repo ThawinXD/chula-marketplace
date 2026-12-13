@@ -268,7 +268,7 @@ describe('takedown register', () => {
   it('numbers requests TD-0001, TD-0002, …', async () => {
     const id = await takedown();
     const { rows } = await c.query<{ code: string }>(`SELECT code FROM takedown_requests WHERE id = $1`, [id]);
-    expect(rows[0]!.code).toMatch(/^TD-\d{4}$/);
+    expect(rows[0]!.code).toMatch(/^TD-\d{4,}$/);
   });
 
   it('records who decided and when exactly once a request is decided', async () => {

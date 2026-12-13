@@ -63,11 +63,12 @@ export class TakedownsRepository {
   async listByStatus(db: Executor, status: 'PENDING' | 'DECIDED'): Promise<TakedownRow[]> {
     const query = db.selectFrom('takedown_requests').select([...TAKEDOWN_COLUMNS]);
     if (status === 'PENDING') {
-      return query.where('status', '=', 'PENDING').orderBy('received_at', 'asc').execute();
+      return query.where('status', '=', 'PENDING').orderBy('received_at', 'asc').limit(100).execute();
     }
     return query
       .where('status', 'in', ['REMOVED', 'REJECTED'])
       .orderBy('decided_at', 'desc')
+      .limit(100)
       .execute();
   }
 

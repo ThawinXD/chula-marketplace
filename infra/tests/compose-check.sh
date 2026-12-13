@@ -109,8 +109,13 @@ echo "one seller, two listings"
 step "setup-stores sets up Postgres, Garage and Meilisearch for the API, and is safe to run again"
 export COMPOSE_PROJECT_NAME="$P"
 expect_fail bash bin/setup-stores.sh                                 # IMG_PUBLIC_BASE is still CHANGE_ME
-sed -i 's#^IMG_PUBLIC_BASE=.*#IMG_PUBLIC_BASE=https://img.compose-check.test#' .env.api
+sed -i 's#^IMG_PUBLIC_BASE=.*#IMG_PUBLIC_BASE=https://img.compose-check.test:8443/sub#' .env.api
 GARAGE_CAPACITY=1G bash bin/setup-stores.sh
+if dc exec -T -e RUST_LOG=warn garage /garage bucket info images | grep -q 'img.compose-check.test:8443'; then
+  echo "SETUP-STORES INCLUDED PORT IN GARAGE ALIAS"; exit 1
+fi
+sed -i 's#^IMG_PUBLIC_BASE=.*#IMG_PUBLIC_BASE=https://img.compose-check.test#' .env.api
+GARAGE_CAPACITY=1G bash bin/setup-stores.sh > /dev/null
 keys="$(grep -E '^MEILI_(SEARCH|WRITE)_KEY=' .env.api)"
 if [[ "$(grep -cE '^MEILI_(SEARCH|WRITE)_KEY=[0-9a-f]{64}$' .env.api)" != 2 || "$(stat -c %a .env.api)" != 600 ]]; then
   echo "MEILISEARCH KEYS NOT WRITTEN, OR .env.api LOST ITS MODE"; exit 1
@@ -222,9 +227,16 @@ docker build -q -f /src/apps/api/Dockerfile -t "ghcr.io/thawinxd/marketplace-api
 export COMPOSE_PROJECT_NAME="$P" DEPLOY_SKIP_GIT=1 DEPLOY_SKIP_PULL=1 BACKUP_LOCK_FILE="$W/backup.lock"
 expect_fail bash bin/deploy.sh "$API_TAG"                                # .env.api still has CHANGE_ME
 sed -i 's#^GOOGLE_CLIENT_ID=.*#GOOGLE_CLIENT_ID=compose-check-client-id#; s#^WEB_BASE_URL=.*#WEB_BASE_URL=https://compose-check.test#; s#^S3_PUBLIC_UPLOAD_ENDPOINT=.*#S3_PUBLIC_UPLOAD_ENDPOINT=https://upload.compose-check.test#' .env.api
+printf 'ADMIN_ALERT_WEBHOOK_URL=https://alerts.compose-check.test/hook\n' > .env.alerts
 bash bin/deploy.sh "$API_TAG"
 if [[ "$(grep -E '^API_TAG=' .env)" != "API_TAG=${API_TAG}" ]]; then echo "DEPLOY DID NOT RECORD API_TAG"; exit 1; fi
 if [[ -n "$(docker port "$(dc ps -q api)")" ]]; then echo "API PUBLISHED A PORT"; exit 1; fi
+if [[ "$(dc exec -T api node -e "process.stdout.write(process.env.ADMIN_ALERT_WEBHOOK_URL || '')")" != 'https://alerts.compose-check.test/hook' ]]; then
+  echo "API DID NOT LOAD ADMIN_ALERT_WEBHOOK_URL FROM .env.alerts"; exit 1
+fi
+if [[ "$(dc run --rm -T --no-deps --entrypoint printenv nightly ADMIN_ALERT_WEBHOOK_URL)" != 'https://alerts.compose-check.test/hook' ]]; then
+  echo "NIGHTLY DID NOT LOAD ADMIN_ALERT_WEBHOOK_URL FROM .env.alerts"; exit 1
+fi
 # What cloudflared sees over edge: 401 without the internal token, 200 ok with it.
 no_tok="$(docker run --rm --network "${P}_edge" --entrypoint curl amazon/aws-cli:2.43.6 -s -o /dev/null -w '%{http_code}' http://api:8080/v1/health)"
 if [[ "$no_tok" != 401 ]]; then echo "EXPECTED 401 WITHOUT TOKEN, GOT $no_tok"; exit 1; fi
@@ -236,6 +248,36 @@ webp_magic="$(dc exec -T api node -e "import('sharp').then(async ({ default: sha
 if [[ "$webp_magic" != RIFF ]]; then echo "SHARP FAILED IN API IMAGE: $webp_magic"; exit 1; fi
 echo "api deployed, private, healthy over edge, and sharp encodes WebP"
 unset COMPOSE_PROJECT_NAME DEPLOY_SKIP_GIT DEPLOY_SKIP_PULL BACKUP_LOCK_FILE
+
+step "deploy.sh rolls git HEAD back if migrate fails"
+tmp_deploy="$W/deploy-rollback-test"
+mkdir -p "$tmp_deploy/infra/bin" "$tmp_deploy/fake-bin"
+cp /src/infra/bin/deploy.sh "$tmp_deploy/infra/bin/"
+cp .env.api .env.owner .env.backup .env.alerts "$tmp_deploy/infra/"
+printf 'API_TAG=oldtag1\n' > "$tmp_deploy/infra/.env"
+git -C "$tmp_deploy" init -q
+git -C "$tmp_deploy" config user.email test@example.com
+git -C "$tmp_deploy" config user.name Test
+git -C "$tmp_deploy" add -A
+git -C "$tmp_deploy" commit -q -m initial
+prev_sha="$(git -C "$tmp_deploy" rev-parse HEAD)"
+echo v2 > "$tmp_deploy/marker.txt"
+git -C "$tmp_deploy" add marker.txt
+git -C "$tmp_deploy" commit -q -m next
+next_sha="$(git -C "$tmp_deploy" rev-parse HEAD)"
+git -C "$tmp_deploy" checkout -q --detach "$prev_sha"
+cat > "$tmp_deploy/fake-bin/docker" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *" migrate"* ]]; then exit 1; fi
+exit 0
+EOF
+chmod +x "$tmp_deploy/fake-bin/docker"
+expect_fail env PATH="$tmp_deploy/fake-bin:$PATH" DEPLOY_SKIP_PULL=1 BACKUP_LOCK_FILE="$W/rollback.lock" \
+  bash "$tmp_deploy/infra/bin/deploy.sh" "$next_sha"
+if [[ "$(git -C "$tmp_deploy" rev-parse HEAD)" != "$prev_sha" ]]; then
+  echo "DEPLOY.SH DID NOT ROLL BACK GIT HEAD ON MIGRATION FAILURE"; exit 1
+fi
+echo "git HEAD rolled back to $prev_sha on migration failure"
 
 step "restore the newest snapshot over changed data"
 dc stop api > /dev/null

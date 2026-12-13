@@ -56,4 +56,33 @@ describe('parseConfig', () => {
       /INTERNAL_API_TOKENS/,
     );
   });
+
+  it('validates cross-field session window bounds and paired Cloudflare credentials', () => {
+    expect(() =>
+      parseConfig({ ...VALID_BASE_ENV, SESSION_IDLE_DAYS: '31', SESSION_MAX_DAYS: '30' }),
+    ).toThrow(/SESSION_IDLE_DAYS/);
+
+    const equalBounds = parseConfig({
+      ...VALID_BASE_ENV,
+      SESSION_IDLE_DAYS: '14',
+      SESSION_MAX_DAYS: '14',
+    });
+    expect(equalBounds.SESSION_IDLE_DAYS).toBe(14);
+    expect(equalBounds.SESSION_MAX_DAYS).toBe(14);
+
+    expect(() => parseConfig({ ...VALID_BASE_ENV, CF_ZONE_ID: 'zone-only' })).toThrow(
+      /CF_API_TOKEN/,
+    );
+    expect(() => parseConfig({ ...VALID_BASE_ENV, CF_API_TOKEN: 'token-only' })).toThrow(
+      /CF_ZONE_ID/,
+    );
+
+    const pairedCf = parseConfig({
+      ...VALID_BASE_ENV,
+      CF_ZONE_ID: 'zone-1',
+      CF_API_TOKEN: 'token-1',
+    });
+    expect(pairedCf.CF_ZONE_ID).toBe('zone-1');
+    expect(pairedCf.CF_API_TOKEN).toBe('token-1');
+  });
 });

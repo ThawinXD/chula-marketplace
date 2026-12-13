@@ -17,7 +17,7 @@ const CONTACT_HINTS: readonly RegExp[] = [
   /ไลน์|ไอจี|เฟส|โทร|เบอร์/,
 ];
 
-const THAI_PHONE_RE = /(^|\D)0\d(?:[\s-]?\d){7,8}(\D|$)/;
+const THAI_PHONE_RE = /(^|\D)(?:0\d(?:[\s-]?\d){7,8}|\+66[\s-]?\d(?:[\s-]?\d){7,9})(\D|$)/;
 const SITE_RELATIVE_PATH_RE = /^\/[^/\\\s]/;
 
 export function codePointLength(value: string): number {

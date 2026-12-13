@@ -24,7 +24,7 @@ set_env_api() { # replace the line, keeping the file and its mode
 [[ -e .env.api ]] || die ".env.api is missing: run bash init-secrets.sh first."
 img_base="$(env_api IMG_PUBLIC_BASE)"
 [[ -n "$img_base" && "$img_base" != *CHANGE_ME* ]] || die "Set IMG_PUBLIC_BASE in .env.api to https://img.<your domain> first."
-img_host="${img_base#*://}"; img_host="${img_host%%/*}"
+img_host="${img_base#*://}"; img_host="${img_host%%/*}"; img_host="${img_host%%:*}"
 key_id="$(env_api S3_ACCESS_KEY_ID)"
 key_secret="$(env_api S3_SECRET_ACCESS_KEY)"
 [[ "$key_id" =~ ^GK[0-9a-f]{24}$ && "$key_secret" =~ ^[0-9a-f]{64}$ ]] \
@@ -69,7 +69,7 @@ done
 
 echo "Garage: images served for $img_host"
 garage bucket website --allow images > /dev/null
-garage bucket info images | grep -qwF -- "$img_host" || garage bucket alias images "$img_host" > /dev/null
+garage bucket info images | grep -qE "(^|[[:space:],])${img_host//./\\.}([[:space:],]|$)" || garage bucket alias images "$img_host" > /dev/null
 
 # --- 3. Meilisearch ------------------------------------------------------------------------------
 # curl runs inside the Meilisearch container with its own MEILI_MASTER_KEY, so the master key never

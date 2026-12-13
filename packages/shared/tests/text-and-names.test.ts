@@ -96,6 +96,9 @@ describe('takedown reference PII check', () => {
     expect(hasDisallowedTakedownPii('sender@example.com')).toBe(true);
     expect(hasDisallowedTakedownPii('Call 081-234-5678')).toBe(true);
     expect(hasDisallowedTakedownPii('021234567')).toBe(true);
+    expect(hasDisallowedTakedownPii('+66812345678')).toBe(true);
+    expect(hasDisallowedTakedownPii('Call +66 81-234-5678')).toBe(true);
+    expect(hasDisallowedTakedownPii('Tel +66 2 123 4567')).toBe(true);
   });
 });
 

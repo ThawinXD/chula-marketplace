@@ -2,6 +2,7 @@ import {
   ERROR_DEFAULT_MESSAGE,
   ERROR_HTTP_STATUS,
   type ApiErrorBody,
+  type ErrorCode,
 } from '@chula-marketplace/shared';
 import {
   Catch,
@@ -15,6 +16,47 @@ import type { Logger } from 'pino';
 import { AppError } from '../common/app-error.ts';
 import { PINO_LOGGER } from '../common/tokens.ts';
 import type { ApiRequest } from './request.types.ts';
+
+const HTTP_EXCEPTION_DEFAULTS: Readonly<Record<number, { status: number; code: ErrorCode; message?: string }>> = {
+  400: { status: 400, code: 'VALIDATION_FAILED' },
+  401: { status: 401, code: 'UNAUTHENTICATED' },
+  403: { status: 403, code: 'FORBIDDEN' },
+  404: { status: 404, code: 'NOT_FOUND' },
+  405: { status: 405, code: 'VALIDATION_FAILED', message: 'Method not allowed' },
+  409: { status: 409, code: 'INVALID_STATE' },
+  413: { status: 413, code: 'VALIDATION_FAILED', message: 'Request body is too large' },
+  415: { status: 400, code: 'VALIDATION_FAILED' },
+  429: { status: 429, code: 'RATE_LIMITED' },
+};
+
+function mapClientHttpException(
+  status: number,
+): { status: number; body: ApiErrorBody } | null {
+  const mapped = HTTP_EXCEPTION_DEFAULTS[status];
+  if (mapped) {
+    return {
+      status: mapped.status,
+      body: {
+        error: {
+          code: mapped.code,
+          message: mapped.message ?? ERROR_DEFAULT_MESSAGE[mapped.code],
+        },
+      },
+    };
+  }
+  if (status >= 400 && status < 500) {
+    return {
+      status,
+      body: {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: ERROR_DEFAULT_MESSAGE.VALIDATION_FAILED,
+        },
+      },
+    };
+  }
+  return null;
+}
 
 @Catch()
 export class AppErrorFilter implements ExceptionFilter {
@@ -41,25 +83,9 @@ export class AppErrorFilter implements ExceptionFilter {
     }
 
     if (exception instanceof HttpException) {
-      const status = exception.getStatus();
-      if (status === 404) {
-        const body: ApiErrorBody = {
-          error: {
-            code: 'NOT_FOUND',
-            message: ERROR_DEFAULT_MESSAGE.NOT_FOUND,
-          },
-        };
-        void reply.status(404).send(body);
-        return;
-      }
-      if (status === 400 || status === 415) {
-        const body: ApiErrorBody = {
-          error: {
-            code: 'VALIDATION_FAILED',
-            message: ERROR_DEFAULT_MESSAGE.VALIDATION_FAILED,
-          },
-        };
-        void reply.status(400).send(body);
+      const mapped = mapClientHttpException(exception.getStatus());
+      if (mapped) {
+        void reply.status(mapped.status).send(mapped.body);
         return;
       }
     }

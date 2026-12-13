@@ -253,10 +253,10 @@ export class UsersRepository {
   async findForUpdateWithStatus(
     tx: Tx,
     userId: string,
-  ): Promise<{ id: string; status: UserStatus } | null> {
+  ): Promise<{ id: string; role: UserRole; status: UserStatus } | null> {
     const row = await tx
       .selectFrom('users')
-      .select(['id', 'status'])
+      .select(['id', 'role', 'status'])
       .where('id', '=', userId)
       .forUpdate()
       .executeTakeFirst();

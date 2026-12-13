@@ -66,7 +66,7 @@ services:
     build:
       context: ..
       dockerfile: apps/api/Dockerfile
-    env_file: .env.api
+    env_file: [.env.api, .env.alerts]
     depends_on:
       postgres: { condition: service_healthy }
       garage: { condition: service_healthy }
@@ -141,7 +141,7 @@ services:
   nightly:
     image: ghcr.io/thawinxd/marketplace-api:${API_TAG:-local}
     command: ["node", "dist/jobs/nightly.js"]
-    env_file: [.env.api, .env.owner]        # .env.owner adds DATABASE_URL_OWNER
+    env_file: [.env.api, .env.owner, .env.alerts]   # .env.owner adds DATABASE_URL_OWNER; .env.alerts adds ADMIN_ALERT_WEBHOOK_URL
     depends_on:
       postgres: { condition: service_healthy }
       garage: { condition: service_healthy }

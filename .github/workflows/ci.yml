@@ -19,6 +19,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm -F @chula-marketplace/api lint
+      - run: pnpm -F @chula-marketplace/web lint
       - run: pnpm -F @chula-marketplace/api build
       # The generated Kysely table types must match the migrations.
       - run: pnpm db:types --verify

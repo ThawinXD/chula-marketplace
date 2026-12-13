@@ -384,7 +384,9 @@ export const BrowseQuerySchema = z
     dorm: z.string().min(1).max(64).optional(),
     tags: z
       .union([z.string(), z.array(z.string())])
-      .transform((v) => (Array.isArray(v) ? v : v.split(',').filter(Boolean)))
+      .transform((v) =>
+        (Array.isArray(v) ? v : [v]).flatMap((entry) => entry.split(',')).filter(Boolean),
+      )
       .refine((v) => v.length <= LIMITS.tagsPerListing, {
         message: `At most ${LIMITS.tagsPerListing} tags`,
       })

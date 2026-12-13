@@ -169,6 +169,7 @@ export class ReportsRepository {
       ORDER BY (i.status = 'UNDER_REVIEW') DESC,
                COUNT(r.id) DESC,
                MIN(r.created_at) ASC
+      LIMIT 100
     `.execute(db);
     return res.rows;
   }
@@ -225,6 +226,7 @@ export class ReportsRepository {
       WHERE r.status IN ('UPHELD', 'DISMISSED')
         AND r.resolved_at >= NOW() - INTERVAL '90 days'
       ORDER BY r.resolved_at DESC
+      LIMIT 100
     `.execute(db);
     return res.rows;
   }

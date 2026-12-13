@@ -27,7 +27,7 @@ requested_tag="$1"
 [[ "$requested_tag" =~ ^[0-9a-zA-Z._-]+$ ]] || die "Invalid release tag: $requested_tag"
 
 # Verify required secret files exist and .env.api has been initialized.
-for f in .env.api .env.owner .env.backup; do
+for f in .env.api .env.owner .env.backup .env.alerts; do
   [[ -r "$f" ]] || die "$f is missing: run bash init-secrets.sh first."
 done
 if grep -v '^[[:space:]]*#' .env.api | grep -q CHANGE_ME; then
@@ -56,6 +56,12 @@ env_set() { # env_set KEY VALUE (keeps existing lines in infra/.env and preserve
 previous_tag="$(env_get API_TAG || true)"
 previous_commit=""
 sha="$requested_tag"
+
+rollback_git() {
+  if [[ -n "$previous_commit" ]]; then
+    git -C "$repo_root" checkout --quiet --detach "$previous_commit" || true
+  fi
+}
 
 if [[ "${DEPLOY_SKIP_GIT:-0}" != 1 ]]; then
   [[ "$requested_tag" =~ ^[0-9a-fA-F]{7,40}$ ]] || die "Expected a git commit SHA (7-40 hex chars), got: $requested_tag"
@@ -89,15 +95,14 @@ fi
 lock_file="${BACKUP_LOCK_FILE:-/tmp/mp-backup.lock}"
 echo "== Taking pre-deploy backup"
 if ! flock -w 1800 "$lock_file" env API_TAG="$sha" docker compose run --rm -T -e BACKUP_TAG=pre-deploy backup; then
-  if [[ -n "$previous_commit" ]]; then
-    git -C "$repo_root" checkout --quiet --detach "$previous_commit" || true
-  fi
+  rollback_git
   die "Pre-deploy backup failed; aborting before migrations."
 fi
 
 # 4. Apply migrations as app_owner.
 echo "== Applying database migrations"
 if ! API_TAG="$sha" docker compose run --rm -T migrate; then
+  rollback_git
   echo "Migration failed. To undo partial data damage, restore the pre-deploy snapshot:" >&2
   echo "  docker compose run --rm backup restic snapshots --tag pre-deploy" >&2
   echo "  docker compose run --rm backup restore.sh <snapshot-id> --yes" >&2
@@ -113,9 +118,7 @@ if ! docker compose up -d --wait --wait-timeout 120 api; then
   if [[ -n "$previous_tag" && "$previous_tag" != "$sha" ]]; then
     echo "== Rolling api back to $previous_tag" >&2
     env_set API_TAG "$previous_tag"
-    if [[ -n "$previous_commit" ]]; then
-      git -C "$repo_root" checkout --quiet --detach "$previous_commit" || true
-    fi
+    rollback_git
     docker compose up -d --wait --wait-timeout 120 api >&2 || true
   fi
   echo "If a migration damaged data, restore the pre-deploy snapshot (see infra/README.md)." >&2

@@ -196,6 +196,17 @@ describe('startup checks and HTTP pipeline', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
   });
+
+  it('maps oversized JSON bodies to 413 VALIDATION_FAILED instead of 500 INTERNAL', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/google',
+      headers: internalHeaders({ 'content-type': 'application/json' }),
+      payload: JSON.stringify({ idToken: 'x'.repeat(1_200_000) }),
+    });
+    expect(res.statusCode).toBe(413);
+    expect(res.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
+  });
 });
 
 describe('public endpoints: health, meta, and current announcement', () => {

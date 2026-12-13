@@ -94,6 +94,21 @@ export const ConfigSchema = z.object({
   // Controls startup checks and background worker loops (enabled in production/dev; tests can step manually)
   RUN_STARTUP_CHECKS: BooleanEnv.default(true),
   RUN_WORKERS: BooleanEnv.default(true),
+}).superRefine((cfg, ctx) => {
+  if (cfg.SESSION_IDLE_DAYS > cfg.SESSION_MAX_DAYS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SESSION_IDLE_DAYS'],
+      message: 'SESSION_IDLE_DAYS must be <= SESSION_MAX_DAYS',
+    });
+  }
+  if (Boolean(cfg.CF_ZONE_ID) !== Boolean(cfg.CF_API_TOKEN)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [cfg.CF_ZONE_ID ? 'CF_API_TOKEN' : 'CF_ZONE_ID'],
+      message: 'CF_ZONE_ID and CF_API_TOKEN must both be set together',
+    });
+  }
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

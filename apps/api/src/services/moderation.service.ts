@@ -331,6 +331,9 @@ export class ModerationService {
         if (!user) {
           throw new AppError('NOT_FOUND');
         }
+        if (user.role === 'ADMIN') {
+          throw new AppError('FORBIDDEN');
+        }
         if (user.status !== 'ACTIVE') {
           throw new AppError('INVALID_STATE');
         }

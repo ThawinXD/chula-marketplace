@@ -58,6 +58,8 @@ describe('init-secrets.sh', () => {
     expect(api).toMatch(/^S3_SECRET_ACCESS_KEY=[0-9a-f]{64}$/m);
     expect(api).toMatch(/^IMG_PUBLIC_BASE=https:\/\/img\.CHANGE_ME$/m);
     expect(api).toMatch(/^MEILI_SEARCH_KEY=$/m);
+    expect(api).not.toMatch(/^ADMIN_ALERT_WEBHOOK_URL=/m);
+    expect((await sh('cat .env.alerts')).stdout).toMatch(/^ADMIN_ALERT_WEBHOOK_URL=$/m);
     expect(env).toMatch(/^[0-9a-f]{64}$/m);                       // Garage's RPC secret: 32 bytes as hex
   });
 

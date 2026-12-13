@@ -83,6 +83,7 @@ export class AnnouncementsRepository {
         .where('cancelled_at', 'is', null)
         .where(sql<boolean>`ends_at > NOW()`)
         .orderBy('starts_at', 'asc')
+        .limit(100)
         .execute();
     }
     const res = await sql<AdminAnnouncementRow>`
@@ -101,6 +102,7 @@ export class AnnouncementsRepository {
       WHERE (cancelled_at IS NOT NULL OR ends_at <= NOW())
         AND COALESCE(cancelled_at, ends_at) >= NOW() - INTERVAL '90 days'
       ORDER BY COALESCE(cancelled_at, ends_at) DESC
+      LIMIT 100
     `.execute(db);
     return res.rows;
   }

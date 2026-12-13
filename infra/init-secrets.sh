@@ -56,9 +56,6 @@ AWS_SECRET_ACCESS_KEY=CHANGE_ME"
 write .env.owner "# Postgres as app_owner, for migrations (docker compose run --rm migrate).
 DATABASE_URL_OWNER=postgres://app_owner:$pg_password@postgres:5432/marketplace?sslmode=disable"
 
-# The webhook already in .env.alerts, if any, so the API alerts to the same place.
-alert_url="$(sed -n 's/^ADMIN_ALERT_WEBHOOK_URL=//p' .env.alerts 2> /dev/null || true)"
-
 write .env.api "# The API's settings. Values only this server needs are generated. Replace each CHANGE_ME,
 # and fill in the empty ones that apply. bin/setup-stores.sh gives app_api the password in
 # DATABASE_URL and fills in MEILI_SEARCH_KEY and MEILI_WRITE_KEY.
@@ -88,7 +85,7 @@ CF_API_TOKEN=
 # Email: the API supports only console and noop so far.
 EMAIL_PROVIDER=console
 EMAIL_FROM=
-ADMIN_ALERT_WEBHOOK_URL=$alert_url"
+# Alert webhook URL lives in .env.alerts (loaded alongside .env.api by compose)."
 
 write .env.alerts "# A Discord webhook URL. Alerts carry job names and times only, never job output.
 ADMIN_ALERT_WEBHOOK_URL="

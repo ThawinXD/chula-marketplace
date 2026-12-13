@@ -27,6 +27,12 @@ describe('BrowseQuerySchema', () => {
     expect(BrowseQuerySchema.safeParse({ purpose: 'SUGGESTION', limit: '4' }).success).toBe(false);
     expect(BrowseQuerySchema.safeParse({ purpose: 'SUGGESTION', q: 'พัดลม', limit: '5' }).success).toBe(false);
     expect(BrowseQuerySchema.safeParse({ purpose: 'SUGGESTION', q: 'พัดลม', limit: '4' }).success).toBe(true);
+    expect(BrowseQuerySchema.parse({ tags: ['books,notes', 'dorm'] }).tags).toEqual([
+      'books',
+      'notes',
+      'dorm',
+    ]);
+    expect(BrowseQuerySchema.safeParse({ tags: ['a,b,c', 'd,e,f'] }).success).toBe(false);
   });
 });
 
