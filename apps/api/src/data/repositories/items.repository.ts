@@ -538,6 +538,15 @@ export class ItemsRepository {
       .execute();
   }
 
+  async listIdsBySeller(db: Executor, sellerId: string): Promise<string[]> {
+    const rows = await db
+      .selectFrom('items')
+      .select('id')
+      .where('seller_id', '=', sellerId)
+      .execute();
+    return rows.map((r) => r.id);
+  }
+
   async listLiveIdsBySeller(db: Executor, sellerId: string): Promise<string[]> {
     const rows = await db
       .selectFrom('items')
@@ -548,6 +557,32 @@ export class ItemsRepository {
       .orderBy('created_at', 'desc')
       .execute();
     return rows.map((r) => r.id);
+  }
+
+  /**
+   * Locks live listings owned by `sellerId` in deterministic `id` order, bumps `updated_at`
+   * so search sync treats them as newer, and returns their IDs for `SEARCH_SYNC`.
+   */
+  async touchLiveBySeller(tx: Tx, sellerId: string): Promise<string[]> {
+    const locked = await tx
+      .selectFrom('items')
+      .select('id')
+      .where('seller_id', '=', sellerId)
+      .where('status', '=', 'ACTIVE')
+      .where(sql<boolean>`expires_at > NOW()`)
+      .orderBy('id', 'asc')
+      .forUpdate()
+      .execute();
+    const ids = locked.map((r) => r.id);
+    if (ids.length === 0) return [];
+
+    await tx
+      .updateTable('items')
+      .set({ updated_at: sql`NOW()` })
+      .where('id', 'in', ids)
+      .execute();
+
+    return ids;
   }
 
   async listAllBySellerForExport(db: Executor, sellerId: string): Promise<ItemExportRow[]> {

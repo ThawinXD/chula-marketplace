@@ -180,8 +180,11 @@ export class MaintenanceRepository {
     const [imgRes, avRes, outboxRes] = await Promise.all([
       sql<{ count: number }>`
         SELECT COUNT(*)::int AS count
-        FROM item_images
-        WHERE purge_status = 'PENDING' AND purge_attempts >= 10
+        FROM item_images ii
+        JOIN items i ON i.id = ii.item_id
+        WHERE ii.purge_status = 'PENDING'
+          AND ii.purge_attempts >= 10
+          AND i.legal_hold = FALSE
       `.execute(db),
       sql<{ count: number }>`
         SELECT COUNT(*)::int AS count

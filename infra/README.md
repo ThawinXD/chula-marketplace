@@ -319,7 +319,7 @@ To make the webhook: in Discord, open a private channel's *Edit Channel > Integr
 | Public hostname | Service | Protection |
 | :--- | :--- | :--- |
 | `api.<domain>` | `http://api:8080` | A Cloudflare Access application that accepts only the web app's service token. Once the API exists |
-| `upload.<domain>` | `http://garage:3900` | Cache bypass. WAF: only `POST` and `OPTIONS` to `/uploads`; at most 20 requests per 10 seconds per IP |
+| `upload.<domain>` | `http://garage:3900` | Cache bypass. WAF: only `POST` and `OPTIONS` to `/uploads` or `/uploads/`; at most 20 requests per 10 seconds per IP |
 | `img.<domain>` | `http://garage:3902` | Cached 30 days at the edge, 1 hour in browsers. WAF: only `GET` and `HEAD` under `/items/` and `/avatars/` |
 
 The tunnel keeps each request's own `Host` header, which is how Garage finds the `images` bucket for `img.<domain>`. `cloudflared` is on the `edge` network only, so it can reach Garage (and later the API), never Postgres or Meilisearch.
@@ -389,7 +389,7 @@ So `img.` only serves photos and avatars, and `upload.` only takes the browser's
 ### Rate limiting rule
 
 *Security > Security rules > Create rule > Rate limiting rules*. The free plan allows one rule, matching on the path only, counted per IP over 10 seconds:
-- Expression: `(http.request.uri.path eq "/uploads")`. Only `upload.<domain>` uses that path, because the API's paths start with `/v1/`.
+- Expression: `(http.request.uri.path eq "/uploads" or http.request.uri.path eq "/uploads/")`. Only `upload.<domain>` uses those paths, because the API's paths start with `/v1/`.
 - **20 requests per 10 seconds**, then **Block** for 10 seconds.
 
 The browser's CORS preflight counts too, so that's about 10 photos per 10 seconds from one IP. A listing has at most 3 photos, and the API itself allows each user 20 uploads an hour, so this is only a backstop. It's kept loose because many students share a dorm's public IP.

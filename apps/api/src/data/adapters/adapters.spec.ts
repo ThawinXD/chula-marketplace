@@ -1,4 +1,4 @@
-import { PutBucketCorsCommand } from '@aws-sdk/client-s3';
+import { ListObjectsV2Command, PutBucketCorsCommand } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
 import type { Config } from '../../common/config.ts';
 import { createPinoLogger } from '../../common/logger.ts';
@@ -250,6 +250,122 @@ describe('Adapters', () => {
       expect(corsCmd?.input.CORSConfiguration?.CORSRules?.[0]?.AllowedOrigins).toEqual([
         'https://marketplace.example.com',
       ]);
+    } finally {
+      adapter.onModuleDestroy();
+    }
+  });
+
+  it('StorageAdapter passes AbortSignal timeouts on S3 requests and defaults missing LastModified to now', async () => {
+    const adapter = new StorageAdapter({
+      S3_REGION: 'garage',
+      S3_ACCESS_KEY_ID: 'key',
+      S3_SECRET_ACCESS_KEY: 'secret',
+      S3_INTERNAL_ENDPOINT: 'http://127.0.0.1:3900',
+      S3_PUBLIC_UPLOAD_ENDPOINT: 'http://127.0.0.1:3900',
+      WEB_BASE_URL: 'https://marketplace.example.com',
+    } as Config);
+
+    const seenSignals: unknown[] = [];
+    const internalS3 = (
+      adapter as unknown as {
+        s3: { send: (cmd: unknown, opts?: { abortSignal?: AbortSignal }) => Promise<unknown> };
+      }
+    ).s3;
+    internalS3.send = async (cmd: unknown, opts?: { abortSignal?: AbortSignal }) => {
+      seenSignals.push(opts?.abortSignal);
+      if (cmd instanceof ListObjectsV2Command) {
+        return { Contents: [{ Key: 'items/a/1-full.webp' }], IsTruncated: false };
+      }
+      return { Errors: [] };
+    };
+
+    try {
+      const before = Date.now();
+      const listed = await adapter.list('images', 'items/');
+      const after = Date.now();
+      expect(listed).toHaveLength(1);
+      expect(listed[0]!.lastModified.getTime()).toBeGreaterThanOrEqual(before);
+      expect(listed[0]!.lastModified.getTime()).toBeLessThanOrEqual(after);
+
+      await adapter.put('images', 'items/a/1-full.webp', Buffer.from('x'), 'image/webp');
+      await adapter.deleteMany('images', ['items/a/1-full.webp']);
+      await adapter.getBuffer('images', 'items/a/1-full.webp');
+
+      expect(seenSignals).toHaveLength(4);
+      for (const sig of seenSignals) {
+        expect(sig).toBeInstanceOf(AbortSignal);
+      }
+    } finally {
+      adapter.onModuleDestroy();
+    }
+  });
+
+  it('StorageAdapter.getBuffer rejects objects exceeding maxBytes via ContentLength without reading body', async () => {
+    const adapter = new StorageAdapter({
+      S3_ENDPOINT: 'http://127.0.0.1:3900',
+      S3_PUBLIC_ENDPOINT: 'http://127.0.0.1:3900',
+      S3_REGION: 'garage',
+      S3_ACCESS_KEY: 'test',
+      S3_SECRET_KEY: 'test',
+      S3_FORCE_PATH_STYLE: true,
+    } as unknown as Config);
+
+    const destroy = vi.fn();
+    const transformToByteArray = vi.fn(async () => new Uint8Array(100));
+    const fakeClient = {
+      send: vi.fn(async () => ({
+        ContentLength: 100,
+        Body: { destroy, transformToByteArray },
+      })),
+      destroy: vi.fn(),
+    };
+    (adapter as unknown as { s3: typeof fakeClient }).s3 = fakeClient;
+
+    try {
+      const result = await adapter.getBuffer('uploads', 'u/large', 50);
+      expect(result).toBeNull();
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(transformToByteArray).not.toHaveBeenCalled();
+    } finally {
+      adapter.onModuleDestroy();
+    }
+  });
+
+  it('StorageAdapter.getBuffer aborts chunked streams once received bytes exceed maxBytes', async () => {
+    const adapter = new StorageAdapter({
+      S3_ENDPOINT: 'http://127.0.0.1:3900',
+      S3_PUBLIC_ENDPOINT: 'http://127.0.0.1:3900',
+      S3_REGION: 'garage',
+      S3_ACCESS_KEY: 'test',
+      S3_SECRET_KEY: 'test',
+      S3_FORCE_PATH_STYLE: true,
+    } as unknown as Config);
+
+    let yielded = 0;
+    const destroy = vi.fn();
+    const body = {
+      destroy,
+      transformToByteArray: vi.fn(),
+      async *[Symbol.asyncIterator]() {
+        yielded++;
+        yield Buffer.alloc(30, 1);
+        yielded++;
+        yield Buffer.alloc(30, 2);
+        yielded++;
+        yield Buffer.alloc(30, 3);
+      },
+    };
+    const fakeClient = {
+      send: vi.fn(async () => ({ Body: body })),
+      destroy: vi.fn(),
+    };
+    (adapter as unknown as { s3: typeof fakeClient }).s3 = fakeClient;
+
+    try {
+      const result = await adapter.getBuffer('uploads', 'u/chunked', 50);
+      expect(result).toBeNull();
+      expect(yielded).toBe(2);
+      expect(destroy).toHaveBeenCalledTimes(1);
     } finally {
       adapter.onModuleDestroy();
     }

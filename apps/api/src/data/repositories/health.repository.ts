@@ -16,12 +16,21 @@ export interface PurgeHealthStats {
 
 @Injectable()
 export class HealthRepository {
-  async ping(db: Executor): Promise<boolean> {
+  async ping(db: Executor, timeoutMs = 2_000): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await sql`SELECT 1`.execute(db);
+      await Promise.race([
+        sql`SELECT 1`.execute(db),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Database ping timed out')), timeoutMs);
+          timer.unref();
+        }),
+      ]);
       return true;
     } catch {
       return false;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -42,12 +51,14 @@ export class HealthRepository {
   async getPurgeStats(db: Executor): Promise<PurgeHealthStats> {
     const [images, avatars] = await Promise.all([
       db
-        .selectFrom('item_images')
+        .selectFrom('item_images as ii')
+        .innerJoin('items as i', 'i.id', 'ii.item_id')
         .select([
           sql<number>`COUNT(*)::int`.as('pending'),
-          sql<number>`COUNT(*) FILTER (WHERE purge_attempts >= 10)::int`.as('stuck'),
+          sql<number>`COUNT(*) FILTER (WHERE ii.purge_attempts >= 10)::int`.as('stuck'),
         ])
-        .where('purge_status', '=', 'PENDING')
+        .where('ii.purge_status', '=', 'PENDING')
+        .where('i.legal_hold', '=', false)
         .executeTakeFirstOrThrow(),
       db
         .selectFrom('user_avatars')

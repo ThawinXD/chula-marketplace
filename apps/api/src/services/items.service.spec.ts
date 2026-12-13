@@ -21,6 +21,7 @@ import type { ViewsRepository } from '../data/repositories/views.repository.ts';
 import type { ImagesService } from './images.service.ts';
 import { ItemsService } from './items.service.ts';
 import type { PurgeService } from './purge.service.ts';
+import type { UploadsService } from './uploads.service.ts';
 
 function makeContext(): RequestContext {
   return {
@@ -167,6 +168,7 @@ function createHarness() {
     {} as StorageAdapter,
     {} as ImagesService,
     {} as PurgeService,
+    { consumeSlots: vi.fn() } as unknown as UploadsService,
   );
 
   return {

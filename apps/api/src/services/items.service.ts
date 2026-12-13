@@ -42,6 +42,7 @@ import { UsersRepository } from '../data/repositories/users.repository.ts';
 import { ViewsRepository } from '../data/repositories/views.repository.ts';
 import { ImagesService, type ProcessedListingImage } from './images.service.ts';
 import { PurgeService } from './purge.service.ts';
+import { UploadsService } from './uploads.service.ts';
 import { assertActiveUser } from './user-assertions.ts';
 
 @Injectable()
@@ -64,6 +65,7 @@ export class ItemsService {
     private readonly storage: StorageAdapter,
     private readonly imagesService: ImagesService,
     private readonly purgeService: PurgeService,
+    private readonly uploadsService: UploadsService,
   ) {}
 
   async publish(ctx: RequestContext, req: PublishRequest): Promise<SellerItem> {
@@ -153,6 +155,7 @@ export class ItemsService {
     }
 
     // Best-effort cleanup of raw uploads after commit (1-day lifecycle rule cleans up any misses).
+    this.uploadsService.consumeSlots(sellerId, req.uploadIds);
     void this.storage
       .deleteMany(
         BUCKETS.uploads,
@@ -297,6 +300,7 @@ export class ItemsService {
     // Process any newly uploaded images outside the transaction.
     const processedByUploadId = new Map<string, ProcessedListingImage>();
     let removedAnyImages = false;
+    let itemLegalHold = false;
     try {
       for (const uploadId of newUploadIds) {
         processedByUploadId.set(
@@ -313,6 +317,7 @@ export class ItemsService {
         if (phaseOf(item) !== 'LIVE') {
           throw new AppError('INVALID_STATE');
         }
+        itemLegalHold = item.legalHold;
 
         const changedFields: string[] = [];
 
@@ -404,6 +409,7 @@ export class ItemsService {
     }
 
     if (newUploadIds.length > 0) {
+      this.uploadsService.consumeSlots(sellerId, newUploadIds);
       void this.storage
         .deleteMany(
           BUCKETS.uploads,
@@ -411,7 +417,7 @@ export class ItemsService {
         )
         .catch(() => undefined);
     }
-    if (removedAnyImages) {
+    if (removedAnyImages && !itemLegalHold) {
       await this.purgeService.purgeItemNow(itemId);
     }
 

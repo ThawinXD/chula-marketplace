@@ -29,6 +29,7 @@ export const LIMITS = {
   browseQueryMaxChars: 100,
   browseDefaultLimit: 24,
   browseMaxLimit: 48,
+  browseMaxPage: 1000,
   suggestionMaxLimit: 4,
   accessLogMaxRangeDays: 31,
   viewDedupCacheMaxEntries: 100_000,

@@ -392,7 +392,7 @@ export const BrowseQuerySchema = z
     minPrice: z.coerce.number().int().min(LIMITS.priceThb.min).max(LIMITS.priceThb.max).optional(),
     maxPrice: z.coerce.number().int().min(LIMITS.priceThb.min).max(LIMITS.priceThb.max).optional(),
     sort: z.enum(BROWSE_SORTS).optional(),
-    page: z.coerce.number().int().min(1).default(1),
+    page: z.coerce.number().int().min(1).max(LIMITS.browseMaxPage).default(1),
     limit: z.coerce.number().int().min(1).max(LIMITS.browseMaxLimit).default(LIMITS.browseDefaultLimit),
     purpose: z.enum(BROWSE_PURPOSES).default('SEARCH'),
   })

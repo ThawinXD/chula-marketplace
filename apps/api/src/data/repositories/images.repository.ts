@@ -144,11 +144,37 @@ export class ImagesRepository {
 
   async markPendingByItemIds(tx: Tx, itemIds: readonly string[]): Promise<void> {
     if (itemIds.length === 0) return;
+    await sql`
+      UPDATE item_images ii
+      SET purge_status = 'PENDING', next_attempt_at = NOW()
+      FROM items i
+      WHERE ii.item_id = ANY(${[...itemIds]}::uuid[])
+        AND ii.purge_status = 'NONE'
+        AND i.id = ii.item_id
+        AND i.legal_hold = FALSE
+    `.execute(tx);
+  }
+
+  /** Returns the subset of item IDs that currently have legal_hold = TRUE. */
+  async findHeldItemIds(db: Executor, itemIds: readonly string[]): Promise<Set<string>> {
+    if (itemIds.length === 0) return new Set();
+    const rows = await db
+      .selectFrom('items')
+      .select('id')
+      .where('id', 'in', [...itemIds])
+      .where('legal_hold', '=', true)
+      .execute();
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /** Resets next_attempt_at = NOW() for claimed PENDING images skipped due to a concurrent legal hold. */
+  async resetPendingSchedule(tx: Tx, imageIds: readonly string[]): Promise<void> {
+    if (imageIds.length === 0) return;
     await tx
       .updateTable('item_images')
-      .set({ purge_status: 'PENDING', next_attempt_at: sql`NOW()` })
-      .where('item_id', 'in', [...itemIds])
-      .where('purge_status', '=', 'NONE')
+      .set({ next_attempt_at: sql`NOW()` })
+      .where('id', 'in', [...imageIds])
+      .where('purge_status', '=', 'PENDING')
       .execute();
   }
 
@@ -207,23 +233,33 @@ export class ImagesRepository {
     return result.rows;
   }
 
-  async markPurged(tx: Tx, id: string): Promise<void> {
-    await tx
-      .updateTable('item_images')
-      .set({ purge_status: 'PURGED', purged_at: sql`NOW()`, last_error: null })
-      .where('id', '=', id)
-      .where('purge_status', '=', 'PENDING')
-      .execute();
+  async markPurged(tx: Tx, id: string): Promise<boolean> {
+    const res = await sql<{ id: string }>`
+      UPDATE item_images ii
+      SET purge_status = 'PURGED',
+          purged_at = NOW(),
+          last_error = NULL
+      FROM items i
+      WHERE ii.id = ${id}
+        AND ii.purge_status = 'PENDING'
+        AND i.id = ii.item_id
+        AND i.legal_hold = FALSE
+      RETURNING ii.id
+    `.execute(tx);
+    return res.rows.length > 0;
   }
 
   async recordPurgeFailure(tx: Tx, id: string, message: string): Promise<void> {
     await sql`
-      UPDATE item_images
-      SET purge_attempts = LEAST(purge_attempts::int + 1, 32767)::smallint,
+      UPDATE item_images ii
+      SET purge_attempts = LEAST(ii.purge_attempts::int + 1, 32767)::smallint,
           last_error = LEFT(${message}, 500),
-          next_attempt_at = NOW() + LEAST(POWER(2, LEAST(purge_attempts, 9)) * INTERVAL '5 minutes', INTERVAL '24 hours')
-      WHERE id = ${id}
-        AND purge_status = 'PENDING'
+          next_attempt_at = NOW() + LEAST(POWER(2, LEAST(ii.purge_attempts, 9)) * INTERVAL '5 minutes', INTERVAL '24 hours')
+      FROM items i
+      WHERE ii.id = ${id}
+        AND ii.purge_status = 'PENDING'
+        AND i.id = ii.item_id
+        AND i.legal_hold = FALSE
     `.execute(tx);
   }
 }

@@ -19,6 +19,7 @@ import { GoogleAuthAdapter } from '../data/adapters/google-auth.adapter.ts';
 import { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import { ConsentsRepository } from '../data/repositories/consents.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
+import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
 
@@ -59,6 +60,7 @@ export class AuthService {
     private readonly consentsRepo: ConsentsRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly itemsRepo: ItemsRepository,
+    private readonly outboxRepo: OutboxRepository,
   ) {}
 
   /**
@@ -130,6 +132,8 @@ export class AuthService {
     const userAgent = ctx.client?.ua ?? null;
 
     return this.db.transaction().execute(async (tx) => {
+      // Lock the user row first so verification updates and listing locks stay deadlock-free.
+      const existing = await this.usersRepo.findByGoogleIdForUpdate(tx, claims.sub);
       const user = await this.usersRepo.upsertFromGoogle(tx, {
         googleId: claims.sub,
         email: claims.email ?? null,
@@ -141,6 +145,17 @@ export class AuthService {
 
       if (user.status === 'BANNED') {
         throw new AppError('ACCOUNT_BANNED');
+      }
+
+      if (
+        existing !== null &&
+        existing.isChulaVerified !== user.isChulaVerified &&
+        user.status === 'ACTIVE'
+      ) {
+        const liveItemIds = await this.itemsRepo.touchLiveBySeller(tx, user.id);
+        for (const itemId of liveItemIds) {
+          await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
+        }
       }
 
       const country = ctx.client?.country?.toUpperCase() ?? null;

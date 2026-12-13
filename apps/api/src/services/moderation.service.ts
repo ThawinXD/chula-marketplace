@@ -248,37 +248,45 @@ export class ModerationService {
   ): Promise<{ ok: true }> {
     let shouldPurge = false;
 
-    await this.db.transaction().execute(async (tx) => {
-      const item = await this.itemsRepo.findForUpdate(tx, itemId);
-      if (!item) {
-        throw new AppError('NOT_FOUND');
-      }
+    const runTx = () =>
+      this.db.transaction().execute(async (tx) => {
+        const item = await this.itemsRepo.findForUpdate(tx, itemId);
+        if (!item) {
+          throw new AppError('NOT_FOUND');
+        }
 
-      if (req.hold) {
-        if (item.legalHold) {
-          throw new AppError('INVALID_STATE');
-        }
-        await this.itemsRepo.setLegalHold(tx, itemId, req.reason);
-        await this.accessLogsRepo.insert(tx, ctx, 'LEGAL_HOLD_SET', {
-          targetId: itemId,
-          metadata: { reason: req.reason },
-        });
-      } else {
-        if (!item.legalHold) {
-          throw new AppError('INVALID_STATE');
-        }
-        await this.itemsRepo.releaseLegalHold(tx, itemId);
-        const isEnded = item.status !== 'ACTIVE' && item.status !== 'UNDER_REVIEW';
-        if (isEnded) {
-          await this.imagesRepo.markPendingByItemId(tx, itemId);
+        if (req.hold) {
+          if (item.legalHold) {
+            throw new AppError('INVALID_STATE');
+          }
+          await this.itemsRepo.setLegalHold(tx, itemId, req.reason);
+          await this.accessLogsRepo.insert(tx, ctx, 'LEGAL_HOLD_SET', {
+            targetId: itemId,
+            metadata: { reason: req.reason },
+          });
+        } else {
+          if (!item.legalHold) {
+            throw new AppError('INVALID_STATE');
+          }
+          await this.itemsRepo.releaseLegalHold(tx, itemId);
+          const isEnded = item.status !== 'ACTIVE' && item.status !== 'UNDER_REVIEW';
+          if (isEnded) {
+            await this.imagesRepo.markPendingByItemId(tx, itemId);
+          }
+          // Purge immediately for ended items and for any images dropped during live edits while held.
           shouldPurge = true;
+          await this.accessLogsRepo.insert(tx, ctx, 'LEGAL_HOLD_RELEASED', {
+            targetId: itemId,
+            metadata: { reason: req.reason },
+          });
         }
-        await this.accessLogsRepo.insert(tx, ctx, 'LEGAL_HOLD_RELEASED', {
-          targetId: itemId,
-          metadata: { reason: req.reason },
-        });
-      }
-    });
+      });
+
+    if (req.hold) {
+      await this.purgeService.withItemLock(itemId, runTx);
+    } else {
+      await runTx();
+    }
 
     if (shouldPurge) {
       await this.purgeService.purgeItemNow(itemId);
@@ -316,51 +324,59 @@ export class ModerationService {
       throw new AppError('INVALID_STATE');
     }
 
-    const { removedItemIds, purgeItemIds } = await this.db.transaction().execute(async (tx) => {
-      // Lock order: user row first before any item updates.
-      const user = await this.usersRepo.findForUpdateWithStatus(tx, userId);
-      if (!user) {
-        throw new AppError('NOT_FOUND');
-      }
-      if (user.status !== 'ACTIVE') {
-        throw new AppError('INVALID_STATE');
-      }
-
-      await this.usersRepo.banUser(tx, userId, req.reason);
-      await this.sessionsRepo.revokeAllForUser(tx, userId);
-
-      if (req.legalHold) {
-        const heldIds = await this.itemsRepo.holdAllForBannedSeller(tx, userId);
-        for (const heldId of heldIds) {
-          await this.accessLogsRepo.insert(tx, ctx, 'LEGAL_HOLD_SET', {
-            targetId: heldId,
-            metadata: { reason: 'BAN_REVIEW' },
-          });
+    const runBanTx = () =>
+      this.db.transaction().execute(async (tx) => {
+        // Lock order: user row first before any item updates.
+        const user = await this.usersRepo.findForUpdateWithStatus(tx, userId);
+        if (!user) {
+          throw new AppError('NOT_FOUND');
         }
-      }
-
-      const removed = await this.itemsRepo.removeActiveForBannedSeller(tx, userId);
-      const removedIds = removed.map((r) => r.id);
-      await this.reportsRepo.resolveOpenForItems(tx, removedIds, 'UPHELD', adminId);
-      const toPurge: string[] = [];
-      for (const item of removed) {
-        await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId: item.id });
-        if (!item.legalHold) {
-          await this.imagesRepo.markPendingByItemId(tx, item.id);
-          toPurge.push(item.id);
+        if (user.status !== 'ACTIVE') {
+          throw new AppError('INVALID_STATE');
         }
-      }
 
-      await this.accessLogsRepo.insert(tx, ctx, 'USER_BANNED', {
-        targetId: userId,
-        metadata: { reason: req.reason, legalHold: Boolean(req.legalHold) },
+        await this.usersRepo.banUser(tx, userId, req.reason);
+        await this.sessionsRepo.revokeAllForUser(tx, userId);
+
+        if (req.legalHold) {
+          const heldIds = await this.itemsRepo.holdAllForBannedSeller(tx, userId);
+          for (const heldId of heldIds) {
+            await this.accessLogsRepo.insert(tx, ctx, 'LEGAL_HOLD_SET', {
+              targetId: heldId,
+              metadata: { reason: 'BAN_REVIEW' },
+            });
+          }
+        }
+
+        const removed = await this.itemsRepo.removeActiveForBannedSeller(tx, userId);
+        const removedIds = removed.map((r) => r.id);
+        await this.reportsRepo.resolveOpenForItems(tx, removedIds, 'UPHELD', adminId);
+        const toPurge: string[] = [];
+        for (const item of removed) {
+          await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId: item.id });
+          if (!item.legalHold) {
+            await this.imagesRepo.markPendingByItemId(tx, item.id);
+            toPurge.push(item.id);
+          }
+        }
+
+        await this.accessLogsRepo.insert(tx, ctx, 'USER_BANNED', {
+          targetId: userId,
+          metadata: { reason: req.reason, legalHold: Boolean(req.legalHold) },
+        });
+
+        return {
+          removedItemIds: removedIds,
+          purgeItemIds: toPurge,
+        };
       });
 
-      return {
-        removedItemIds: removedIds,
-        purgeItemIds: toPurge,
-      };
-    });
+    const { removedItemIds, purgeItemIds } = req.legalHold
+      ? await this.purgeService.withItemLocks(
+          await this.itemsRepo.listIdsBySeller(this.db, userId),
+          runBanTx,
+        )
+      : await runBanTx();
 
     for (const itemId of purgeItemIds) {
       await this.purgeService.purgeItemNow(itemId);

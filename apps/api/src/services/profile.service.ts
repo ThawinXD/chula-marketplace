@@ -24,6 +24,7 @@ import {
 } from '../data/repositories/users.repository.ts';
 import { ImagesService } from './images.service.ts';
 import { PurgeService } from './purge.service.ts';
+import { UploadsService } from './uploads.service.ts';
 import { assertActiveUser } from './user-assertions.ts';
 
 @Injectable()
@@ -40,6 +41,7 @@ export class ProfileService {
     private readonly storage: StorageAdapter,
     private readonly imagesService: ImagesService,
     private readonly purgeService: PurgeService,
+    private readonly uploadsService: UploadsService,
   ) {}
 
   async updateProfile(
@@ -129,6 +131,7 @@ export class ProfileService {
     }
 
     // Best-effort delete raw upload after commit.
+    this.uploadsService.consumeSlots(userId, [uploadId]);
     void this.storage
       .deleteMany(BUCKETS.uploads, [`${userId}/${uploadId}`])
       .catch((error) => {

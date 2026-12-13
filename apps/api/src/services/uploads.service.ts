@@ -14,46 +14,128 @@ const DAY_MS = 24 * 3_600_000;
 
 @Injectable()
 export class UploadsService {
+  // Tracks issued presigned slot IDs per user until their presigned POST expires or they are consumed/discarded.
+  private readonly issuedSlots = new Map<string, Map<string, number>>();
+  private readonly userLocks = new Map<string, Promise<void>>();
+
   constructor(private readonly storage: StorageAdapter) {}
 
   /**
    * Issues 1-3 presigned POST upload slots into the private `uploads` bucket,
-   * enforcing the per-user limit of 6 unpublished uploads within the last 24 hours.
+   * enforcing the per-user limit of 6 unpublished uploads across both recent
+   * uploaded objects (24h) and still-valid unuploaded slot reservations.
    */
   async issueSlots(ctx: RequestContext, req: UploadSlotsRequest): Promise<UploadSlotsResponse> {
     const userId = ctx.actor!.userId;
-    const existing = await this.storage.list(BUCKETS.uploads, `${userId}/`);
-    const cutoff = Date.now() - DAY_MS;
-    const recentCount = existing.filter((obj) => obj.lastModified.getTime() > cutoff).length;
+    return this.withUserLock(userId, async () => {
+      const prefix = `${userId}/`;
+      const existing = await this.storage.list(BUCKETS.uploads, prefix);
+      const now = Date.now();
+      const cutoff = now - DAY_MS;
 
-    if (recentCount + req.files.length > LIMITS.maxUnpublishedUploads) {
-      throw new AppError('UPLOAD_LIMIT_REACHED');
+      const countedIds = new Set<string>();
+      for (const obj of existing) {
+        if (obj.lastModified.getTime() > cutoff) {
+          const uploadId = obj.key.startsWith(prefix) ? obj.key.slice(prefix.length) : obj.key;
+          countedIds.add(uploadId);
+        }
+      }
+
+      const activeSlots = this.pruneAndGetSlots(userId, now);
+      if (activeSlots) {
+        for (const uploadId of activeSlots.keys()) {
+          countedIds.add(uploadId);
+        }
+      }
+
+      if (countedIds.size + req.files.length > LIMITS.maxUnpublishedUploads) {
+        throw new AppError('UPLOAD_LIMIT_REACHED');
+      }
+
+      const expiresAtMs = Date.now() + LIMITS.uploadSlotTtlSeconds * 1000;
+      const expiresAt = new Date(expiresAtMs).toISOString();
+      const slots = await Promise.all(
+        req.files.map(async (file) => {
+          const uploadId = randomUUID();
+          const post = await this.storage.presignPost({
+            key: `${userId}/${uploadId}`,
+            contentType: file.contentType,
+            maxBytes: LIMITS.uploadMaxBytes,
+            expiresSeconds: LIMITS.uploadSlotTtlSeconds,
+          });
+          return {
+            uploadId,
+            url: post.url,
+            fields: post.fields,
+            expiresAt,
+          };
+        }),
+      );
+
+      let userSlots = this.issuedSlots.get(userId);
+      if (!userSlots) {
+        userSlots = new Map<string, number>();
+        this.issuedSlots.set(userId, userSlots);
+      }
+      for (const slot of slots) {
+        userSlots.set(slot.uploadId, expiresAtMs);
+      }
+
+      return { slots };
+    });
+  }
+
+  /** Releases in-memory slot reservations once uploads have been published, set as avatar, or discarded. */
+  consumeSlots(userId: string, uploadIds: readonly string[]): void {
+    const userSlots = this.issuedSlots.get(userId);
+    if (!userSlots) return;
+    for (const uploadId of uploadIds) {
+      userSlots.delete(uploadId);
     }
-
-    const expiresAt = new Date(Date.now() + LIMITS.uploadSlotTtlSeconds * 1000).toISOString();
-    const slots = await Promise.all(
-      req.files.map(async (file) => {
-        const uploadId = randomUUID();
-        const post = await this.storage.presignPost({
-          key: `${userId}/${uploadId}`,
-          contentType: file.contentType,
-          maxBytes: LIMITS.uploadMaxBytes,
-          expiresSeconds: LIMITS.uploadSlotTtlSeconds,
-        });
-        return {
-          uploadId,
-          url: post.url,
-          fields: post.fields,
-          expiresAt,
-        };
-      }),
-    );
-
-    return { slots };
+    if (userSlots.size === 0) {
+      this.issuedSlots.delete(userId);
+    }
   }
 
   async discardUpload(ctx: RequestContext, uploadId: string): Promise<void> {
     const userId = ctx.actor!.userId;
-    await this.storage.deleteMany(BUCKETS.uploads, [`${userId}/${uploadId}`]);
+    await this.withUserLock(userId, async () => {
+      await this.storage.deleteMany(BUCKETS.uploads, [`${userId}/${uploadId}`]);
+      this.consumeSlots(userId, [uploadId]);
+    });
+  }
+
+  private pruneAndGetSlots(userId: string, now: number): Map<string, number> | undefined {
+    const userSlots = this.issuedSlots.get(userId);
+    if (!userSlots) return undefined;
+    for (const [uploadId, expiresAtMs] of userSlots) {
+      if (expiresAtMs <= now) {
+        userSlots.delete(uploadId);
+      }
+    }
+    if (userSlots.size === 0) {
+      this.issuedSlots.delete(userId);
+      return undefined;
+    }
+    return userSlots;
+  }
+
+  private async withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.userLocks.get(userId) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => gate);
+    this.userLocks.set(userId, tail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.userLocks.get(userId) === tail) {
+        this.userLocks.delete(userId);
+      }
+    }
   }
 }

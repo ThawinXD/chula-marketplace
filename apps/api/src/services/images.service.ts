@@ -74,7 +74,11 @@ export class ImagesService {
     if (!UUID_RE.test(uploadId)) {
       throw new AppError('IMAGE_INVALID', { uploadId });
     }
-    const buf = await this.storage.getBuffer(BUCKETS.uploads, `${userId}/${uploadId}`);
+    const buf = await this.storage.getBuffer(
+      BUCKETS.uploads,
+      `${userId}/${uploadId}`,
+      LIMITS.uploadMaxBytes,
+    );
     if (!buf || buf.length === 0 || buf.length > LIMITS.uploadMaxBytes || !hasSupportedImageMagicBytes(buf)) {
       throw new AppError('IMAGE_INVALID', { uploadId });
     }

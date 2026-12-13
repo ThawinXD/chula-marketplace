@@ -19,12 +19,13 @@ import { AppModule } from '../src/app.module.ts';
 import { parseConfig, type Config } from '../src/common/config.ts';
 import type { Limiters } from '../src/common/limiters.ts';
 import { createPinoLogger, NestPinoLogger } from '../src/common/logger.ts';
-import { CONFIG, LIMITERS } from '../src/common/tokens.ts';
+import { CONFIG, DB, LIMITERS } from '../src/common/tokens.ts';
 import {
   GoogleAuthAdapter,
   type VerifiedGoogleClaims,
 } from '../src/data/adapters/google-auth.adapter.ts';
 import { StorageAdapter } from '../src/data/adapters/storage.adapter.ts';
+import { MaintenanceRepository } from '../src/data/repositories/maintenance.repository.ts';
 import { AnnouncementsService } from '../src/services/announcements.service.ts';
 import { JobsService } from '../src/services/jobs.service.ts';
 import { OutboxService } from '../src/services/outbox.service.ts';
@@ -585,6 +586,64 @@ describe('admin RBAC and moderation workflows', () => {
       [live1.id],
     );
     expect(live1After.rows[0]).toEqual({ legal_hold: false, contact_links: null });
+  });
+
+  it('preserves dropped images of a live legal-held listing without polluting health metrics, then purges on release', async () => {
+    const admin = await createAuthedUser('live-hold-edit-admin', { role: 'ADMIN' });
+    const seller = await createAuthedUser('live-hold-edit-seller');
+    const item = await publishListing(seller.userId, seller.token, { title: 'Live Held Edit Item' });
+    const originalImgId = item.images[0]!.id;
+    const originalFullKey = `items/${item.id}/${originalImgId}-full.webp`;
+
+    const holdRes = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/items/${item.id}/legal-hold`,
+      headers: headers({ authorization: `Session ${admin.token}` }),
+      payload: { hold: true, reason: 'SCAM_EVIDENCE' },
+    });
+    expect(holdRes.statusCode).toBe(200);
+
+    // Seller replaces the image on the live held listing
+    const replacementUpload = await putRawUpload(seller.userId);
+    const editRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/items/${item.id}`,
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { images: [{ uploadId: replacementUpload }] },
+    });
+    expect(editRes.statusCode).toBe(200);
+
+    // Original image is PENDING in DB, still preserved in Garage, and even at >=10 attempts does not trigger health/nightly alerts
+    await owner.query(`UPDATE item_images SET purge_attempts = 12 WHERE id = $1`, [originalImgId]);
+    await app.get(PurgeService).processBatch();
+    expect(await s3Exists(storage, BUCKETS.images, originalFullKey)).toBe(true);
+
+    const healthRes = await app.inject({
+      method: 'GET',
+      url: '/v1/health',
+      headers: headers(),
+    });
+    expect(healthRes.statusCode).toBe(200);
+    expect(healthRes.json()).toMatchObject({ pendingPurges: 0, stuckPurges: 0 });
+    expect(await app.get(MaintenanceRepository).getStuckHealthMetrics(app.get(DB))).toMatchObject({
+      stuckImages: 0,
+    });
+
+    // Releasing the hold on the live item immediately purges the previously dropped PENDING image
+    const releaseRes = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/items/${item.id}/legal-hold`,
+      headers: headers({ authorization: `Session ${admin.token}` }),
+      payload: { hold: false, reason: 'CASE_CLOSED' },
+    });
+    expect(releaseRes.statusCode).toBe(200);
+    expect(await s3Exists(storage, BUCKETS.images, originalFullKey)).toBe(false);
+
+    const imgAfter = await owner.query<{ purge_status: string }>(
+      `SELECT purge_status FROM item_images WHERE id = $1`,
+      [originalImgId],
+    );
+    expect(imgAfter.rows[0]!.purge_status).toBe('PURGED');
   });
 
   it('upholds open reports on removed listings when banning a seller so none remain stuck in OPEN queue', async () => {

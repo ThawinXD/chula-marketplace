@@ -20,8 +20,10 @@ describe('error code tables', () => {
 });
 
 describe('BrowseQuerySchema', () => {
-  it('applies defaults and validates SUGGESTION constraints', () => {
+  it('applies defaults, caps page at browseMaxPage, and validates SUGGESTION constraints', () => {
     expect(BrowseQuerySchema.parse({})).toMatchObject({ page: 1, limit: 24, purpose: 'SEARCH' });
+    expect(BrowseQuerySchema.safeParse({ page: '1000' }).success).toBe(true);
+    expect(BrowseQuerySchema.safeParse({ page: '1001' }).success).toBe(false);
     expect(BrowseQuerySchema.safeParse({ purpose: 'SUGGESTION', limit: '4' }).success).toBe(false);
     expect(BrowseQuerySchema.safeParse({ purpose: 'SUGGESTION', q: 'พัดลม', limit: '5' }).success).toBe(false);
     expect(BrowseQuerySchema.safeParse({ purpose: 'SUGGESTION', q: 'พัดลม', limit: '4' }).success).toBe(true);

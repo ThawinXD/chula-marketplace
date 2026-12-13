@@ -283,6 +283,168 @@ describe('uploads, publish, browse/search, detail, views, edit, renew, and end',
     expect(retry.statusCode).toBe(200);
   });
 
+  it('enforces the 6-upload cap across reserved slots before files are uploaded and frees consumed slots on publish', async () => {
+    const { token } = await createAuthedUser(app, 'preupload-cap-user');
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: {
+        files: [
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+        ],
+      },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstSlots = first.json().slots;
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: {
+        files: [
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+        ],
+      },
+    });
+    expect(second.statusCode).toBe(200);
+    const secondSlots = second.json().slots;
+
+    // 7th slot must be rejected even though none of the 6 slots were uploaded to Garage yet.
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: { files: [{ contentType: 'image/jpeg', size: sampleJpeg1.length }] },
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error.code).toBe('UPLOAD_LIMIT_REACHED');
+
+    // Upload only one slot and publish a listing with it -> consumes that slot, leaving 5.
+    const uploaded = await uploadViaPresignedPost(firstSlots[0], sampleJpeg1, 'image/jpeg');
+    expect(uploaded.status).toBe(204);
+
+    const published = await app.inject({
+      method: 'POST',
+      url: '/v1/items',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: {
+        title: 'โคมไฟตั้งโต๊ะ LED',
+        description: 'สภาพใหม่',
+        priceThb: 250,
+        categoryId: 2,
+        dormBuildingId: 2,
+        tags: ['lamp'],
+        contactLinks: { line: 'preupload_seller' },
+        uploadIds: [firstSlots[0].uploadId],
+        contactVisibilityAck: true,
+        saveContactsAsDefault: false,
+      },
+    });
+    expect(published.statusCode).toBe(201);
+
+    // One slot freed on publish -> requesting 1 slot succeeds, requesting 2 does not.
+    const twoTooMany = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: {
+        files: [
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+          { contentType: 'image/jpeg', size: sampleJpeg1.length },
+        ],
+      },
+    });
+    expect(twoTooMany.statusCode).toBe(409);
+    expect(twoTooMany.json().error.code).toBe('UPLOAD_LIMIT_REACHED');
+
+    const oneOk = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: { files: [{ contentType: 'image/jpeg', size: sampleJpeg1.length }] },
+    });
+    expect(oneOk.statusCode).toBe(200);
+
+    // Discarding an un-uploaded slot also frees capacity immediately.
+    const discard = await app.inject({
+      method: 'DELETE',
+      url: `/v1/uploads/${secondSlots[0].uploadId}`,
+      headers: headers({ authorization: `Session ${token}` }),
+    });
+    expect(discard.statusCode).toBe(204);
+
+    const afterDiscard = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: { files: [{ contentType: 'image/jpeg', size: sampleJpeg1.length }] },
+    });
+    expect(afterDiscard.statusCode).toBe(200);
+  });
+
+  it('re-syncs Meilisearch sellerVerified when seller verification status changes on Google login', async () => {
+    const { userId, token } = await createAuthedUser(app, 'verify-flip-seller');
+    const uploadId = await putRawUpload(userId, sampleJpeg1);
+
+    const pub = await app.inject({
+      method: 'POST',
+      url: '/v1/items',
+      headers: headers({ authorization: `Session ${token}` }),
+      payload: {
+        title: 'โต๊ะพับญี่ปุ่น',
+        description: 'ใช้งานน้อย',
+        priceThb: 300,
+        categoryId: 2,
+        dormBuildingId: 2,
+        tags: ['table'],
+        contactLinks: { line: 'verify_flip_seller' },
+        uploadIds: [uploadId],
+        contactVisibilityAck: true,
+        saveContactsAsDefault: false,
+      },
+    });
+    expect(pub.statusCode).toBe(201);
+    const itemId = pub.json().id as string;
+
+    await app.get(OutboxService).processBatch();
+    await waitForMeiliIdle(search);
+    const initialDoc = await search.client(search.masterKey).index(INDEX_UID).getDocument(itemId);
+    expect(initialDoc['sellerVerified']).toBe(true);
+
+    // Subsequent Google login loses the Chula hd claim -> isChulaVerified flips to false.
+    const flipLogin = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/google',
+      headers: headers({ 'x-client-ip': '203.0.113.88' }),
+      payload: {
+        idToken: JSON.stringify({
+          sub: 'verify-flip-seller',
+          email: 'verify-flip-seller@gmail.com',
+          email_verified: true,
+          name: 'Test Seller',
+          given_name: 'Test',
+          family_name: 'Seller',
+          nonce: 'nonce-verify-flip-2',
+        }),
+        nonce: 'nonce-verify-flip-2',
+      },
+    });
+    expect(flipLogin.statusCode).toBe(200);
+    expect(flipLogin.json().user.isChulaVerified).toBe(false);
+
+    await app.get(OutboxService).processBatch();
+    await waitForMeiliIdle(search);
+    const updatedDoc = await search.client(search.masterKey).index(INDEX_UID).getDocument(itemId);
+    expect(updatedDoc['sellerVerified']).toBe(false);
+  });
+
   it('publishes, syncs to Meilisearch, respects privacy rules, records views, edits, renews, and ends', async () => {
     const { userId, token } = await createAuthedUser(app, 'seller-flow');
     const u1 = await putRawUpload(userId, sampleJpeg1);

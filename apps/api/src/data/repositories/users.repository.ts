@@ -86,6 +86,19 @@ export interface AdminUsersFilter {
 
 @Injectable()
 export class UsersRepository {
+  async findByGoogleIdForUpdate(
+    tx: Tx,
+    googleId: string,
+  ): Promise<{ id: string; isChulaVerified: boolean } | null> {
+    const row = await tx
+      .selectFrom('users')
+      .select(['id', 'is_chula_verified as isChulaVerified'])
+      .where('google_id', '=', googleId)
+      .forUpdate()
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
   async upsertFromGoogle(tx: Tx, input: UpsertGoogleUserInput): Promise<UpsertedUserRow> {
     const row = await tx
       .insertInto('users')

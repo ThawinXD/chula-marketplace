@@ -17,11 +17,15 @@ export function createDatabase(config: Config, role: DatabaseRole, logger?: Logg
         : 'DATABASE_URL is required',
     );
   }
+  const queryTimeoutMs = role === 'owner' ? 120_000 : 15_000;
   const pool = new pg.Pool({
     connectionString,
     max: role === 'owner' ? 5 : 20,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
+    statement_timeout: queryTimeoutMs,
+    query_timeout: queryTimeoutMs,
+    idle_in_transaction_session_timeout: 30_000,
   });
   pool.on('error', (err) => {
     logger?.error(

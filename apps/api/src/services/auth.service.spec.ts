@@ -1,5 +1,100 @@
-import { describe, expect, it } from 'vitest';
-import { userAgentFamily } from './auth.service.ts';
+import type { Db } from '@chula-marketplace/db';
+import { describe, expect, it, vi } from 'vitest';
+import type { Config } from '../common/config.ts';
+import { createPinoLogger } from '../common/logger.ts';
+import type { RequestContext } from '../common/request-context.ts';
+import type { GoogleAuthAdapter } from '../data/adapters/google-auth.adapter.ts';
+import type { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
+import type { ConsentsRepository } from '../data/repositories/consents.repository.ts';
+import type { ItemsRepository } from '../data/repositories/items.repository.ts';
+import type { OutboxRepository } from '../data/repositories/outbox.repository.ts';
+import type { SessionsRepository } from '../data/repositories/sessions.repository.ts';
+import type { UsersRepository } from '../data/repositories/users.repository.ts';
+import { AuthService, userAgentFamily } from './auth.service.ts';
+
+function makeAuthHarness(opts: {
+  existing: { id: string; isChulaVerified: boolean } | null;
+  claimsHd?: string;
+  liveItemIds?: string[];
+}) {
+  const tx = { kind: 'tx' };
+  const db = {
+    transaction: () => ({
+      execute: async <T>(fn: (t: unknown) => Promise<T>) => fn(tx),
+    }),
+  } as unknown as Db;
+
+  const touchLiveBySeller = vi.fn(async () => opts.liveItemIds ?? []);
+  const enqueue = vi.fn(async () => undefined);
+
+  const googleAuth = {
+    verifyIdToken: vi.fn(async () => ({
+      sub: 'google-sub-1',
+      email: 'user@example.com',
+      email_verified: true,
+      name: 'Test User',
+      given_name: 'Test',
+      family_name: 'User',
+      picture: 'https://example.com/p.jpg',
+      hd: opts.claimsHd,
+      nonce: 'nonce-1',
+    })),
+  } as unknown as GoogleAuthAdapter;
+
+  const usersRepo = {
+    findByGoogleIdForUpdate: vi.fn(async () => opts.existing),
+    upsertFromGoogle: vi.fn(async (_txArg: unknown, input: { isChulaVerified: boolean }) => ({
+      id: opts.existing?.id ?? 'user-new',
+      role: 'USER' as const,
+      status: 'ACTIVE' as const,
+      isChulaVerified: input.isChulaVerified,
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+    })),
+  } as unknown as UsersRepository;
+
+  const sessionsRepo = {
+    findRecentUserAgents: vi.fn(async () => []),
+    create: vi.fn(async () => undefined),
+  } as unknown as SessionsRepository;
+
+  const consentsRepo = {
+    findLatestPolicyVersions: vi.fn(async () => ({ tos: '1', privacy: '1' })),
+  } as unknown as ConsentsRepository;
+
+  const accessLogsRepo = {
+    insert: vi.fn(async () => undefined),
+  } as unknown as AccessLogsRepository;
+
+  const itemsRepo = { touchLiveBySeller } as unknown as ItemsRepository;
+  const outboxRepo = { enqueue } as unknown as OutboxRepository;
+
+  const service = new AuthService(
+    db,
+    {
+      CHULA_HD: 'student.chula.ac.th',
+      AUTH_REQUIRE_CHULA: false,
+      SESSION_MAX_DAYS: 30,
+      POLICY_TOS_VERSION: '1',
+      POLICY_PRIVACY_VERSION: '1',
+    } as Config,
+    createPinoLogger('silent', 'test'),
+    googleAuth,
+    usersRepo,
+    sessionsRepo,
+    consentsRepo,
+    accessLogsRepo,
+    itemsRepo,
+    outboxRepo,
+  );
+
+  const ctx: RequestContext = {
+    requestId: 'req-auth-test',
+    actor: null,
+    client: { ip: '203.0.113.10', ua: 'Chrome', country: 'TH' },
+  };
+
+  return { service, ctx, tx, touchLiveBySeller, enqueue };
+}
 
 describe('userAgentFamily', () => {
   it('classifies common browser and OS families consistently', () => {
@@ -19,5 +114,42 @@ describe('userAgentFamily', () => {
       ),
     ).toBe('edge:windows');
     expect(userAgentFamily(null)).toBe('unknown:unknown');
+  });
+});
+
+describe('AuthService.loginWithGoogle seller verification search sync', () => {
+  it('touches live listings and enqueues SEARCH_SYNC when isChulaVerified changes', async () => {
+    const { service, ctx, tx, touchLiveBySeller, enqueue } = makeAuthHarness({
+      existing: { id: 'user-1', isChulaVerified: true },
+      claimsHd: undefined,
+      liveItemIds: ['item-1', 'item-2'],
+    });
+
+    const result = await service.loginWithGoogle(ctx, { idToken: 'tok', nonce: 'nonce-1' });
+    expect(result.user.isChulaVerified).toBe(false);
+    expect(touchLiveBySeller).toHaveBeenCalledWith(tx, 'user-1');
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(enqueue).toHaveBeenNthCalledWith(1, tx, 'SEARCH_SYNC', { itemId: 'item-1' });
+    expect(enqueue).toHaveBeenNthCalledWith(2, tx, 'SEARCH_SYNC', { itemId: 'item-2' });
+  });
+
+  it('does not touch listings or enqueue SEARCH_SYNC when verification status is unchanged or user is new', async () => {
+    const unchanged = makeAuthHarness({
+      existing: { id: 'user-1', isChulaVerified: true },
+      claimsHd: 'student.chula.ac.th',
+      liveItemIds: ['item-1'],
+    });
+    await unchanged.service.loginWithGoogle(unchanged.ctx, { idToken: 'tok', nonce: 'nonce-1' });
+    expect(unchanged.touchLiveBySeller).not.toHaveBeenCalled();
+    expect(unchanged.enqueue).not.toHaveBeenCalled();
+
+    const created = makeAuthHarness({
+      existing: null,
+      claimsHd: 'student.chula.ac.th',
+      liveItemIds: [],
+    });
+    await created.service.loginWithGoogle(created.ctx, { idToken: 'tok', nonce: 'nonce-1' });
+    expect(created.touchLiveBySeller).not.toHaveBeenCalled();
+    expect(created.enqueue).not.toHaveBeenCalled();
   });
 });

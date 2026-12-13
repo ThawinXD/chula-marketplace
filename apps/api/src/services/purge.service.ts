@@ -32,6 +32,8 @@ function purgeReasonForStatus(status: ItemStatus): string {
 
 @Injectable()
 export class PurgeService {
+  private readonly itemLocks = new Map<string, Promise<unknown>>();
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
@@ -42,6 +44,34 @@ export class PurgeService {
     private readonly storage: StorageAdapter,
     private readonly cloudflare: CloudflareAdapter,
   ) {}
+
+  /** Serializes legal-hold acquisition and S3/CDN image purges per item in this process. */
+  withItemLock<T>(itemId: string, fn: () => Promise<T>): Promise<T> {
+    return this.withItemLocks([itemId], fn);
+  }
+
+  /** Acquires per-item locks in sorted order so multi-item purge batches never deadlock. */
+  withItemLocks<T>(itemIds: readonly string[], fn: () => Promise<T>): Promise<T> {
+    const ordered = [...new Set(itemIds)].sort();
+    const runAt = (index: number): Promise<T> => {
+      if (index >= ordered.length) return fn();
+      return this.withSingleItemLock(ordered[index]!, () => runAt(index + 1));
+    };
+    return runAt(0);
+  }
+
+  private async withSingleItemLock<T>(itemId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.itemLocks.get(itemId) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    this.itemLocks.set(itemId, next);
+    try {
+      return await next;
+    } finally {
+      if (this.itemLocks.get(itemId) === next) {
+        this.itemLocks.delete(itemId);
+      }
+    }
+  }
 
   /** Best-effort immediate purge after ending or editing a listing; failed rows stay PENDING for retries. */
   async purgeItemNow(itemId: string): Promise<void> {
@@ -113,41 +143,71 @@ export class PurgeService {
       .execute((tx) => this.imagesRepo.claimPendingForPurge(tx, options));
     if (rows.length === 0) return 0;
 
-    const { failedKeys, storageError, cdnPurged, cdnError } = await this.purgeStorageAndCdn(
-      rows.flatMap((r) => [r.objectKey, r.thumbKey]),
-    );
+    const itemIds = [...new Set(rows.map((r) => r.itemId))];
+    return this.withItemLocks(itemIds, async () => {
+      const heldItemIds = await this.imagesRepo.findHeldItemIds(this.db, itemIds);
+      const heldRows = rows.filter((r) => heldItemIds.has(r.itemId));
+      const purgeableRows = rows.filter((r) => !heldItemIds.has(r.itemId));
 
-    const sysCtx = systemContext('purge-worker');
-    await this.db.transaction().execute(async (tx) => {
-      const purgedByItem = new Map<string, { status: ItemStatus; count: number }>();
-      for (const row of rows) {
-        const ok = cdnPurged && !failedKeys.has(row.objectKey) && !failedKeys.has(row.thumbKey);
-        if (ok) {
-          await this.imagesRepo.markPurged(tx, row.id);
-          const entry = purgedByItem.get(row.itemId);
-          if (entry) entry.count += 1;
-          else purgedByItem.set(row.itemId, { status: row.itemStatus, count: 1 });
-        } else {
-          const reason = storageError ?? cdnError ?? 'storage or CDN purge failed';
-          await this.imagesRepo.recordPurgeFailure(tx, row.id, reason);
+      if (purgeableRows.length === 0) {
+        if (heldRows.length > 0) {
+          await this.db
+            .transaction()
+            .execute((tx) =>
+              this.imagesRepo.resetPendingSchedule(
+                tx,
+                heldRows.map((r) => r.id),
+              ),
+            );
         }
+        return 0;
       }
 
-      for (const [itemId, info] of purgedByItem.entries()) {
-        await this.accessLogsRepo.insert(tx, sysCtx, 'IMAGES_PURGED', {
-          actorType: 'SYSTEM',
-          actorId: null,
-          targetId: itemId,
-          metadata: {
-            reason: purgeReasonForStatus(info.status),
-            imageCount: info.count,
-            cdnPurged,
-          },
-        });
-      }
+      const { failedKeys, storageError, cdnPurged, cdnError } = await this.purgeStorageAndCdn(
+        purgeableRows.flatMap((r) => [r.objectKey, r.thumbKey]),
+      );
+
+      const sysCtx = systemContext('purge-worker');
+      await this.db.transaction().execute(async (tx) => {
+        if (heldRows.length > 0) {
+          await this.imagesRepo.resetPendingSchedule(
+            tx,
+            heldRows.map((r) => r.id),
+          );
+        }
+
+        const purgedByItem = new Map<string, { status: ItemStatus; count: number }>();
+        for (const row of purgeableRows) {
+          const ok = cdnPurged && !failedKeys.has(row.objectKey) && !failedKeys.has(row.thumbKey);
+          if (ok) {
+            const marked = await this.imagesRepo.markPurged(tx, row.id);
+            if (marked) {
+              const entry = purgedByItem.get(row.itemId);
+              if (entry) entry.count += 1;
+              else purgedByItem.set(row.itemId, { status: row.itemStatus, count: 1 });
+            }
+          } else {
+            const reason = storageError ?? cdnError ?? 'storage or CDN purge failed';
+            await this.imagesRepo.recordPurgeFailure(tx, row.id, reason);
+          }
+        }
+
+        for (const [itemId, info] of purgedByItem.entries()) {
+          await this.accessLogsRepo.insert(tx, sysCtx, 'IMAGES_PURGED', {
+            actorType: 'SYSTEM',
+            actorId: null,
+            targetId: itemId,
+            metadata: {
+              reason: purgeReasonForStatus(info.status),
+              imageCount: info.count,
+              cdnPurged,
+            },
+          });
+        }
+      });
+
+      return purgeableRows.length;
     });
-
-    return rows.length;
   }
 
   private async processAvatarsBatch(options: { limit: number; avatarId?: string }): Promise<number> {
