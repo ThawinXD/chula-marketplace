@@ -1,0 +1,208 @@
+%% Chula Dorm Marketplace - API Layer Architecture, Guard Pipeline, and Component Wiring
+%% Connects every controller (with all 47 HTTP routes), worker, and CLI job -> Services -> Repositories/Adapters -> Stores.
+
+flowchart TB
+    subgraph RequestPipeline["Fastify + Global HTTP Guard & Pipe Pipeline (/v1 prefix, /docs non-prod)"]
+        direction LR
+        FastifyIn["Fastify onRequest<br/>Echo/Gen X-Request-Id UUID"]
+        G1["1. InternalAuthGuard<br/>X-Internal-Token check"]
+        G2["2. ClientContextGuard<br/>X-Client-IP/UA/Country"]
+        G3["3. IpRateLimitGuard<br/>Global 50/1s + login/search/detail"]
+        G4["4. SessionGuard<br/>Authorization: Session {tok}<br/>-> AuthService.validateSession()"]
+        G5["5. PolicyGateGuard<br/>TOS + Privacy versions<br/>-> AuthService.needsPolicyAck()"]
+        G6["6. UserRateLimitGuard<br/>uploads, publish, edits, reports,<br/>export, profile"]
+        Pipe["zod(schema) Pipe<br/>Shared Zod 4 validation<br/>AppErrorFilter on throw"]
+
+        FastifyIn --> G1 --> G2 --> G3 --> G4 --> G5 --> G6 --> Pipe
+    end
+
+    subgraph Controllers["Presentation Layer: 10 HttpModule Controllers (47 Routes)"]
+        CAuth["AuthController (/v1/auth)<br/>POST /google | POST /logout"]
+        CMetaAnnHealth["Public Utility Controllers<br/>GET /v1/meta<br/>GET /v1/announcements/current<br/>GET /v1/health"]
+        CUploads["UploadsController (/v1/uploads)<br/>POST / | DELETE /{uploadId}"]
+        CItems["ItemsController (/v1/items)<br/>GET / | GET /{id} | POST /{id}/views<br/>POST / | PATCH /{id}<br/>POST /{id}/renew | POST /{id}/end"]
+        CContact["ContactController (/v1/items)<br/>GET /{id}/contact-state<br/>GET /{id}/contact"]
+        CReports["ReportsController (/v1/items)<br/>POST /{id}/reports"]
+        CMe["MeController (/v1/me)<br/>GET / | PATCH /profile<br/>PUT,DELETE /avatar | POST /policy-acks<br/>GET /items, /items/{id}<br/>GET,DELETE /sessions, /sessions/{id}<br/>GET /export | DELETE /"]
+        CAdmin["AdminController (/v1/admin, role=ADMIN)<br/>GET /reports | GET /items, /items/{id}<br/>POST /items/{id}/restore, /remove, /legal-hold<br/>GET /users, /users/{id} | POST /users/{id}/ban, /reset-profile<br/>GET,POST /takedowns, /{id}/decision<br/>GET,POST /announcements, PATCH /{id}, POST /{id}/end<br/>GET /access-logs"]
+    end
+
+    subgraph WorkersJobs["Presentation Layer: Workers & CLI Jobs"]
+        WOutbox["OutboxLoop (2s interval)"]
+        WPurge["PurgeLoop (10s interval)"]
+        CLIJobs["CLI Jobs (dist/jobs/*.js)<br/>hourly, reindex (app_api)<br/>nightly, reapply-erasures (app_owner)"]
+    end
+
+    subgraph Services["Business Layer: ServicesModule (19 Services)"]
+        SAuth["AuthService"]
+        SMeta["MetaService"]
+        SAnn["AnnouncementsService"]
+        SHealth["HealthService"]
+        SUploads["UploadsService"]
+        SImages["ImagesService (sharp)"]
+        SItems["ItemsService"]
+        SSearch["SearchService"]
+        SContact["ContactService"]
+        SReports["ReportsService"]
+        SProfile["ProfileService"]
+        SExport["ExportService"]
+        SErasure["ErasureService"]
+        SMod["ModerationService"]
+        STake["TakedownsService"]
+        SPurge["PurgeService"]
+        SOutbox["OutboxService"]
+        SJobs["JobsService"]
+        SStartup["StartupChecksService"]
+    end
+
+    subgraph DataLayer["Data Access Layer: DataModule (18 Repositories & 6 Adapters)"]
+        subgraph Repos["Kysely SQL Repositories"]
+            RAuth["UsersRepo, SessionsRepo,<br/>ConsentsRepo, ErasuresRepo"]
+            RListings["ItemsRepo, ImagesRepo,<br/>AvatarsRepo, TagsRepo,<br/>MetaRepo, ViewsRepo"]
+            RSafety["ReportsRepo, TakedownsRepo,<br/>AnnouncementsRepo"]
+            ROps["OutboxRepo, AccessLogsRepo,<br/>AnalyticsRepo, HealthRepo,<br/>MaintenanceRepo"]
+        end
+
+        subgraph Adapters["External & Store Adapters"]
+            AGoogle["GoogleAuthAdapter"]
+            AS3["StorageAdapter"]
+            ASearch["SearchAdapter"]
+            ACF["CloudflareAdapter"]
+            AEmail["EmailSender"]
+            AWebhook["WebhookAlertAdapter"]
+        end
+    end
+
+    subgraph Targets["Target Databases, Storage, Search & External Systems"]
+        PG[("PostgreSQL 17<br/>17 tables + item_phases view<br/>Partitioned access_logs<br/>Roles: app_api / app_owner")]
+        Garage[("Garage S3 v2.6.0<br/>uploads bucket (private, 1d)<br/>images bucket (public WebP)")]
+        Meili[("Meilisearch v1.60.0<br/>items index (tha + eng)")]
+        Mem[("In-Memory State<br/>RateLimiterMemory +<br/>ViewDeduplicator LRU")]
+        ExtGoogle["Google JWKS<br/>Verify ID tokens"]
+        ExtCF["Cloudflare Purge API<br/>Evict CDN image cache"]
+        ExtEmail["Email Provider<br/>Reminders & notices"]
+        ExtDiscord["Discord Webhook<br/>Admin & health alerts"]
+    end
+
+    %% Pipeline to controllers & guard service lookups
+    Pipe --> Controllers
+    G4 -.->|"validateSession()"| SAuth
+    G5 -.->|"needsPolicyAck()"| SAuth
+    G3 -.-> Mem
+    G6 -.-> Mem
+
+    %% Controllers -> Services
+    CAuth --> SAuth
+    CMetaAnnHealth --> SMeta
+    CMetaAnnHealth --> SAnn
+    CMetaAnnHealth --> SHealth
+    CUploads --> SUploads
+    CItems --> SSearch
+    CItems --> SItems
+    CContact --> SContact
+    CReports --> SReports
+    CMe --> SAuth
+    CMe --> SProfile
+    CMe --> SItems
+    CMe --> SExport
+    CMe --> SErasure
+    CAdmin --> SMod
+    CAdmin --> STake
+    CAdmin --> SAnn
+
+    %% Workers & Jobs -> Services
+    WOutbox --> SOutbox
+    WPurge --> SPurge
+    CLIJobs --> SJobs
+
+    %% Service-to-Service delegation
+    SItems --> SImages
+    SItems --> SUploads
+    SItems --> SPurge
+    SProfile --> SImages
+    SProfile --> SUploads
+    SProfile --> SPurge
+    SErasure --> SPurge
+    SMod --> SPurge
+    STake --> SPurge
+    SOutbox --> SSearch
+    SJobs --> SItems
+    SJobs --> SPurge
+
+    %% Services -> Repositories & Adapters
+    SAuth --> AGoogle
+    SAuth --> RAuth
+    SAuth --> RListings
+    SAuth --> ROps
+    SMeta --> RListings
+    SAnn --> RSafety
+    SAnn --> ROps
+    SHealth --> ROps
+    SHealth --> AS3
+    SHealth --> ASearch
+    SUploads --> AS3
+    SImages --> AS3
+    SItems --> RListings
+    SItems --> RAuth
+    SItems --> RSafety
+    SItems --> ROps
+    SItems --> AS3
+    SItems --> Mem
+    SSearch --> ASearch
+    SSearch --> RListings
+    SSearch --> ROps
+    SContact --> RListings
+    SContact --> ROps
+    SContact --> Mem
+    SReports --> RListings
+    SReports --> RAuth
+    SReports --> RSafety
+    SReports --> ROps
+    SProfile --> RAuth
+    SProfile --> RListings
+    SProfile --> ROps
+    SProfile --> AS3
+    SExport --> RAuth
+    SExport --> RListings
+    SExport --> RSafety
+    SExport --> ROps
+    SErasure --> RAuth
+    SErasure --> RListings
+    SErasure --> RSafety
+    SErasure --> ROps
+    SMod --> RAuth
+    SMod --> RListings
+    SMod --> RSafety
+    SMod --> ROps
+    STake --> RSafety
+    STake --> RListings
+    STake --> ROps
+    SPurge --> RListings
+    SPurge --> ROps
+    SPurge --> AS3
+    SPurge --> ACF
+    SOutbox --> ROps
+    SOutbox --> RListings
+    SOutbox --> AEmail
+    SOutbox --> AWebhook
+    SJobs --> ROps
+    SJobs --> RAuth
+    SJobs --> RListings
+    SJobs --> RSafety
+    SJobs --> AS3
+    SJobs --> ASearch
+    SJobs --> AWebhook
+    SStartup --> AS3
+    SStartup --> ASearch
+
+    %% Data Layer -> Final Targets
+    RAuth -->|"SQL"| PG
+    RListings -->|"SQL"| PG
+    RSafety -->|"SQL"| PG
+    ROps -->|"SQL"| PG
+    AGoogle -->|"HTTPS JWKS"| ExtGoogle
+    AS3 -->|"S3 API / Presign"| Garage
+    ASearch -->|"REST API"| Meili
+    ACF -->|"Purge URLs"| ExtCF
+    AEmail -->|"Send"| ExtEmail
+    AWebhook -->|"POST JSON"| ExtDiscord

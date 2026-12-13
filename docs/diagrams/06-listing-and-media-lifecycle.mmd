@@ -1,0 +1,53 @@
+%% Chula Dorm Marketplace - Listing Status, Derived Phases, Legal Hold, and Media Purge States
+%% Reflects items.status, item_phases view / phaseOf(), item_images.purge_status, and user_avatars.purge_status.
+
+stateDiagram-v2
+    state "Listing Lifecycle (items.status & item_phases)" as ListingLifecycle {
+        [*] --> LIVE : Publish listing (ACTIVE, expires_at = +14d, contacts set)
+
+        state "LIVE (ACTIVE & expires_at > NOW)" as LIVE
+        state "GRACE (ACTIVE, expired <= 72h, no quota)" as GRACE
+        state "DUE_FOR_PURGE (ACTIVE, expired > 72h)" as DUE_FOR_PURGE
+        state "UNDER_REVIEW (hidden, no quota)" as UNDER_REVIEW
+        state "SOLD (ENDED)" as SOLD
+        state "REMOVED (ENDED)" as REMOVED
+        state "REMOVED_BY_ADMIN (ENDED)" as REMOVED_BY_ADMIN
+        state "PURGED (ENDED)" as PURGED
+
+        LIVE --> GRACE : expires_at passes (hourly job sends reminder)
+        GRACE --> LIVE : Seller renews (locks user first, checks quota, +14d)
+        GRACE --> DUE_FOR_PURGE : 72-hour grace window closes
+
+        LIVE --> UNDER_REVIEW : 3 eligible community reports (auto-hide + SEARCH_SYNC + alert)
+        UNDER_REVIEW --> LIVE : Admin restore (if expires_at > NOW)
+
+        LIVE --> SOLD : Seller ends (SOLD)
+        LIVE --> REMOVED : Seller ends (REMOVED) or account erasure
+        LIVE --> REMOVED_BY_ADMIN : Admin remove / ban / takedown REMOVE
+        UNDER_REVIEW --> REMOVED : User account erasure
+        UNDER_REVIEW --> REMOVED_BY_ADMIN : Admin remove / ban / takedown REMOVE
+
+        DUE_FOR_PURGE --> PURGED : Hourly job claim (FOR UPDATE SKIP LOCKED)
+
+        SOLD --> [*] : Nightly cleanup (> 90d & legal_hold = false)
+        REMOVED --> [*] : Nightly cleanup (> 90d & legal_hold = false)
+        REMOVED_BY_ADMIN --> [*] : Nightly cleanup (> 90d & legal_hold = false)
+        PURGED --> [*] : Nightly cleanup (> 90d & legal_hold = false)
+
+        note right of PURGED
+            Ending clears contact_links to NULL unless legal_hold = true.
+            Releasing legal_hold on an ended listing clears contact_links
+            and transitions its images from NONE to PENDING for immediate purge.
+        end note
+    }
+
+    state "Media Purge Queue (item_images & user_avatars)" as MediaPurge {
+        state "NONE (live in Garage)" as NONE
+        state "PENDING (queued for delete)" as PENDING
+        state "PURGED (deleted from Garage & CDN)" as PURGED_MEDIA
+        [*] --> NONE : Processed WebP stored in Garage images bucket
+        NONE --> PENDING : Item ended/edited, avatar replaced/removed, or erasure (unless legal_hold)
+        PENDING --> PENDING : Retry with backoff (PurgeLoop 10s, legal_hold resets schedule)
+        PENDING --> PURGED_MEDIA : Garage deleteMany + Cloudflare purgeUrls succeed
+        PURGED_MEDIA --> [*] : Parent row deleted after retention
+    }

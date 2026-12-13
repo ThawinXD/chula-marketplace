@@ -1,0 +1,153 @@
+%% Chula Dorm Marketplace - Admin APIs (18 Endpoints), Workers & CLI Jobs -> Services -> Data / External Targets
+%% Every HTTP route under /v1/admin plus OutboxLoop, PurgeLoop, and standalone jobs.
+
+flowchart LR
+    subgraph AdminModeration["Admin Reports, Items & Users (/v1/admin, role=ADMIN)"]
+        EP_AdmReports["GET /v1/admin/reports"]
+        EP_AdmItems["GET /v1/admin/items"]
+        EP_AdmItemGet["GET /v1/admin/items/{id}"]
+        EP_AdmRestore["POST /v1/admin/items/{id}/restore"]
+        EP_AdmRemove["POST /v1/admin/items/{id}/remove"]
+        EP_AdmHold["POST /v1/admin/items/{id}/legal-hold"]
+        EP_AdmUsers["GET /v1/admin/users"]
+        EP_AdmUserGet["GET /v1/admin/users/{id}"]
+        EP_AdmBan["POST /v1/admin/users/{id}/ban"]
+        EP_AdmResetProf["POST /v1/admin/users/{id}/reset-profile"]
+        EP_AdmLogs["GET /v1/admin/access-logs"]
+    end
+
+    subgraph AdminCompliance["Admin Takedowns & Announcements (/v1/admin)"]
+        EP_AdmTakeList["GET /v1/admin/takedowns"]
+        EP_AdmTakeCreate["POST /v1/admin/takedowns"]
+        EP_AdmTakeDecide["POST /v1/admin/takedowns/{id}/decision"]
+        EP_AdmAnnList["GET /v1/admin/announcements"]
+        EP_AdmAnnCreate["POST /v1/admin/announcements"]
+        EP_AdmAnnPatch["PATCH /v1/admin/announcements/{id}"]
+        EP_AdmAnnEnd["POST /v1/admin/announcements/{id}/end"]
+    end
+
+    subgraph Background["Background Workers & CLI Jobs"]
+        W_Outbox["OutboxLoop (2s poll)"]
+        W_Purge["PurgeLoop (10s poll)"]
+        J_Hourly["CLI: hourly.js (app_api)"]
+        J_Reindex["CLI: reindex.js (app_api)"]
+        J_Nightly["CLI: nightly.js (app_owner)"]
+        J_Reapply["CLI: reapply-erasures.js (app_owner)"]
+    end
+
+    subgraph Services["NestJS Business Services"]
+        SMod["ModerationService"]
+        STake["TakedownsService"]
+        SAnn["AnnouncementsService"]
+        SOutbox["OutboxService"]
+        SPurge["PurgeService"]
+        SJobs["JobsService"]
+        SSearch["SearchService"]
+        SItems["ItemsService"]
+    end
+
+    subgraph DataAdapters["Repositories & Adapters"]
+        R_Mod["ItemsRepo + ImagesRepo + TagsRepo +<br/>ReportsRepo + UsersRepo + AvatarsRepo + SessionsRepo"]
+        R_TakeAnn["TakedownsRepo + AnnouncementsRepo"]
+        R_Maint["MaintenanceRepo + ConsentsRepo"]
+        R_OutboxLogs["OutboxRepo + AccessLogsRepo"]
+        A_S3["StorageAdapter"]
+        A_Search["SearchAdapter"]
+        A_CF["CloudflareAdapter"]
+        A_Email["EmailSender"]
+        A_Webhook["WebhookAlertAdapter"]
+    end
+
+    subgraph Targets["Databases, Storage & External Systems"]
+        PG_API[("PostgreSQL 17 (app_api)<br/>items, item_images, users, user_avatars,<br/>sessions, reports, takedown_requests,<br/>announcements, outbox, access_logs")]
+        PG_Owner[("PostgreSQL 17 (app_owner)<br/>All app_api tables + erasures,<br/>analytics_events, tags,<br/>access_logs partition DDL")]
+        GarageImg[("Garage S3: images<br/>items/* and avatars/*")]
+        Meili[("Meilisearch<br/>items index")]
+        Ext_CF["Cloudflare Purge API"]
+        Ext_Email["Email Provider"]
+        Ext_Discord["Discord Webhook"]
+    end
+
+    %% Admin -> Services
+    EP_AdmReports --> SMod
+    EP_AdmItems --> SMod
+    EP_AdmItemGet --> SMod
+    EP_AdmRestore --> SMod
+    EP_AdmRemove --> SMod
+    EP_AdmHold --> SMod
+    EP_AdmUsers --> SMod
+    EP_AdmUserGet --> SMod
+    EP_AdmBan --> SMod
+    EP_AdmResetProf --> SMod
+    EP_AdmLogs --> SMod
+
+    EP_AdmTakeList --> STake
+    EP_AdmTakeCreate --> STake
+    EP_AdmTakeDecide --> STake
+
+    EP_AdmAnnList --> SAnn
+    EP_AdmAnnCreate --> SAnn
+    EP_AdmAnnPatch --> SAnn
+    EP_AdmAnnEnd --> SAnn
+
+    %% Background -> Services
+    W_Outbox --> SOutbox
+    W_Purge --> SPurge
+    J_Hourly --> SJobs
+    J_Reindex --> SJobs
+    J_Nightly --> SJobs
+    J_Reapply --> SJobs
+
+    %% Service-to-Service
+    SMod --> SPurge
+    STake --> SPurge
+    SOutbox --> SSearch
+    SJobs --> SItems
+    SJobs --> SPurge
+
+    %% Services -> Repos / Adapters
+    SMod --> R_Mod
+    SMod --> R_OutboxLogs
+    STake --> R_TakeAnn
+    STake --> R_Mod
+    STake --> R_OutboxLogs
+    SAnn --> R_TakeAnn
+    SAnn --> R_OutboxLogs
+
+    SOutbox --> R_OutboxLogs
+    SOutbox --> R_Mod
+    SOutbox --> A_Email
+    SOutbox --> A_Webhook
+
+    SPurge --> R_Mod
+    SPurge --> R_OutboxLogs
+    SPurge --> A_S3
+    SPurge --> A_CF
+
+    SSearch --> A_Search
+    SSearch --> R_Mod
+
+    SJobs --> R_Maint
+    SJobs --> R_Mod
+    SJobs --> R_OutboxLogs
+    SJobs --> A_Search
+    SJobs --> A_S3
+    SJobs --> A_Webhook
+
+    SItems --> R_Mod
+    SItems --> R_OutboxLogs
+
+    %% Data -> Targets
+    R_Mod --> PG_API
+    R_TakeAnn --> PG_API
+    R_OutboxLogs --> PG_API
+    R_Maint -->|"hourly (app_api)"| PG_API
+    R_Maint -->|"nightly / reapply-erasures (app_owner)"| PG_Owner
+    R_Mod -.->|"reapply-erasures (app_owner)"| PG_Owner
+    R_OutboxLogs -.->|"nightly / reapply-erasures (app_owner)"| PG_Owner
+
+    A_S3 --> GarageImg
+    A_Search --> Meili
+    A_CF --> Ext_CF
+    A_Email --> Ext_Email
+    A_Webhook --> Ext_Discord

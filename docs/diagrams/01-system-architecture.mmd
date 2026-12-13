@@ -1,0 +1,100 @@
+%% Chula Dorm Marketplace - Full Hybrid System and Network Architecture
+%% Covers clients, Vercel BFF, Cloudflare Edge, Home Server Docker Compose, and external dependencies.
+
+flowchart TB
+    subgraph Clients["Clients (Browser / Mobile Web)"]
+        UserBrowser["Web / Mobile Browser<br/>Browse, Search, Sell, Admin"]
+    end
+
+    subgraph Vercel["Vercel Region sin1 (Singapore)"]
+        NextBFF["apps/web: Next.js 16.5 App Router + BFF<br/>(Scaffolded in repo; planned runtime)<br/>- Google OAuth PKCE + __Host-session cookie<br/>- ISR browse and listing cache<br/>- Server Actions and server-only API client<br/>- Custom img loader (bypasses Vercel optimizer)"]
+    end
+
+    subgraph Cloudflare["Cloudflare Edge (Zero Trust, CDN, WAF)"]
+        CFAccess["api.{domain}<br/>Cloudflare Access (Service Auth)<br/>Vercel service token only"]
+        CFUpload["upload.{domain}<br/>Cache Bypass + WAF<br/>POST/OPTIONS /uploads*, 20 req/10s/IP"]
+        CFCdn["img.{domain}<br/>CDN Edge Cache (30d Edge / 1h Browser)<br/>4xx/5xx no-store + WAF GET/HEAD /items/*, /avatars/*"]
+        CFPurgeAPI["Cloudflare Cache Purge API<br/>Purge deleted image URLs in batches"]
+    end
+
+    subgraph HomeServer["Self-Hosted Home Server (Docker Compose project: marketplace)"]
+        subgraph EdgeNet["edge network (internet / tunnel reachable)"]
+            Cloudflared["cloudflared (profile: tunnel)<br/>Outbound Cloudflare Tunnel<br/>No published host ports"]
+        end
+
+        subgraph DualNet["edge + backend networks"]
+            ApiServer["api (NestJS 12 on Fastify 5 :8080)<br/>- /v1 HTTP API (role: app_api)<br/>- OutboxLoop (2s) + PurgeLoop (10s)<br/>- Startup storage + search sync<br/>- CLI hourly + reindex jobs"]
+            Garage["garage (dxflrs/garage:v2.6.0)<br/>- S3 API :3900 (private uploads, 1d TTL)<br/>- S3 Web :3902 (public images bucket)<br/>- LMDB metadata + data volumes"]
+            NightlyRunner["nightly (profile: jobs, role: app_owner)<br/>- dist/jobs/nightly.js (12 steps)<br/>- dist/jobs/reapply-erasures.js"]
+            BackupJob["backup (profile: jobs)<br/>pg_dump 17 + restic<br/>nightly (21d prune), erasure (15m), pre-deploy"]
+        end
+
+        subgraph BackendNet["backend network (internal: true, no internet)"]
+            Postgres["postgres:17 (:5432)<br/>Source of truth (TZ=UTC)<br/>Roles: app_owner, app_api<br/>Partitioned access_logs"]
+            Meilisearch["meilisearch:v1.60.0 (:7700)<br/>Derived index: items (tha + eng)<br/>Search key + Write key"]
+            MigrateJob["migrate (profile: jobs)<br/>dbmate:2.38.2 as app_owner<br/>Applies packages/db/migrations"]
+        end
+
+        subgraph AdminSSH["On-demand DB Maintenance"]
+            Socat["bin/db-access.sh<br/>socat on 127.0.0.1:15432<br/>SSH tunnel + dbeaver_ro"]
+        end
+
+        HostCron["Host Crontab (Asia/Bangkok)<br/>:05 hourly | 03:30 nightly | 04:00 backup | 15m erasure<br/>bin/alert-on-fail -> infra/logs/*.log"]
+    end
+
+    subgraph External["External Services & CI/CD"]
+        GoogleAuth["Google OAuth 2.0 & JWKS<br/>googleapis.com/oauth2/v3/certs<br/>hd = student.chula.ac.th"]
+        BackblazeB2["Backblaze B2 (Versioned Bucket)<br/>Encrypted restic snapshots<br/>Server key: append-only<br/>Monitor key: list-only"]
+        Discord["Discord Admin Webhook<br/>Job failures + health/hide alerts<br/>(Never carries job logs or PII)"]
+        EmailOut["Email Provider<br/>ConsoleEmailSender / NoopEmailSender<br/>(Expiry reminders + hidden notices)"]
+        GitHubCI["GitHub Actions<br/>- ci.yml: Testcontainers + GHCR images<br/>- backup-freshness.yml: 07:00 ICT check"]
+    end
+
+    %% Client flows
+    UserBrowser -->|"HTTPS pages & actions"| NextBFF
+    UserBrowser -->|"Presigned POST (<= 3 MB)"| CFUpload
+    UserBrowser -->|"GET WebP images"| CFCdn
+    UserBrowser <-->|"OAuth 2.0 PKCE"| GoogleAuth
+
+    %% BFF to Cloudflare
+    NextBFF -->|"HTTPS + CF Access token<br/>X-Internal-Token + X-Client-*"| CFAccess
+
+    %% Cloudflare to Tunnel
+    CFAccess --> Cloudflared
+    CFUpload --> Cloudflared
+    CFCdn --> Cloudflared
+
+    %% Tunnel routing
+    Cloudflared -->|"http://api:8080"| ApiServer
+    Cloudflared -->|"http://garage:3900"| Garage
+    Cloudflared -->|"http://garage:3902 (Host: img.*)"| Garage
+
+    %% API to Data Stores & External
+    ApiServer -->|"SQL (app_api)"| Postgres
+    ApiServer -->|"S3 API :3900"| Garage
+    ApiServer -->|"REST :7700"| Meilisearch
+    ApiServer -->|"Verify ID token JWKS"| GoogleAuth
+    ApiServer -->|"Purge deleted image URLs"| CFPurgeAPI
+    ApiServer -->|"Send email"| EmailOut
+    ApiServer -->|"ADMIN_ALERT webhook"| Discord
+    CFPurgeAPI -.->|"Evicts edge cache"| CFCdn
+
+    %% Jobs & Ops
+    HostCron -->|"exec api hourly.js"| ApiServer
+    HostCron -->|"run nightly"| NightlyRunner
+    HostCron -->|"run backup"| BackupJob
+    HostCron -->|"Failure notice (no PII)"| Discord
+
+    NightlyRunner -->|"SQL (app_owner)"| Postgres
+    NightlyRunner -->|"Orphan cleanup"| Garage
+    NightlyRunner -->|"Reconcile / Reindex"| Meilisearch
+    NightlyRunner -->|"Health alert"| Discord
+
+    MigrateJob -->|"SQL DDL (app_owner)"| Postgres
+    BackupJob -->|"pg_dump / pg_restore"| Postgres
+    BackupJob -->|"Encrypted restic snapshots"| BackblazeB2
+    Socat -->|"127.0.0.1:15432 -> :5432"| Postgres
+
+    GitHubCI -->|"List snapshots/ <= 26h"| BackblazeB2
+    GitHubCI -->|"Freshness alert"| Discord
+    GitHubCI -.->|"Push api & backup images"| HomeServer

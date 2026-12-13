@@ -1,0 +1,209 @@
+%% Chula Dorm Marketplace - Public & User APIs (29 Endpoints) -> Services -> Data / External Targets
+%% Every HTTP route under /v1/auth, /v1/meta, /v1/announcements, /v1/health, /v1/uploads, /v1/items, and /v1/me.
+
+flowchart LR
+    subgraph PublicUtility["Public & Auth Endpoints"]
+        EP_AuthGoogle["POST /v1/auth/google"]
+        EP_AuthLogout["POST /v1/auth/logout"]
+        EP_Meta["GET /v1/meta"]
+        EP_AnnCurr["GET /v1/announcements/current"]
+        EP_Health["GET /v1/health"]
+    end
+
+    subgraph UploadItemEndpoints["Uploads, Listings, Browse, Contact & Reports"]
+        EP_UpPost["POST /v1/uploads"]
+        EP_UpDel["DELETE /v1/uploads/{uploadId}"]
+        EP_Browse["GET /v1/items"]
+        EP_Detail["GET /v1/items/{id}"]
+        EP_Views["POST /v1/items/{id}/views"]
+        EP_Publish["POST /v1/items"]
+        EP_Edit["PATCH /v1/items/{id}"]
+        EP_Renew["POST /v1/items/{id}/renew"]
+        EP_End["POST /v1/items/{id}/end"]
+        EP_ContactState["GET /v1/items/{id}/contact-state"]
+        EP_ContactReveal["GET /v1/items/{id}/contact"]
+        EP_Report["POST /v1/items/{id}/reports"]
+    end
+
+    subgraph MeEndpoints["Account, Profile, Seller & PDPA Endpoints (/v1/me)"]
+        EP_Me["GET /v1/me"]
+        EP_MeProf["PATCH /v1/me/profile"]
+        EP_MeAvPut["PUT /v1/me/avatar"]
+        EP_MeAvDel["DELETE /v1/me/avatar"]
+        EP_MePolicy["POST /v1/me/policy-acks"]
+        EP_MeItems["GET /v1/me/items"]
+        EP_MeItem["GET /v1/me/items/{id}"]
+        EP_MeSessList["GET /v1/me/sessions"]
+        EP_MeSessRevOthers["DELETE /v1/me/sessions"]
+        EP_MeSessRevOne["DELETE /v1/me/sessions/{id}"]
+        EP_MeExport["GET /v1/me/export"]
+        EP_MeDelete["DELETE /v1/me"]
+    end
+
+    subgraph Services["NestJS Business Services"]
+        SAuth["AuthService"]
+        SMeta["MetaService"]
+        SAnn["AnnouncementsService"]
+        SHealth["HealthService"]
+        SUploads["UploadsService"]
+        SImages["ImagesService"]
+        SSearch["SearchService"]
+        SItems["ItemsService"]
+        SContact["ContactService"]
+        SReports["ReportsService"]
+        SProfile["ProfileService"]
+        SExport["ExportService"]
+        SErasure["ErasureService"]
+        SPurge["PurgeService"]
+    end
+
+    subgraph DataAdapters["Repositories & Adapters"]
+        R_UsersSess["UsersRepo + SessionsRepo"]
+        R_Consents["ConsentsRepo + ErasuresRepo"]
+        R_ItemsCore["ItemsRepo + ImagesRepo + TagsRepo"]
+        R_Avatars["AvatarsRepo"]
+        R_MetaViews["MetaRepo + ViewsRepo"]
+        R_ReportsAnn["ReportsRepo + AnnouncementsRepo"]
+        R_LogsOutbox["AccessLogsRepo + OutboxRepo + AnalyticsRepo + HealthRepo"]
+        A_Google["GoogleAuthAdapter"]
+        A_S3["StorageAdapter"]
+        A_Search["SearchAdapter"]
+        A_CF["CloudflareAdapter"]
+        MemStore["Limiters + ViewDeduplicator"]
+    end
+
+    subgraph Stores["Databases & External Services"]
+        DB_PG[("PostgreSQL 17 (app_api)<br/>users, sessions, items, item_images,<br/>user_avatars, tags, item_tags, reports,<br/>user_consents, erasures, announcements,<br/>categories, dorm_buildings, item_daily_views,<br/>outbox, access_logs, analytics_events")]
+        S3_Uploads[("Garage S3: uploads<br/>{userId}/{uploadId}")]
+        S3_Images[("Garage S3: images<br/>items/* and avatars/*")]
+        Meili[("Meilisearch<br/>items index")]
+        Ext_Google["Google JWKS"]
+        Ext_CF["Cloudflare Purge API"]
+        MemTargets[("API Process Memory<br/>contact limiter + view LRU")]
+    end
+
+    %% Route -> Service mappings
+    EP_AuthGoogle --> SAuth
+    EP_AuthLogout --> SAuth
+    EP_Me --> SAuth
+    EP_MePolicy --> SAuth
+    EP_MeSessList --> SAuth
+    EP_MeSessRevOthers --> SAuth
+    EP_MeSessRevOne --> SAuth
+
+    EP_Meta --> SMeta
+    EP_AnnCurr --> SAnn
+    EP_Health --> SHealth
+
+    EP_UpPost --> SUploads
+    EP_UpDel --> SUploads
+
+    EP_Browse --> SSearch
+    EP_Detail --> SItems
+    EP_Views --> SItems
+    EP_Publish --> SItems
+    EP_Edit --> SItems
+    EP_Renew --> SItems
+    EP_End --> SItems
+    EP_MeItems --> SItems
+    EP_MeItem --> SItems
+
+    EP_ContactState --> SContact
+    EP_ContactReveal --> SContact
+    EP_Report --> SReports
+
+    EP_MeProf --> SProfile
+    EP_MeAvPut --> SProfile
+    EP_MeAvDel --> SProfile
+    EP_MeExport --> SExport
+    EP_MeDelete --> SErasure
+
+    %% Service -> Service calls
+    SItems --> SImages
+    SItems --> SUploads
+    SItems --> SPurge
+    SProfile --> SImages
+    SProfile --> SUploads
+    SProfile --> SPurge
+    SErasure --> SPurge
+
+    %% Service -> Repository / Adapter calls
+    SAuth --> A_Google
+    SAuth --> R_UsersSess
+    SAuth --> R_Consents
+    SAuth --> R_ItemsCore
+    SAuth --> R_LogsOutbox
+
+    SMeta --> R_MetaViews
+    SAnn --> R_ReportsAnn
+    SHealth --> R_LogsOutbox
+    SHealth --> A_S3
+    SHealth --> A_Search
+
+    SUploads -->|"presign / list / del"| A_S3
+    SImages -->|"get raw / put WebP"| A_S3
+
+    SSearch --> R_MetaViews
+    SSearch --> A_Search
+    SSearch --> R_ItemsCore
+    SSearch --> R_LogsOutbox
+
+    SItems --> R_MetaViews
+    SItems --> R_UsersSess
+    SItems --> R_ItemsCore
+    SItems --> R_Consents
+    SItems --> R_ReportsAnn
+    SItems --> R_LogsOutbox
+    SItems -->|"cleanup raw/WebP"| A_S3
+    SItems --> MemStore
+
+    SContact --> R_ItemsCore
+    SContact --> R_LogsOutbox
+    SContact --> MemStore
+
+    SReports --> R_ItemsCore
+    SReports --> R_UsersSess
+    SReports --> R_ReportsAnn
+    SReports --> R_LogsOutbox
+
+    SProfile --> R_MetaViews
+    SProfile --> R_UsersSess
+    SProfile --> R_Avatars
+    SProfile --> R_ItemsCore
+    SProfile --> R_LogsOutbox
+    SProfile -->|"cleanup raw/WebP"| A_S3
+
+    SExport --> R_UsersSess
+    SExport --> R_ItemsCore
+    SExport --> R_Consents
+    SExport --> R_ReportsAnn
+    SExport --> R_LogsOutbox
+
+    SErasure --> R_UsersSess
+    SErasure --> R_ItemsCore
+    SErasure --> R_Avatars
+    SErasure --> R_ReportsAnn
+    SErasure --> R_Consents
+    SErasure --> R_LogsOutbox
+
+    SPurge --> R_ItemsCore
+    SPurge --> R_Avatars
+    SPurge --> R_LogsOutbox
+    SPurge --> A_S3
+    SPurge --> A_CF
+
+    %% Repository / Adapter -> Final Store
+    R_UsersSess --> DB_PG
+    R_Consents --> DB_PG
+    R_ItemsCore --> DB_PG
+    R_Avatars --> DB_PG
+    R_MetaViews --> DB_PG
+    R_ReportsAnn --> DB_PG
+    R_LogsOutbox --> DB_PG
+
+    A_Google --> Ext_Google
+    A_Search --> Meili
+    A_CF --> Ext_CF
+    MemStore --> MemTargets
+    A_S3 -->|"uploads bucket"| S3_Uploads
+    A_S3 -->|"images bucket"| S3_Images

@@ -1,0 +1,71 @@
+%% Chula Dorm Marketplace - Authentication, Session Lifecycle, and Policy Gate Flows
+%% Reflects AuthService, GoogleAuthAdapter, SessionGuard, and PolicyGateGuard.
+
+sequenceDiagram
+    autonumber
+    actor User as User Browser
+    participant Web as Vercel BFF (apps/web)
+    participant Google as Google OAuth & JWKS
+    participant Guards as API Guards (Internal/IP/Session/Policy)
+    participant Auth as AuthService
+    participant DB as PostgreSQL (app_api)
+
+    rect rgb(235, 245, 255)
+        Note over User,DB: 1. Google OAuth Login (or Re-authentication before Erasure)
+        User->>Web: Sign in with Google (PKCE + nonce)
+        Web->>Google: Exchange auth code for ID Token
+        Google-->>Web: Signed Google ID Token
+        Web->>Guards: POST /v1/auth/google (idToken, nonce, reauth?)
+        Guards->>Auth: IpRateLimitGuard (login 10/10m/IP) -> AuthService.loginWithGoogle()
+        Auth->>Google: Verify JWT signature/iss/aud/exp via JWKS
+        alt Invalid token, unverified email, or nonce mismatch
+            Auth-->>Web: 401 UNAUTHENTICATED
+        else reauth=true and actor missing or sub mismatch
+            Auth-->>Web: 401 UNAUTHENTICATED / 403 REAUTH_ACCOUNT_MISMATCH
+        else AUTH_REQUIRE_CHULA=true and hd != CHULA_HD
+            Auth-->>Web: 403 CHULA_ACCOUNT_REQUIRED
+        else Valid Google claims
+            Auth->>DB: BEGIN TX
+            Auth->>DB: SELECT users WHERE google_id = sub FOR UPDATE (lock user first)
+            Auth->>DB: UPSERT users (re-evaluates is_chula_verified from hd)
+            alt user.status == BANNED
+                Auth-->>Web: Rollback -> 403 ACCOUNT_BANNED
+            else Active user verification status changed
+                Auth->>DB: Touch live items & enqueue SEARCH_SYNC outbox rows
+            end
+            opt country != TH and userAgentFamily unseen in last 90d
+                Auth->>DB: INSERT access_logs (SUSPICIOUS_SESSION)
+            end
+            Auth->>DB: INSERT sessions (SHA-256 token_hash, max 30d)
+            opt reauth=true
+                Auth->>DB: Revoke previous session
+            end
+            Auth->>DB: INSERT access_logs (AUTH_LOGIN)
+            Auth->>DB: Read latest TOS_ACK & PRIVACY_NOTICE_ACK versions
+            Auth->>DB: COMMIT
+            Auth-->>Web: 200 { sessionToken, user, needsPolicyAck }
+            Web-->>User: Set __Host-session HttpOnly cookie
+        end
+    end
+
+    rect rgb(245, 245, 245)
+        Note over User,DB: 2. Authenticated Request & Policy Acknowledgement Gate
+        User->>Web: Request protected action
+        Web->>Guards: API request + X-Internal-Token + X-Client-* + Authorization: Session {tok}
+        Guards->>Auth: SessionGuard -> validateSession(sha256(tok), clientIp)
+        Auth->>DB: Lookup active session JOIN active user (checks revoked_at, expires_at, idle_days)
+        opt last_active_at older than 5 minutes
+            Auth--)DB: Async touch last_active_at & last_ip
+        end
+        Guards->>Auth: PolicyGateGuard (unless @PolicyExempt) -> needsPolicyAck(userId)
+        alt Outdated or missing TOS_ACK / PRIVACY_NOTICE_ACK
+            Guards-->>Web: 403 POLICY_ACK_REQUIRED
+            User->>Web: Accept Terms & Privacy Notice
+            Web->>Guards: POST /v1/me/policy-acks (@PolicyExempt)
+            Guards->>Auth: acknowledgePolicies()
+            Auth->>DB: TX: INSERT user_consents + access_logs (POLICY_ACK_RECORDED)
+            Auth-->>Web: 200 { ackedPolicyVersions }
+        else Policies current
+            Guards-->>Web: Proceed to UserRateLimitGuard & Controller
+        end
+    end

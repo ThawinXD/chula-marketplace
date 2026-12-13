@@ -1,0 +1,97 @@
+%% Chula Dorm Marketplace - Direct Upload, Listing Publish, Search, and Contact Reveal Flows
+%% Reflects UploadsService, ImagesService, ItemsService, SearchService, and ContactService.
+
+sequenceDiagram
+    autonumber
+    actor Browser as Client Browser
+    participant Web as Vercel BFF (apps/web)
+    participant API as NestJS API
+    participant Garage as Garage S3 (uploads / images)
+    participant DB as PostgreSQL (app_api)
+    participant Meili as Meilisearch
+
+    rect rgb(235, 248, 240)
+        Note over Browser,Garage: 1. Presigned Upload & Direct Browser-to-Garage Upload (Bypasses Vercel 4.5 MB Cap)
+        Browser->>Web: Select 1-3 photos (client prep resize)
+        Web->>API: POST /v1/uploads (1-3 contentTypes)
+        API->>Garage: List uploads/{userId}/ (last 24h) + in-memory reserved slots
+        alt Unpublished + requested slots > 6
+            API-->>Web: 409 UPLOAD_LIMIT_REACHED
+        else Slots available
+            API->>API: Sign presigned POST (key={userId}/{uploadId}, <= 3 MB, TTL 10m)
+            API-->>Web: 200 { slots: [{ uploadId, url, fields, expiresAt }] }
+            Web-->>Browser: Presigned POST forms
+            Browser->>Garage: POST upload.{domain} directly into private uploads bucket
+            Garage-->>Browser: 204 Upload accepted (1d auto-expiry lifecycle)
+        end
+    end
+
+    rect rgb(240, 245, 255)
+        Note over Browser,Meili: 2. Atomic Listing Publish & Server-Side Image Processing
+        Browser->>Web: Submit listing form + uploadIds
+        Web->>API: POST /v1/items (publish rate limit 10/24h/user)
+        API->>API: Normalize contacts & tags, validate category/dorm lookups
+        API->>DB: Fast quota pre-check (countLiveBySeller < MAX_ACTIVE_LISTINGS)
+        loop Each uploadId (1-3)
+            API->>Garage: GET uploads/{userId}/{uploadId} (<= 3 MB)
+            API->>API: Check JPEG/PNG/WebP magic bytes & pixel limit (<= 40 MP)
+            API->>API: sharp rotate + strip EXIF/GPS -> WebP 1600px full + 400px thumb
+            API->>Garage: PUT images/items/{itemId}/{imageId}-full.webp & -thumb.webp
+        end
+        API->>DB: BEGIN TX
+        API->>DB: SELECT users WHERE id = sellerId FOR UPDATE (user row first)
+        API->>DB: Count live items < MAX_ACTIVE_LISTINGS (5 default)
+        API->>DB: INSERT items (ACTIVE, expires_at = NOW + 14d), item_images, item_tags
+        API->>DB: INSERT user_consents (CONTACT_VISIBILITY_ACK) + access_logs (LISTING_CREATED)
+        API->>DB: INSERT outbox (topic = SEARCH_SYNC, payload = { itemId })
+        alt Transaction fails
+            API-->>Garage: Best-effort delete processed images/{itemId}/*
+            API-->>Web: 4xx Error
+        else Transaction commits
+            API->>API: Release upload slot reservations
+            API--)Garage: Best-effort delete raw uploads/{userId}/{uploadId}
+            API-->>Web: 201 SellerItem
+        end
+        Note over API,Meili: OutboxLoop (2s) syncs SEARCH_SYNC -> SearchService.syncItem() -> Meilisearch
+    end
+
+    rect rgb(252, 248, 232)
+        Note over Browser,Meili: 3. Public Browse / Search & Graceful PostgreSQL Fallback
+        Browser->>Web: Browse / Search (q, category, dorm, tags, price, sort, page)
+        Web->>API: GET /v1/items (IP search bucket 60/1m)
+        API->>Meili: Search filter: status="ACTIVE" AND expiresAtUnix > nowMin (500ms timeout)
+        alt Meilisearch succeeds
+            Meili-->>API: Hits & estimatedTotalHits
+            opt purpose != SUGGESTION
+                API->>DB: INSERT analytics_events (SEARCH_PERFORMED, anonymous)
+            end
+            API-->>Web: 200 BrowseResponse (source = search)
+        else Meilisearch fails or times out
+            alt Non-empty query q
+                API-->>Web: 503 SEARCH_UNAVAILABLE
+            else Filter/browse only (empty q)
+                API->>DB: itemsRepo.browseFallback() (ACTIVE & expires_at > NOW)
+                API->>DB: INSERT analytics_events (source = database)
+                API-->>Web: 200 BrowseResponse (source = database)
+            end
+        end
+    end
+
+    rect rgb(253, 238, 238)
+        Note over Browser,DB: 4. Privacy-Gated Contact Reveal (Never in Public Detail)
+        Browser->>Web: Click "Show seller contact"
+        Web->>API: GET /v1/items/{id}/contact (per userId:itemId lock)
+        API->>DB: Lookup LIVE item contact_links
+        alt Caller is seller
+            API-->>Web: 200 { links, remainingToday } (free, unlogged)
+        else REVEAL_REQUIRE_CHULA=true and not Chula verified
+            API-->>Web: 403 CHULA_ACCOUNT_REQUIRED
+        else Repeat reveal within 24h in access_logs
+            API->>DB: INSERT access_logs (CONTACT_VIEWED, repeat=true)
+            API-->>Web: 200 { links, remainingToday } (no point consumed)
+        else First reveal in 24h window
+            API->>API: Consume 1 point from contact bucket (30/24h/user)
+            API->>DB: INSERT access_logs (CONTACT_VIEWED)
+            API-->>Web: 200 { links, remainingToday }
+        end
+    end

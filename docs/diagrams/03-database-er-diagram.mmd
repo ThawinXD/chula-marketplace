@@ -1,0 +1,247 @@
+%% Chula Dorm Marketplace - PostgreSQL 17 Schema, Views, and Role Boundaries
+%% Reflects packages/db/migrations/20261204000001 through 20261213000006.
+
+erDiagram
+    users {
+        uuid id PK
+        text google_id UK "NULL after erasure"
+        text email "NULL after erasure"
+        text display_name "Private Google name"
+        text public_name "1..40 chars"
+        text custom_name "1..20 chars"
+        smallint default_dorm_building_id FK "Nullable"
+        jsonb default_contact_links "Seller prefill only"
+        text avatar_url "Private Google URL"
+        boolean is_chula_verified "From ID token hd claim"
+        text role "USER | ADMIN"
+        text status "ACTIVE | BANNED | DELETED"
+        text banned_reason "SCAM | PROHIBITED_ITEM | FAKE_CONTACT | SPAM | OTHER"
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz deleted_at
+    }
+
+    sessions {
+        uuid id PK
+        uuid user_id FK
+        text token_hash UK "SHA-256 of 256-bit token"
+        inet created_ip
+        inet last_ip
+        text user_agent
+        timestamptz expires_at "created + 30d"
+        timestamptz revoked_at
+        timestamptz last_active_at "Throttled 5m touch"
+        timestamptz created_at
+    }
+
+    categories {
+        smallint id PK
+        text slug UK
+        text name_th
+        text short_name_th
+        text name_en
+        smallint sort_order
+        boolean is_active
+    }
+
+    dorm_buildings {
+        smallint id PK
+        text slug UK
+        text name_th
+        text short_name_th
+        text name_en
+        smallint sort_order
+        boolean is_active
+    }
+
+    tags {
+        integer id PK
+        text name UK "1..30 normalized"
+        boolean is_predefined
+        timestamptz created_at
+    }
+
+    items {
+        uuid id PK "API-generated UUID"
+        uuid seller_id FK
+        smallint category_id FK
+        smallint dorm_building_id FK "Nullable"
+        text title "3..80 chars"
+        text description "0..2000 chars"
+        integer price_thb "0..1000000 THB"
+        jsonb contact_links "NULL when ended unless held"
+        text status "ACTIVE | SOLD | REMOVED | UNDER_REVIEW | REMOVED_BY_ADMIN | PURGED"
+        boolean legal_hold
+        text legal_hold_reason "SCAM_EVIDENCE | POLICE_REPORT | OFFICIAL_REQUEST | TAKEDOWN_REVIEW | BAN_REVIEW"
+        timestamptz legal_hold_since
+        text removal_reason "Set iff REMOVED_BY_ADMIN"
+        timestamptz published_at
+        timestamptz expires_at "14d from publish/renew"
+        timestamptz last_renewed_at
+        integer renew_count
+        timestamptz reminder_sent_at
+        timestamptz ended_at "NULL iff ACTIVE or UNDER_REVIEW"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    item_phases {
+        uuid id "VIEW derived from items"
+        uuid seller_id
+        text status
+        timestamptz expires_at
+        text phase "LIVE | GRACE | DUE_FOR_PURGE | UNDER_REVIEW | ENDED"
+    }
+
+    item_tags {
+        uuid item_id PK, FK
+        integer tag_id PK, FK
+    }
+
+    item_images {
+        uuid id PK "API-generated UUID"
+        uuid item_id FK
+        text object_key UK "items/{item_id}/{id}-full.webp"
+        text thumb_key UK "items/{item_id}/{id}-thumb.webp"
+        integer width
+        integer height
+        smallint display_order "1..3"
+        text purge_status "NONE | PENDING | PURGED"
+        smallint purge_attempts
+        timestamptz next_attempt_at
+        text last_error
+        timestamptz purged_at
+        timestamptz created_at
+    }
+
+    user_avatars {
+        uuid id PK "API-generated UUID"
+        uuid user_id FK
+        text object_key UK "avatars/{id}.webp"
+        text purge_status "NONE | PENDING | PURGED (1 NONE per user)"
+        smallint purge_attempts
+        timestamptz next_attempt_at
+        text last_error
+        timestamptz purged_at
+        timestamptz created_at
+    }
+
+    item_daily_views {
+        uuid item_id PK, FK
+        date day PK
+        integer views
+    }
+
+    reports {
+        uuid id PK
+        uuid item_id FK
+        uuid reporter_id FK "ON DELETE SET NULL"
+        text reason "SCAM | PROHIBITED_ITEM | FAKE_CONTACT | SPAM | OTHER"
+        text details "0..500 chars"
+        boolean counts_toward_autohide "Chula verified & age >= 7d"
+        text status "OPEN | UPHELD | DISMISSED"
+        uuid resolved_by FK "ON DELETE SET NULL"
+        timestamptz resolved_at
+        timestamptz created_at
+    }
+
+    user_consents {
+        bigint id PK
+        uuid user_id FK
+        uuid item_id FK "For CONTACT_VISIBILITY_ACK"
+        text policy_version
+        text record_type "ACKNOWLEDGEMENT | CONSENT"
+        text consent_type "TOS_ACK | PRIVACY_NOTICE_ACK | CONTACT_VISIBILITY_ACK | ANALYTICS_COOKIES"
+        boolean granted
+        inet ip_address "Nulled on erasure"
+        timestamptz created_at
+    }
+
+    outbox {
+        bigint id PK
+        text topic "SEARCH_SYNC | EMAIL_EXPIRY_REMINDER | EMAIL_LISTING_HIDDEN | ADMIN_ALERT"
+        jsonb payload "IDs only, no PII"
+        smallint attempts
+        timestamptz next_attempt_at
+        text last_error
+        timestamptz done_at
+        timestamptz created_at
+    }
+
+    erasures {
+        uuid user_id PK "app_owner read only, 90d retention"
+        text google_id
+        text email
+        timestamptz erased_at
+    }
+
+    takedown_requests {
+        uuid id PK
+        text code UK "TD-0001 sequence"
+        timestamptz received_at
+        text channel "EMAIL | LETTER | OFFICIAL_ORDER"
+        text requester "RIGHTS_HOLDER | AUTHORITY | INDIVIDUAL | OTHER"
+        text grounds "IP_INFRINGEMENT | ILLEGAL_ITEM | PERSONAL_DATA | DEFAMATION | OTHER"
+        text reference "No PII, 1..120 chars"
+        uuid item_id "No FK, outlives item"
+        text item_title
+        text status "PENDING | REMOVED | REJECTED"
+        text reject_reason "NOT_UNLAWFUL | INSUFFICIENT_DETAIL | ALREADY_ENDED | OTHER"
+        uuid recorded_by
+        uuid decided_by
+        timestamptz decided_at
+        timestamptz created_at
+    }
+
+    announcements {
+        uuid id PK
+        text message "1..120 chars, no newlines"
+        text link_url
+        text tone "INFO | WARNING"
+        boolean dismissible
+        timestamptz starts_at
+        timestamptz ends_at "GiST no-overlap window <= 30d"
+        timestamptz cancelled_at
+        uuid created_by
+        uuid ended_by
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    access_logs {
+        bigserial id PK "Monthly range-partitioned by created_at"
+        text event_type "33 audit / CCA event types"
+        text actor_type "USER | ADMIN | SYSTEM"
+        uuid actor_id "NULL for SYSTEM"
+        uuid target_id
+        inet ip_address
+        text user_agent
+        jsonb metadata
+        timestamptz created_at PK "Kept >= 90d, dropped by partition"
+    }
+
+    analytics_events {
+        bigint id PK "Anonymous, 30d retention"
+        text event_type "SEARCH_PERFORMED"
+        jsonb metadata "Never user_id or IP"
+        timestamptz created_at
+    }
+
+    dorm_buildings |o--o{ users : "default dorm"
+    users ||--o{ sessions : "owns"
+    users ||--o{ user_avatars : "uploads"
+    users ||--o{ items : "sells"
+    categories ||--o{ items : "classifies"
+    dorm_buildings |o--o{ items : "located at"
+    items ||..|| item_phases : "derives phase"
+    items ||--o{ item_images : "has 1 to 3"
+    items ||--o{ item_tags : "tagged"
+    tags ||--o{ item_tags : "links"
+    items ||--o{ item_daily_views : "counts daily"
+    items ||--o{ reports : "reported in"
+    users |o--o{ reports : "files"
+    users |o--o{ reports : "resolves"
+    users ||--o{ user_consents : "acknowledges"
+    items |o--o{ user_consents : "contact visibility"
+    items ||..o{ takedown_requests : "referenced without FK"
+    users ||..o| erasures : "erasure snapshot (app_api INSERT only)"

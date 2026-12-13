@@ -1,0 +1,77 @@
+%% Chula Dorm Marketplace - Reporting, Moderation, Notice-and-Takedown, and PDPA Erasure Flows
+%% Reflects ReportsService, ModerationService, TakedownsService, and ErasureService.
+
+sequenceDiagram
+    autonumber
+    actor Reporter as User / External Notice
+    actor Admin as Admin User
+    participant API as NestJS API Services
+    participant DB as PostgreSQL
+    participant Purge as PurgeService (Garage & CF)
+    participant Outbox as OutboxLoop (Meili / Email / Discord)
+
+    rect rgb(255, 245, 235)
+        Note over Reporter,Outbox: 1. Community Reporting & Auto-Hide Threshold
+        Reporter->>API: POST /v1/items/{id}/reports (10/24h/user)
+        API->>DB: BEGIN TX -> SELECT items FOR UPDATE (must be LIVE, not seller)
+        API->>DB: Check eligibility (is_chula_verified AND account age >= 7d)
+        API->>DB: INSERT reports (UNIQUE per item_id, reporter_id)
+        API->>DB: INSERT access_logs (REPORT_SUBMITTED)
+        alt Open eligible reports >= 3
+            API->>DB: UPDATE items SET status = UNDER_REVIEW
+            API->>DB: INSERT access_logs (LISTING_AUTO_HIDDEN, actorType=SYSTEM)
+            API->>DB: Enqueue outbox: SEARCH_SYNC, EMAIL_LISTING_HIDDEN, ADMIN_ALERT
+        end
+        API->>DB: COMMIT
+        Outbox->>Outbox: Async SEARCH_SYNC + EMAIL_LISTING_HIDDEN + ADMIN_ALERT
+    end
+
+    rect rgb(242, 240, 255)
+        Note over Admin,Outbox: 2. Admin Moderation, Legal Hold & User Ban
+        alt Restore false-positive listing
+            Admin->>API: POST /v1/admin/items/{id}/restore
+            API->>DB: TX: UNDER_REVIEW -> ACTIVE, reports DISMISSED, SEARCH_SYNC
+        else Remove listing
+            Admin->>API: POST /v1/admin/items/{id}/remove (reason)
+            API->>DB: TX: status=REMOVED_BY_ADMIN, contact_links=NULL unless held, reports UPHELD, SEARCH_SYNC
+            opt Not under legal_hold
+                API->>DB: Mark item_images PENDING
+                API->>Purge: Immediate best-effort S3 delete + Cloudflare purge
+            end
+        else Set or release legal hold
+            Admin->>API: POST /v1/admin/items/{id}/legal-hold
+            API->>Purge: Acquire in-process itemLock (blocks concurrent purge)
+            API->>DB: TX: Toggle legal_hold (+ release clears contacts & marks ended images PENDING)
+        else Ban seller account
+            Admin->>API: POST /v1/admin/users/{id}/ban (reason, legalHold?)
+            API->>Purge: If legalHold, lock all seller item IDs in sorted order
+            API->>DB: TX: Lock users row first -> status=BANNED -> revoke sessions -> optional BAN_REVIEW hold -> remove active items -> SEARCH_SYNC -> USER_BANNED log
+            API->>Purge: Immediate purge for any unheld removed items
+        end
+    end
+
+    rect rgb(240, 250, 245)
+        Note over Reporter,Purge: 3. Notice-and-Takedown Register (TD-xxxx)
+        Reporter->>Admin: External email / letter / official order
+        Admin->>API: POST /v1/admin/takedowns (snapshots item_title, rejects PII in reference)
+        API->>DB: TX: INSERT takedown_requests (PENDING) + TAKEDOWN_REQUEST_RECEIVED log
+        Admin->>API: POST /v1/admin/takedowns/{id}/decision (REMOVE or REJECT)
+        API->>DB: TX: Decide once - if REMOVE, set REMOVED_BY_ADMIN (LEGAL_TAKEDOWN), uphold reports, SEARCH_SYNC
+        opt REMOVE and item not under legal_hold
+            API->>Purge: Immediate S3 delete + Cloudflare purge
+        end
+    end
+
+    rect rgb(255, 238, 242)
+        Note over Reporter,Purge: 4. PDPA Account Erasure (DELETE /v1/me)
+        Reporter->>API: DELETE /v1/me (requires session age <= 15m, else 403 REAUTH_REQUIRED)
+        API->>DB: BEGIN TX
+        API->>DB: SELECT users FOR UPDATE (lock user row first)
+        API->>DB: Revoke all sessions, end ACTIVE/UNDER_REVIEW items (keep contacts if legal_hold) + SEARCH_SYNC
+        API->>DB: Mark unheld item_images & current user_avatars PENDING
+        API->>DB: INSERT erasures snapshot (for restore safety)
+        API->>DB: Null user_consents.ip_address, scrub users PII (status=DELETED, google_id=NULL)
+        API->>DB: INSERT access_logs (ACCOUNT_DELETED, CCA logs retained >= 90d)
+        API->>DB: COMMIT
+        API->>Purge: Immediate purge for unheld item_images & user_avatars
+    end

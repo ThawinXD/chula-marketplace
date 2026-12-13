@@ -1,0 +1,53 @@
+%% Chula Dorm Marketplace - Background Workers, Cron Jobs, Backup/Restore, and Deploy Pipeline
+%% Reflects OutboxLoop, PurgeLoop, JobsService, infra/cron/marketplace, backup.sh, restore.sh, and deploy.sh.
+
+flowchart TB
+    subgraph InProcess["In-Process API Workers (WorkerModule, role: app_api)"]
+        OutboxLoop["OutboxLoop (every 2s, batch 50)<br/>FOR UPDATE SKIP LOCKED + 5m lease<br/>Exponential backoff on failure (30s..6h)"]
+        OutboxTopics["Topics:<br/>- SEARCH_SYNC -> Meilisearch upsert/delete<br/>- EMAIL_EXPIRY_REMINDER -> reads email at send<br/>- EMAIL_LISTING_HIDDEN -> reads email at send<br/>- ADMIN_ALERT -> Discord webhook"]
+        PurgeLoop["PurgeLoop (every 10s)<br/>100 item_images + 100 user_avatars<br/>Sorted withItemLocks + skips legal_hold"]
+        PurgeExec["Purge Execution:<br/>1. Garage deleteMany(images)<br/>2. Cloudflare purgeUrls(imgBase/*)<br/>3. Mark PURGED + log IMAGES_PURGED"]
+
+        OutboxLoop --> OutboxTopics
+        PurgeLoop --> PurgeExec
+    end
+
+    subgraph Cron["Host Crontab (Asia/Bangkok) via bin/alert-on-fail"]
+        CronHourly[":05 Hourly (/tmp/mp-hourly.lock)<br/>docker compose exec api node dist/jobs/hourly.js<br/>1. Claim expired-in-grace reminders (batch 200)<br/>2. Claim >72h expired -> PURGED + images PENDING + SEARCH_SYNC"]
+
+        CronNightly["03:30 Nightly (/tmp/mp-nightly.lock)<br/>docker compose run nightly (role: app_owner)<br/>12 Independent Steps:<br/>1. maintain_access_log_partitions() (drop >90d, +2m)<br/>2. Delete expired/revoked(>1d)/idle sessions<br/>3. Delete unheld ended items (>90d)<br/>4. Delete DELETED users & erasures (>90d)<br/>5. Delete analytics_events (>30d)<br/>6. Delete done outbox (>7d)<br/>7. Delete unused non-predefined tags<br/>8. Search reconcile (Meili vs PG -> SEARCH_SYNC)<br/>9. Orphan Garage images (>24h unretained)<br/>10. Health alerts (stuck >=10 tries / outbox >=15m)<br/>11. Delete old decided takedowns (365d)<br/>12. Delete old announcements (>365d)"]
+
+        CronBackup["04:00 Nightly Backup (/tmp/mp-backup.lock, flock -w 600)<br/>pg_dump -> restic (tag: nightly) -> Backblaze B2<br/>restic forget --keep-within 21d --prune --max-unused 0<br/>restic check --read-data-subset=5%"]
+
+        CronErasure[":10,:25,:40,:55 Erasure Backup (flock -n)<br/>Check erasures newer than latest snapshot - 5m<br/>If due: pg_dump -> restic (tag: erasure) -> B2"]
+
+        AlertHook["bin/alert-on-fail<br/>Writes infra/logs/{job}.log locally<br/>Posts job name/status/time to Discord (NO PII)"]
+
+        CronHourly --> AlertHook
+        CronNightly --> AlertHook
+        CronBackup --> AlertHook
+        CronErasure --> AlertHook
+    end
+
+    subgraph OffServer["Off-Server Backup Monitor (GitHub Actions)"]
+        GHA["backup-freshness.yml (07:00 ICT daily)<br/>infra/bin/backup-freshness.sh<br/>Lists B2 snapshots/ with list-only key<br/>Alerts Discord if missing or > 26h old"]
+    end
+
+    subgraph DisasterRecovery["Disaster Recovery (infra/backup/restore.sh)"]
+        Restore1["1. Stop API container"]
+        Restore2["2. TX: Save current public.erasures to TEMP TABLE<br/>DROP SCHEMA public -> pg_restore from restic<br/>Re-insert carried erasures"]
+        Restore3["3. Run nightly dist/jobs/reapply-erasures.js (app_owner)<br/>Re-scrubs users erased after snapshot"]
+        Restore4["4. Run api dist/jobs/reindex.js<br/>Rebuilds Meilisearch from Postgres -> Start API"]
+
+        Restore1 --> Restore2 --> Restore3 --> Restore4
+    end
+
+    subgraph ReleaseDeploy["Release Deployment (infra/bin/deploy.sh {sha})"]
+        Dep1["1. Pull GHCR api & backup images"]
+        Dep2["2. git checkout detached SHA"]
+        Dep3["3. Take pre-deploy restic backup"]
+        Dep4["4. docker compose run migrate (dbmate up as app_owner)"]
+        Dep5["5. Update API_TAG, start api, wait /v1/health<br/>Auto-rollback to previous tag on failure"]
+
+        Dep1 --> Dep2 --> Dep3 --> Dep4 --> Dep5
+    end
