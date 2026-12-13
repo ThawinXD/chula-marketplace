@@ -376,13 +376,13 @@ export class ItemsService {
           changedFields.push('contactLinks');
         }
 
-        if (Object.keys(fieldPatch).length > 0) {
-          await this.itemsRepo.updateFields(tx, itemId, fieldPatch);
-        }
-
         if (normalizedTags !== undefined) {
           await this.tagsRepo.replaceForItem(tx, itemId, normalizedTags);
           changedFields.push('tags');
+        }
+
+        if (changedFields.length > 0) {
+          await this.itemsRepo.updateFields(tx, itemId, fieldPatch);
         }
 
         await this.accessLogsRepo.insert(tx, ctx, 'LISTING_UPDATED', {

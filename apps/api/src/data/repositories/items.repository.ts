@@ -317,7 +317,11 @@ export class ItemsRepository {
     return row ?? null;
   }
 
-  /** Updates mutable fields on a live listing. Never alters expires_at or published_at. */
+  /**
+   * Updates mutable fields on a live listing and always bumps updated_at = NOW()
+   * (including image-only or tag-only edits where `fields` is empty).
+   * Never alters expires_at or published_at.
+   */
   async updateFields(tx: Tx, itemId: string, fields: UpdateItemFieldsInput): Promise<void> {
     const patch: Record<string, unknown> = { updated_at: sql`NOW()` };
     if (fields.title !== undefined) patch['title'] = fields.title;

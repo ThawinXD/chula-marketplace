@@ -1356,4 +1356,109 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       expect(doc['id']).toBe(item.id);
     }
   });
+
+  it('bumps items.updated_at on image-only and tag-only edits so nightly search_reconcile heals missed syncs', async () => {
+    const seller = await createAuthedUser('reconcile-edit-seller');
+    const published = await publishListing(seller.userId, seller.token, {
+      title: 'โต๊ะอ่านหนังสือสำหรับทดสอบ Reconcile Edits',
+      tags: ['initial-tag'],
+    });
+    await app.get(OutboxService).processBatch();
+    await waitForMeiliIdle(search);
+
+    const backdateUpdatedAt = async () => {
+      await owner.query(
+        `UPDATE items SET updated_at = NOW() - INTERVAL '5 days' WHERE id = $1`,
+        [published.id],
+      );
+    };
+
+    const dropPendingSearchSync = async () => {
+      await owner.query(
+        `UPDATE outbox SET done_at = NOW()
+         WHERE done_at IS NULL AND topic = 'SEARCH_SYNC' AND payload->>'itemId' = $1`,
+        [published.id],
+      );
+    };
+
+    // 1. Tag-only edit on an item > 48h old
+    await backdateUpdatedAt();
+    const tagEditRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/items/${published.id}`,
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { tags: ['healed-tag'] },
+    });
+    expect(tagEditRes.statusCode).toBe(200);
+
+    const afterTagRow = await owner.query<{ recent: boolean }>(
+      `SELECT (updated_at > NOW() - INTERVAL '1 minute') AS recent FROM items WHERE id = $1`,
+      [published.id],
+    );
+    expect(afterTagRow.rows[0]!.recent).toBe(true);
+
+    // Simulate failed/missed SEARCH_SYNC task before nightly reconcile runs
+    await dropPendingSearchSync();
+    const beforeTagReconcile = await app.inject({
+      method: 'GET',
+      url: '/v1/items?tags=healed-tag',
+      headers: headers(),
+    });
+    expect(beforeTagReconcile.json().items.some((i: { id: string }) => i.id === published.id)).toBe(false);
+
+    await runCompiledJob('nightly.js');
+    await app.get(OutboxService).processBatch();
+    await waitForMeiliIdle(search);
+
+    const afterTagReconcile = await app.inject({
+      method: 'GET',
+      url: '/v1/items?tags=healed-tag',
+      headers: headers(),
+    });
+    expect(afterTagReconcile.json().items.map((i: { id: string }) => i.id)).toContain(published.id);
+
+    // 2. Image-only edit on an item > 48h old (replacing cover photo)
+    await backdateUpdatedAt();
+    const replacementUpload = await putRawUpload(seller.userId);
+    const imgEditRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/items/${published.id}`,
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { images: [{ uploadId: replacementUpload }] },
+    });
+    expect(imgEditRes.statusCode).toBe(200);
+    const newCoverUrl = imgEditRes.json().coverImageBaseUrl as string;
+    expect(newCoverUrl).not.toBe('');
+
+    const afterImgRow = await owner.query<{ recent: boolean }>(
+      `SELECT (updated_at > NOW() - INTERVAL '1 minute') AS recent FROM items WHERE id = $1`,
+      [published.id],
+    );
+    expect(afterImgRow.rows[0]!.recent).toBe(true);
+
+    await dropPendingSearchSync();
+    const beforeImgReconcile = await app.inject({
+      method: 'GET',
+      url: '/v1/items?tags=healed-tag',
+      headers: headers(),
+    });
+    const beforeDoc = (beforeImgReconcile.json().items as Array<{ id: string; coverImageBaseUrl: string }>).find(
+      (i) => i.id === published.id,
+    );
+    expect(beforeDoc?.coverImageBaseUrl).not.toBe(newCoverUrl);
+
+    await runCompiledJob('nightly.js');
+    await app.get(OutboxService).processBatch();
+    await waitForMeiliIdle(search);
+
+    const afterImgReconcile = await app.inject({
+      method: 'GET',
+      url: '/v1/items?tags=healed-tag',
+      headers: headers(),
+    });
+    const afterDoc = (afterImgReconcile.json().items as Array<{ id: string; coverImageBaseUrl: string }>).find(
+      (i) => i.id === published.id,
+    );
+    expect(afterDoc?.coverImageBaseUrl).toBe(newCoverUrl);
+  });
 });
