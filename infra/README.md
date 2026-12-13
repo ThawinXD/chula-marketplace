@@ -300,9 +300,9 @@ It fills in this checkout's path and your user, so the checkout can live anywher
 | When | Job | Lock |
 | :--- | :--- | :--- |
 | 04:00 | `backup`: the nightly backup, prune and check | `/tmp/mp-backup.lock` |
-| Every 15 minutes | `erasure-backup`: a backup only if an account was erased since the newest snapshot | `/tmp/mp-backup.lock` |
+| Every 15 minutes (`:10, :25, :40, :55`) | `erasure-backup`: a backup only if an account was erased since the newest snapshot | `/tmp/mp-backup.lock` |
 
-`flock -n` skips a run while another holds its lock, so an erasure run never overlaps the nightly backup. The hourly and nightly API jobs are in the file, commented out until the API exists.
+`erasure-backup` runs off the hour with `flock -n` so it skips while the nightly backup holds the lock; the nightly backup uses `flock -w 600` so it waits for an in-flight `:55` erasure run instead of skipping the night's backup. The hourly and nightly API jobs are in the file, commented out until the API exists.
 
 **Alerts.** Each job runs under `bin/alert-on-fail`:
 * It writes the job's output to `logs/<job>.log`, for the latest run, and a failed run's also to `logs/<job>.failed.log`. `logs/` is readable only by you, because output can hold personal data.
