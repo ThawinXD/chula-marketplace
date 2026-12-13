@@ -1,8 +1,33 @@
 import { INDEX_SETTINGS, INDEX_UID } from '@chula-marketplace/search';
 import { Inject, Injectable } from '@nestjs/common';
-import { Meilisearch, type SearchParams, type SearchResponse } from 'meilisearch';
+import {
+  Meilisearch,
+  type EnqueuedTaskPromise,
+  type SearchParams,
+  type SearchResponse,
+  type Task,
+  type WaitOptions,
+} from 'meilisearch';
 import type { Config } from '../../common/config.ts';
 import { CONFIG } from '../../common/tokens.ts';
+
+const REINDEX_TASK_WAIT_OPTIONS: WaitOptions = { timeout: 120_000, interval: 50 };
+const DELETE_BATCH_SIZE = 1000;
+
+async function waitForTaskSuccess(
+  taskPromise: Pick<EnqueuedTaskPromise, 'waitTask'>,
+  action: string,
+  allowedErrorCodes: readonly string[] = [],
+  waitOptions: WaitOptions = REINDEX_TASK_WAIT_OPTIONS,
+): Promise<Task> {
+  const task = await taskPromise.waitTask(waitOptions);
+  if (task.status === 'succeeded') return task;
+  const errorCode = task.error?.code;
+  if (errorCode && allowedErrorCodes.includes(errorCode)) return task;
+  throw new Error(
+    `Meilisearch ${action} task ${task.uid} finished with status "${task.status}": ${JSON.stringify(task.error)}`,
+  );
+}
 
 export interface SearchDocument {
   id: string;
@@ -83,7 +108,9 @@ export class SearchAdapter {
 
   async deleteDocuments(itemIds: readonly string[]): Promise<void> {
     if (itemIds.length === 0) return;
-    await this.writeClient.index(INDEX_UID).deleteDocuments([...itemIds]);
+    for (let i = 0; i < itemIds.length; i += DELETE_BATCH_SIZE) {
+      await this.writeClient.index(INDEX_UID).deleteDocuments(itemIds.slice(i, i + DELETE_BATCH_SIZE));
+    }
   }
 
   /** Pages through every document ID currently indexed in Meilisearch (used by nightly reconcile). */
@@ -110,40 +137,96 @@ export class SearchAdapter {
    * - When MEILI_MASTER_KEY is present: creates `items_new`, applies canonical settings, loads
    *   all live documents in batches, atomically swaps `items` <-> `items_new`, and deletes `items_new`.
    * - When only MEILI_WRITE_KEY is available (e.g. inside the `api` container): updates settings,
-   *   clears `items`, and reloads all live documents in batches.
+   *   snapshots existing IDs, upserts all live documents in batches, and then deletes only stale IDs
+   *   so the live index is never emptied during rebuild or left truncated on mid-rebuild failure.
    */
   async rebuildIndex(batches: AsyncIterable<SearchDocument[]>): Promise<number> {
     if (this.masterKey) {
       const adminClient = new Meilisearch({ host: this.meiliUrl, apiKey: this.masterKey });
       const tempUid = `${INDEX_UID}_new`;
 
-      await adminClient.createIndex(INDEX_UID, { primaryKey: 'id' }).waitTask();
-      await adminClient.deleteIndex(tempUid).waitTask();
-      await adminClient.createIndex(tempUid, { primaryKey: 'id' }).waitTask();
+      await waitForTaskSuccess(
+        adminClient.createIndex(INDEX_UID, { primaryKey: 'id' }),
+        `createIndex(${INDEX_UID})`,
+        ['index_already_exists'],
+      );
+      await waitForTaskSuccess(
+        adminClient.deleteIndex(tempUid),
+        `deleteIndex(${tempUid})`,
+        ['index_not_found'],
+      );
+      await waitForTaskSuccess(
+        adminClient.createIndex(tempUid, { primaryKey: 'id' }),
+        `createIndex(${tempUid})`,
+      );
 
-      const tempIndex = adminClient.index(tempUid);
-      await tempIndex.updateSettings(INDEX_SETTINGS).waitTask();
+      let swapped = false;
+      try {
+        const tempIndex = adminClient.index(tempUid);
+        await waitForTaskSuccess(
+          tempIndex.updateSettings(INDEX_SETTINGS),
+          `updateSettings(${tempUid})`,
+        );
 
-      let totalDocs = 0;
-      for await (const batch of batches) {
-        if (batch.length === 0) continue;
-        await tempIndex.addDocuments(batch, { primaryKey: 'id' }).waitTask();
-        totalDocs += batch.length;
+        let totalDocs = 0;
+        for await (const batch of batches) {
+          if (batch.length === 0) continue;
+          await waitForTaskSuccess(
+            tempIndex.addDocuments(batch, { primaryKey: 'id' }),
+            `addDocuments(${tempUid})`,
+          );
+          totalDocs += batch.length;
+        }
+
+        await waitForTaskSuccess(
+          adminClient.swapIndexes([{ indexes: [INDEX_UID, tempUid], rename: false }]),
+          `swapIndexes(${INDEX_UID}, ${tempUid})`,
+        );
+        swapped = true;
+
+        await waitForTaskSuccess(
+          adminClient.deleteIndex(tempUid),
+          `deleteIndex(${tempUid})`,
+          ['index_not_found'],
+        );
+        return totalDocs;
+      } catch (error) {
+        if (!swapped) {
+          await adminClient
+            .deleteIndex(tempUid)
+            .waitTask(REINDEX_TASK_WAIT_OPTIONS)
+            .catch(() => undefined);
+        }
+        throw error;
       }
-
-      await adminClient.swapIndexes([{ indexes: [INDEX_UID, tempUid], rename: false }]).waitTask();
-      await adminClient.deleteIndex(tempUid).waitTask();
-      return totalDocs;
     }
 
     const index = this.writeClient.index(INDEX_UID);
-    await index.updateSettings(INDEX_SETTINGS).waitTask();
-    await index.deleteAllDocuments().waitTask();
+    await waitForTaskSuccess(index.updateSettings(INDEX_SETTINGS), `updateSettings(${INDEX_UID})`);
+
+    // Snapshot indexed IDs before upserting so concurrent publishes aren't removed,
+    // and defer stale-document deletion until every live batch has succeeded.
+    const existingIds = await this.listAllDocumentIds();
+    const liveIds = new Set<string>();
     let totalDocs = 0;
     for await (const batch of batches) {
       if (batch.length === 0) continue;
-      await index.addDocuments(batch, { primaryKey: 'id' }).waitTask();
+      await waitForTaskSuccess(
+        index.addDocuments(batch, { primaryKey: 'id' }),
+        `addDocuments(${INDEX_UID})`,
+      );
+      for (const doc of batch) {
+        liveIds.add(doc.id);
+      }
       totalDocs += batch.length;
+    }
+
+    const staleIds = [...new Set(existingIds)].filter((id) => !liveIds.has(id));
+    for (let i = 0; i < staleIds.length; i += DELETE_BATCH_SIZE) {
+      await waitForTaskSuccess(
+        index.deleteDocuments(staleIds.slice(i, i + DELETE_BATCH_SIZE)),
+        `deleteDocuments(${INDEX_UID})`,
+      );
     }
     return totalDocs;
   }

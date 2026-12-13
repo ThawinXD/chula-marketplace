@@ -1147,6 +1147,76 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
     expect(after.json().items.map((i: { id: string }) => i.id)).toContain(liveItem.id);
   });
 
+  it('runs compiled dist/jobs/reindex.js in write-key mode (no MEILI_MASTER_KEY) without wiping existing live docs', async () => {
+    const seller = await createAuthedUser('reindex-writekey-seller');
+    const keptItem = await publishListing(seller.userId, seller.token, {
+      title: 'โคมไฟตั้งโต๊ะสำหรับทดสอบ WriteKey Keep',
+    });
+    const missingItem = await publishListing(seller.userId, seller.token, {
+      title: 'พัดลมตั้งโต๊ะสำหรับทดสอบ WriteKey Missing',
+    });
+    await app.get(OutboxService).processBatch();
+    await waitForMeiliIdle(search);
+
+    // Simulate drift: delete one live listing from Meilisearch and inject a stale document not in Postgres.
+    const staleId = randomUUID();
+    const writer = search.client(search.writeKey).index(INDEX_UID);
+    await writer.deleteDocument(missingItem.id).waitTask();
+    await writer
+      .addDocuments([
+        {
+          id: staleId,
+          title: 'สินค้าเก่าที่ถูกลบไปแล้ว Ghost',
+          description: '',
+          tags: [],
+          priceThb: 999,
+          categoryId: 2,
+          dormBuildingId: 1,
+          status: 'ACTIVE',
+          expiresAtUnix: Math.floor(Date.now() / 1000) + 86_400,
+          publishedAtUnix: Math.floor(Date.now() / 1000),
+          sellerVerified: true,
+          coverImageBaseUrl: `http://${storage.imgHost}/items/${staleId}/${randomUUID()}`,
+        },
+      ])
+      .waitTask();
+
+    // Production containers omit MEILI_MASTER_KEY and rely solely on MEILI_WRITE_KEY.
+    await runCompiledJob('reindex.js', { MEILI_MASTER_KEY: '' });
+
+    const [keptRes, missingRes, staleRes] = await Promise.all([
+      app.inject({
+        method: 'GET',
+        url: `/v1/items?q=${encodeURIComponent('WriteKey Keep')}`,
+        headers: headers(),
+      }),
+      app.inject({
+        method: 'GET',
+        url: `/v1/items?q=${encodeURIComponent('WriteKey Missing')}`,
+        headers: headers(),
+      }),
+      app.inject({
+        method: 'GET',
+        url: `/v1/items?q=${encodeURIComponent('Ghost')}`,
+        headers: headers(),
+      }),
+    ]);
+
+    expect(keptRes.json().items.map((i: { id: string }) => i.id)).toContain(keptItem.id);
+    expect(missingRes.json().items.map((i: { id: string }) => i.id)).toContain(missingItem.id);
+    expect(staleRes.json().items.map((i: { id: string }) => i.id)).not.toContain(staleId);
+
+    const remainingIds = (
+      await search.client(search.writeKey).index<{ id: string }>(INDEX_UID).getDocuments({
+        fields: ['id'],
+        limit: 1000,
+      })
+    ).results.map((d) => d.id);
+    expect(remainingIds).toContain(keptItem.id);
+    expect(remainingIds).toContain(missingItem.id);
+    expect(remainingIds).not.toContain(staleId);
+  });
+
   it('runs compiled dist/jobs/reapply-erasures.js after a simulated backup restore', async () => {
     const restoredUser = await createAuthedUser('restored-erased-user');
     const restoredItem = await publishListing(restoredUser.userId, restoredUser.token, {

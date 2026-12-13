@@ -35,15 +35,25 @@ function isNotFound(error: unknown): boolean {
   return error instanceof MeilisearchApiError && error.response.status === 404;
 }
 
+const SETUP_TASK_WAIT_OPTIONS = { timeout: 120_000, interval: 50 };
+
 /** Runs with a client holding the master key. Returns the values of the API's two keys. */
 export async function setupSearch(master: Meilisearch): Promise<SearchKeys> {
   try {
     await master.getIndex(INDEX_UID);
   } catch (error) {
     if (!isNotFound(error)) throw error;
-    await master.createIndex(INDEX_UID, { primaryKey: 'id' }).waitTask();
+    const createTask = await master
+      .createIndex(INDEX_UID, { primaryKey: 'id' })
+      .waitTask(SETUP_TASK_WAIT_OPTIONS);
+    if (createTask.status !== 'succeeded') {
+      throw new Error(`Creating index "${INDEX_UID}" failed: ${JSON.stringify(createTask.error)}`);
+    }
   }
-  const task = await master.index(INDEX_UID).updateSettings(INDEX_SETTINGS).waitTask();
+  const task = await master
+    .index(INDEX_UID)
+    .updateSettings(INDEX_SETTINGS)
+    .waitTask(SETUP_TASK_WAIT_OPTIONS);
   if (task.status !== 'succeeded') {
     throw new Error(`Applying settings.json failed: ${JSON.stringify(task.error)}`);
   }
