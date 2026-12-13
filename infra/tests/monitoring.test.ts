@@ -143,9 +143,8 @@ describe('install-cron.sh', () => {
     expect(result.exitCode, result.output).toBe(0);
     const jobs = result.stdout.split('\n').filter((line) => /^[0-9*]/.test(line));
     expect(jobs).toHaveLength(2);
-    for (const line of jobs) {
-      expect(line).toMatch(new RegExp(`^(\\S+ +){5}root +cd ${checkout} && flock -n /tmp/mp-backup.lock bash bin/alert-on-fail `));
-    }
+    expect(jobs[0]).toMatch(new RegExp(`^0 +4 +\\* +\\* +\\* +root +cd ${checkout} && flock -w 600 /tmp/mp-backup.lock bash bin/alert-on-fail backup `));
+    expect(jobs[1]).toMatch(new RegExp(`^10,25,40,55 +\\* +\\* +\\* +\\* +root +cd ${checkout} && flock -n /tmp/mp-backup.lock bash bin/alert-on-fail erasure-backup `));
     expect(result.stdout).not.toContain('/srv/marketplace/infra');
     expect(result.stdout).toMatch(/^# 5 .* deploy /m);                // commented lines stay as they are
   });
