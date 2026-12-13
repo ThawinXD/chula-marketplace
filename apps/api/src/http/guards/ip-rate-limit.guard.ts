@@ -6,7 +6,7 @@ import type { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 import { AppError } from '../../common/app-error.ts';
 import type { Limiters } from '../../common/limiters.ts';
 import { LIMITERS } from '../../common/tokens.ts';
-import { RateBucket } from '../decorators.ts';
+import { RateBucket, SkipGlobalRateLimitMeta } from '../decorators.ts';
 import type { ApiRequest } from '../request.types.ts';
 
 export async function consumeRateLimit(
@@ -25,8 +25,9 @@ export async function consumeRateLimit(
 }
 
 /**
- * Step 4 of the request pipeline: consumes the global server-protection bucket and,
- * for non-server-render requests on IP-limited routes, the route's per-IP bucket.
+ * Step 4 of the request pipeline: consumes the global server-protection bucket (unless
+ * skipped via @SkipGlobalRateLimit) and, for non-server-render requests on IP-limited routes,
+ * the route's per-IP bucket.
  */
 @Injectable()
 export class IpRateLimitGuard implements CanActivate {
@@ -40,7 +41,13 @@ export class IpRateLimitGuard implements CanActivate {
     const req = http.getRequest<ApiRequest>();
     const reply = http.getResponse<FastifyReply>();
 
-    await consumeRateLimit(this.limiters.global, 'all', reply);
+    const skipGlobal = this.reflector.getAllAndOverride(SkipGlobalRateLimitMeta, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!skipGlobal) {
+      await consumeRateLimit(this.limiters.global, 'all', reply);
+    }
 
     const bucket = this.reflector.get(RateBucket, context.getHandler());
     if (!bucket || !IP_RATE_BUCKETS.has(bucket) || !req.client) {

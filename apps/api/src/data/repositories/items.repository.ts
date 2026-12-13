@@ -771,12 +771,13 @@ export class ItemsRepository {
     return res.rows;
   }
 
-  /** Reads a batch of live listings for full Meilisearch reindex. */
+  /** Reads a batch of live listings using keyset pagination for full Meilisearch reindex. */
   async listLiveSearchDocsBatch(
     db: Executor,
     limit: number,
-    offset: number,
+    afterId?: string,
   ): Promise<SearchDocRow[]> {
+    const afterClause = afterId ? sql`AND i.id > ${afterId}::uuid` : sql``;
     const result = await sql<SearchDocRow>`
       SELECT i.id,
              i.title,
@@ -800,9 +801,10 @@ export class ItemsRepository {
       LEFT JOIN tags t ON t.id = it.tag_id
       WHERE i.status = 'ACTIVE'
         AND i.expires_at > NOW()
+        ${afterClause}
       GROUP BY i.id, u.is_chula_verified
       ORDER BY i.id ASC
-      LIMIT ${limit} OFFSET ${offset}
+      LIMIT ${limit}
     `.execute(db);
     return result.rows;
   }

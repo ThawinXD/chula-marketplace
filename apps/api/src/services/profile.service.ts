@@ -24,6 +24,7 @@ import {
 } from '../data/repositories/users.repository.ts';
 import { ImagesService } from './images.service.ts';
 import { PurgeService } from './purge.service.ts';
+import { assertActiveUser } from './user-assertions.ts';
 
 @Injectable()
 export class ProfileService {
@@ -91,7 +92,8 @@ export class ProfileService {
     }
 
     await this.db.transaction().execute(async (tx) => {
-      await this.usersRepo.lockForUpdate(tx, userId);
+      const user = await this.usersRepo.findForUpdateWithStatus(tx, userId);
+      assertActiveUser(user);
       await this.usersRepo.updateProfile(tx, userId, patch);
       await this.accessLogsRepo.insert(tx, ctx, 'PROFILE_UPDATED', {
         targetId: userId,
@@ -106,10 +108,12 @@ export class ProfileService {
     const userId = ctx.actor!.userId;
     const processed = await this.imagesService.processAvatar(userId, uploadId);
 
+    let replacedAvatarIds: string[];
     try {
-      const replacedAvatarIds = await this.db.transaction().execute(async (tx) => {
+      replacedAvatarIds = await this.db.transaction().execute(async (tx) => {
         // Lock user row first so concurrent avatar uploads serialize cleanly.
-        await this.usersRepo.lockForUpdate(tx, userId);
+        const user = await this.usersRepo.findForUpdateWithStatus(tx, userId);
+        assertActiveUser(user);
         const oldIds = await this.avatarsRepo.markCurrentPending(tx, userId);
         await this.avatarsRepo.insert(tx, {
           id: processed.avatarId,
@@ -119,33 +123,34 @@ export class ProfileService {
         await this.accessLogsRepo.insert(tx, ctx, 'AVATAR_CHANGED', { targetId: userId });
         return oldIds;
       });
-
-      // Best-effort delete raw upload after commit.
-      void this.storage
-        .deleteMany(BUCKETS.uploads, [`${userId}/${uploadId}`])
-        .catch((error) => {
-          this.logger.warn(
-            { err: error instanceof Error ? error.message : String(error), userId },
-            'Best-effort deletion of raw avatar upload failed',
-          );
-        });
-
-      for (const oldId of replacedAvatarIds) {
-        await this.purgeService.purgeAvatarNow(oldId);
-      }
-
-      return this.buildResponse(userId);
     } catch (error) {
       void this.storage.deleteMany(BUCKETS.images, [processed.objectKey]).catch(() => undefined);
       throw error;
     }
+
+    // Best-effort delete raw upload after commit.
+    void this.storage
+      .deleteMany(BUCKETS.uploads, [`${userId}/${uploadId}`])
+      .catch((error) => {
+        this.logger.warn(
+          { err: error instanceof Error ? error.message : String(error), userId },
+          'Best-effort deletion of raw avatar upload failed',
+        );
+      });
+
+    for (const oldId of replacedAvatarIds) {
+      await this.purgeService.purgeAvatarNow(oldId);
+    }
+
+    return this.buildResponse(userId);
   }
 
   async removeAvatar(ctx: RequestContext): Promise<ProfileMutationResponse> {
     const userId = ctx.actor!.userId;
 
     const replacedAvatarIds = await this.db.transaction().execute(async (tx) => {
-      await this.usersRepo.lockForUpdate(tx, userId);
+      const user = await this.usersRepo.findForUpdateWithStatus(tx, userId);
+      assertActiveUser(user);
       const oldIds = await this.avatarsRepo.markCurrentPending(tx, userId);
       if (oldIds.length > 0) {
         await this.accessLogsRepo.insert(tx, ctx, 'AVATAR_REMOVED', { targetId: userId });

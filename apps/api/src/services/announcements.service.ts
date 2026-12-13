@@ -1,16 +1,17 @@
 import type { Db } from '@chula-marketplace/db';
 import {
+  announcementPhaseOf,
   LIMITS,
   type AdminAnnouncement,
   type Announcement,
   type AnnouncementPatchRequest,
-  type AnnouncementPhase,
   type AnnouncementRequest,
 } from '@chula-marketplace/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../common/app-error.ts';
 import type { RequestContext } from '../common/request-context.ts';
 import { DB } from '../common/tokens.ts';
+import { isPgError, PG_EXCLUSION_VIOLATION } from '../data/db-errors.ts';
 import { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import {
   AnnouncementsRepository,
@@ -21,22 +22,7 @@ const MAX_PAST_START_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
 
 function isPgExclusionViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === '23P01'
-  );
-}
-
-function announcementPhaseOf(
-  row: Pick<AdminAnnouncementRow, 'startsAt' | 'endsAt' | 'cancelledAt'>,
-  now: Date = new Date(),
-): AnnouncementPhase {
-  if (row.cancelledAt !== null) return 'CANCELLED';
-  if (row.startsAt > now) return 'SCHEDULED';
-  if (row.endsAt > now) return 'LIVE';
-  return 'ENDED';
+  return isPgError(error) && error.code === PG_EXCLUSION_VIOLATION;
 }
 
 function toAdminAnnouncement(row: AdminAnnouncementRow, now: Date = new Date()): AdminAnnouncement {
@@ -136,18 +122,19 @@ export class AnnouncementsService {
   ): Promise<AdminAnnouncement> {
     try {
       const updated = await this.db.transaction().execute(async (tx) => {
-        const existing = await this.announcementsRepo.findForUpdate(tx, id);
-        if (!existing) {
+        const found = await this.announcementsRepo.findForUpdate(tx, id);
+        if (!found) {
           throw new AppError('NOT_FOUND');
         }
-        if (announcementPhaseOf(existing) !== 'SCHEDULED') {
+        const { row: existing, now: dbNow } = found;
+        if (announcementPhaseOf(existing, dbNow) !== 'SCHEDULED') {
           throw new AppError('INVALID_STATE');
         }
 
         const startsAt = req.startsAt !== undefined ? new Date(req.startsAt) : existing.startsAt;
         const endsAt = req.endsAt !== undefined ? new Date(req.endsAt) : existing.endsAt;
 
-        if (req.startsAt !== undefined && startsAt.getTime() < Date.now() - MAX_PAST_START_MS) {
+        if (req.startsAt !== undefined && startsAt.getTime() < dbNow.getTime() - MAX_PAST_START_MS) {
           throw new AppError('VALIDATION_FAILED', { fields: { startsAt: 'TOO_FAR_IN_PAST' } });
         }
         if (endsAt.getTime() <= startsAt.getTime()) {
@@ -199,12 +186,13 @@ export class AnnouncementsService {
   async end(ctx: RequestContext, id: string): Promise<AdminAnnouncement> {
     const adminId = ctx.actor!.userId;
     const ended = await this.db.transaction().execute(async (tx) => {
-      const existing = await this.announcementsRepo.findForUpdate(tx, id);
-      if (!existing) {
+      const found = await this.announcementsRepo.findForUpdate(tx, id);
+      if (!found) {
         throw new AppError('NOT_FOUND');
       }
+      const { row: existing, now: dbNow } = found;
 
-      const phase = announcementPhaseOf(existing);
+      const phase = announcementPhaseOf(existing, dbNow);
       if (phase !== 'LIVE' && phase !== 'SCHEDULED') {
         throw new AppError('INVALID_STATE');
       }

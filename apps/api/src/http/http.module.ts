@@ -51,8 +51,8 @@ export const HTTP_CONTROLLERS = [
     { provide: APP_GUARD, useExisting: ClientContextGuard },
     { provide: APP_GUARD, useExisting: IpRateLimitGuard },
     { provide: APP_GUARD, useExisting: SessionGuard },
-    { provide: APP_GUARD, useExisting: UserRateLimitGuard },
     { provide: APP_GUARD, useExisting: PolicyGateGuard },
+    { provide: APP_GUARD, useExisting: UserRateLimitGuard },
     { provide: APP_FILTER, useExisting: AppErrorFilter },
   ],
 })

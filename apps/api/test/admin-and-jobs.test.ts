@@ -586,6 +586,43 @@ describe('admin RBAC and moderation workflows', () => {
     );
     expect(live1After.rows[0]).toEqual({ legal_hold: false, contact_links: null });
   });
+
+  it('upholds open reports on removed listings when banning a seller so none remain stuck in OPEN queue', async () => {
+    const admin = await createAuthedUser('ban-report-admin', { role: 'ADMIN' });
+    const seller = await createAuthedUser('ban-report-seller');
+    const reporter = await createAuthedUser('ban-report-reporter');
+    const item = await publishListing(seller.userId, seller.token, { title: 'Banned Seller Reported Item' });
+
+    const repRes = await app.inject({
+      method: 'POST',
+      url: `/v1/items/${item.id}/reports`,
+      headers: headers({ authorization: `Session ${reporter.token}` }),
+      payload: { reason: 'SCAM' },
+    });
+    expect(repRes.statusCode).toBe(201);
+
+    const banRes = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/users/${seller.userId}/ban`,
+      headers: headers({ authorization: `Session ${admin.token}` }),
+      payload: { reason: 'SCAM' },
+    });
+    expect(banRes.statusCode).toBe(200);
+
+    const openQueue = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/reports?status=OPEN',
+      headers: headers({ authorization: `Session ${admin.token}` }),
+    });
+    expect(openQueue.statusCode).toBe(200);
+    expect(openQueue.json().open.some((g: { itemId: string }) => g.itemId === item.id)).toBe(false);
+
+    const reportStatus = await owner.query<{ status: string; resolved_by: string | null }>(
+      `SELECT status, resolved_by FROM reports WHERE item_id = $1`,
+      [item.id],
+    );
+    expect(reportStatus.rows[0]).toEqual({ status: 'UPHELD', resolved_by: admin.userId });
+  });
 });
 
 describe('takedown register, announcements, and audited access logs', () => {
@@ -971,6 +1008,29 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       `INSERT INTO erasures (user_id, erased_at) VALUES ($1, NOW() - INTERVAL '95 days')`,
       [oldDeletedUser],
     );
+
+    // Old DELETED user who still owns a legal-held listing must NOT be deleted (nor cascade-delete held evidence)
+    const oldHeldDeletedUser = randomUUID();
+    const heldDeletedUserItemId = randomUUID();
+    const heldDeletedUserImageId = randomUUID();
+    const heldImageKey = `items/${heldDeletedUserItemId}/${heldDeletedUserImageId}-full.webp`;
+    const heldThumbKey = `items/${heldDeletedUserItemId}/${heldDeletedUserImageId}-thumb.webp`;
+    await owner.query(
+      `INSERT INTO users (id, status, deleted_at) VALUES ($1, 'DELETED', NOW() - INTERVAL '120 days')`,
+      [oldHeldDeletedUser],
+    );
+    await owner.query(
+      `INSERT INTO items (id, seller_id, category_id, title, price_thb, status, expires_at, ended_at, legal_hold, legal_hold_reason, legal_hold_since, contact_links)
+       VALUES ($1, $2, 1, 'Held Evidence Of Erased User', 500, 'REMOVED', NOW() - INTERVAL '130 days', NOW() - INTERVAL '120 days', TRUE, 'POLICE_REPORT', NOW(), '{"line":"https://line.me/ti/p/~held"}')`,
+      [heldDeletedUserItemId, oldHeldDeletedUser],
+    );
+    await owner.query(
+      `INSERT INTO item_images (id, item_id, object_key, thumb_key, width, height, display_order)
+       VALUES ($1, $2, $3, $4, 320, 240, 1)`,
+      [heldDeletedUserImageId, heldDeletedUserItemId, heldImageKey, heldThumbKey],
+    );
+    await app.get(StorageAdapter).put(BUCKETS.images, heldImageKey, sampleJpeg, 'image/webp');
+    await app.get(StorageAdapter).put(BUCKETS.images, heldThumbKey, sampleJpeg, 'image/webp');
     await owner.query(
       `INSERT INTO analytics_events (event_type, metadata, created_at) VALUES ('SEARCH_PERFORMED', '{}', NOW() - INTERVAL '40 days')`,
     );
@@ -1011,6 +1071,14 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       [oldDeletedUser],
     );
     expect(remainingErased.rows[0]!.count).toBe(0);
+
+    const preservedHeldUserAndItem = await owner.query<{ userCount: number; itemCount: number }>(
+      `SELECT (SELECT COUNT(*)::int FROM users WHERE id = $1) AS "userCount",
+              (SELECT COUNT(*)::int FROM items WHERE id = $2 AND legal_hold) AS "itemCount"`,
+      [oldHeldDeletedUser, heldDeletedUserItemId],
+    );
+    expect(preservedHeldUserAndItem.rows[0]).toEqual({ userCount: 1, itemCount: 1 });
+    expect(await s3Exists(storage, BUCKETS.images, heldImageKey)).toBe(true);
 
     const orphanTag = await owner.query<{ count: number }>(
       `SELECT COUNT(*)::int AS count FROM tags WHERE name = 'orphan-nightly-tag'`,
@@ -1135,5 +1203,87 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
 
     // Ensure OutboxService cleans Meilisearch cleanly too
     await app.get(OutboxService).processBatch();
+
+    // Re-running reapply-erasures (as app_owner) when all erasures are already DELETED reports 0 reapplied users
+    const ownerApp = await createApp(
+      makeConfig(database, storage, search, {
+        DATABASE_URL: database.url,
+        RUN_STARTUP_CHECKS: 'false',
+      }),
+    );
+    try {
+      const rerun = await ownerApp.get(JobsService).runReapplyErasures();
+      expect(rerun.reappliedUserIds).toEqual([]);
+    } finally {
+      await ownerApp.close();
+    }
+  });
+
+  it('caps outbox and purge retry backoff without Postgres interval/smallint overflow at high attempt counts', async () => {
+    const seller = await createAuthedUser('backoff-overflow-seller');
+    const item = await publishListing(seller.userId, seller.token, { title: 'Backoff Overflow Item' });
+    const imgId = item.images[0]!.id;
+
+    // Force high attempt counts that previously overflowed POWER(2, attempts) * INTERVAL and SMALLINT
+    await owner.query(
+      `UPDATE item_images
+       SET purge_status = 'PENDING', purge_attempts = 40, next_attempt_at = NOW()
+       WHERE id = $1`,
+      [imgId],
+    );
+    const outboxInsert = await owner.query<{ id: string }>(
+      `INSERT INTO outbox (topic, payload, attempts, next_attempt_at)
+       VALUES ('ADMIN_ALERT', '{"kind":"TEST","message":"x"}', 32767, NOW())
+       RETURNING id::text AS id`,
+    );
+    const outboxId = outboxInsert.rows[0]!.id;
+
+    const brokenApp = await createApp(
+      makeConfig(database, storage, search, {
+        S3_INTERNAL_ENDPOINT: 'http://127.0.0.1:1',
+        ADMIN_ALERT_WEBHOOK_URL: 'http://127.0.0.1:1',
+        RUN_STARTUP_CHECKS: 'false',
+      }),
+    );
+    try {
+      await expect(brokenApp.get(PurgeService).processBatch()).resolves.toMatchObject({ images: 1 });
+      await expect(brokenApp.get(OutboxService).processBatch()).resolves.toBeGreaterThanOrEqual(1);
+    } finally {
+      await brokenApp.close();
+    }
+
+    const imgRow = await owner.query<{ purge_attempts: number; next_attempt_at: Date }>(
+      `SELECT purge_attempts, next_attempt_at FROM item_images WHERE id = $1`,
+      [imgId],
+    );
+    expect(imgRow.rows[0]!.purge_attempts).toBe(41);
+    expect(imgRow.rows[0]!.next_attempt_at.getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+
+    const outboxRow = await owner.query<{ attempts: number; next_attempt_at: Date }>(
+      `SELECT attempts, next_attempt_at FROM outbox WHERE id = $1`,
+      [outboxId],
+    );
+    expect(outboxRow.rows[0]!.attempts).toBe(32767);
+    expect(outboxRow.rows[0]!.next_attempt_at.getTime()).toBeGreaterThan(Date.now() + 5 * 3_600_000);
+
+    await owner.query(`DELETE FROM outbox WHERE id = $1`, [outboxId]);
+    await owner.query(`UPDATE item_images SET next_attempt_at = NOW() WHERE id = $1`, [imgId]);
+    await app.get(PurgeService).processBatch();
+  });
+
+  it('reindexes multiple batches via keyset pagination in JobsService.runReindex', async () => {
+    const seller = await createAuthedUser('keyset-reindex-seller');
+    const a = await publishListing(seller.userId, seller.token, { title: 'Keyset Item Alpha' });
+    const b = await publishListing(seller.userId, seller.token, { title: 'Keyset Item Beta' });
+    const c = await publishListing(seller.userId, seller.token, { title: 'Keyset Item Gamma' });
+
+    const { indexed } = await app.get(JobsService).runReindex(1);
+    expect(indexed).toBeGreaterThanOrEqual(3);
+    await waitForMeiliIdle(search);
+
+    for (const item of [a, b, c]) {
+      const doc = await search.client(search.masterKey).index(INDEX_UID).getDocument(item.id);
+      expect(doc['id']).toBe(item.id);
+    }
   });
 });

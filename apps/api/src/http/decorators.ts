@@ -16,6 +16,10 @@ export const RateBucket = Reflector.createDecorator<Exclude<RateBucketName, 'glo
 export const PolicyExemptMeta = Reflector.createDecorator<boolean>();
 export const PolicyExempt = () => PolicyExemptMeta(true);
 
+/** Exempts routes (such as Docker /v1/health probes) from the global server rate-limit bucket. */
+export const SkipGlobalRateLimitMeta = Reflector.createDecorator<boolean>();
+export const SkipGlobalRateLimit = () => SkipGlobalRateLimitMeta(true);
+
 /** Extracts the plain RequestContext attached by the request guards. */
 export const Ctx = createParamDecorator((_data: unknown, context: ExecutionContext): RequestContext => {
   const req = context.switchToHttp().getRequest<ApiRequest>();

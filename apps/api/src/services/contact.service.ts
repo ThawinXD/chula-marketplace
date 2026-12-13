@@ -15,6 +15,8 @@ import { ItemsRepository } from '../data/repositories/items.repository.ts';
 
 @Injectable()
 export class ContactService {
+  private readonly revealLocks = new Map<string, Promise<unknown>>();
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
@@ -64,55 +66,71 @@ export class ContactService {
    * Reveals seller contact links. The seller's own listing is neither counted nor logged;
    * a repeat within 24 hours of a counted reveal is logged with metadata.repeat and free;
    * all other reveals consume 1 point from the per-user daily contact bucket.
+   * Serialized per (userId, itemId) so concurrent reveal calls never double-charge points.
    */
   async reveal(ctx: RequestContext, itemId: string): Promise<ContactReveal> {
     const userId = ctx.actor!.userId;
-    const item = await this.itemsRepo.findLiveContactById(this.db, itemId);
-    if (!item) {
-      throw new AppError('NOT_FOUND');
-    }
+    return this.withRevealLock(`${userId}:${itemId}`, async () => {
+      const item = await this.itemsRepo.findLiveContactById(this.db, itemId);
+      if (!item) {
+        throw new AppError('NOT_FOUND');
+      }
 
-    const links = item.contactLinks ?? {};
-    if (item.sellerId === userId) {
-      const remainingToday = await this.getRemainingToday(userId);
-      return { links, remainingToday };
-    }
+      const links = item.contactLinks ?? {};
+      if (item.sellerId === userId) {
+        const remainingToday = await this.getRemainingToday(userId);
+        return { links, remainingToday };
+      }
 
-    if (this.config.REVEAL_REQUIRE_CHULA && !ctx.actor!.isChulaVerified) {
-      throw new AppError('CHULA_ACCOUNT_REQUIRED');
-    }
+      if (this.config.REVEAL_REQUIRE_CHULA && !ctx.actor!.isChulaVerified) {
+        throw new AppError('CHULA_ACCOUNT_REQUIRED');
+      }
 
-    const isRepeat = await this.accessLogsRepo.hasRecentCountedContactReveal(
-      this.db,
-      userId,
-      itemId,
-    );
-    if (isRepeat) {
+      const isRepeat = await this.accessLogsRepo.hasRecentCountedContactReveal(
+        this.db,
+        userId,
+        itemId,
+      );
+      if (isRepeat) {
+        await this.accessLogsRepo.insert(this.db, ctx, 'CONTACT_VIEWED', {
+          targetId: itemId,
+          metadata: { repeat: true },
+        });
+        const remainingToday = await this.getRemainingToday(userId);
+        return { links, remainingToday };
+      }
+
+      let remainingToday: number;
+      try {
+        const res = await this.limiters.contact.consume(userId, 1);
+        remainingToday = Math.max(0, res.remainingPoints);
+      } catch (rejection) {
+        const msBeforeNext =
+          rejection && typeof rejection === 'object' && 'msBeforeNext' in rejection
+            ? Number((rejection as { msBeforeNext: number }).msBeforeNext)
+            : 60_000;
+        const retryAfterSeconds = Math.max(1, Math.ceil(msBeforeNext / 1000));
+        throw new AppError('RATE_LIMITED', undefined, undefined, retryAfterSeconds);
+      }
+
       await this.accessLogsRepo.insert(this.db, ctx, 'CONTACT_VIEWED', {
         targetId: itemId,
-        metadata: { repeat: true },
       });
-      const remainingToday = await this.getRemainingToday(userId);
       return { links, remainingToday };
-    }
-
-    let remainingToday: number;
-    try {
-      const res = await this.limiters.contact.consume(userId, 1);
-      remainingToday = Math.max(0, res.remainingPoints);
-    } catch (rejection) {
-      const msBeforeNext =
-        rejection && typeof rejection === 'object' && 'msBeforeNext' in rejection
-          ? Number((rejection as { msBeforeNext: number }).msBeforeNext)
-          : 60_000;
-      const retryAfterSeconds = Math.max(1, Math.ceil(msBeforeNext / 1000));
-      throw new AppError('RATE_LIMITED', undefined, undefined, retryAfterSeconds);
-    }
-
-    await this.accessLogsRepo.insert(this.db, ctx, 'CONTACT_VIEWED', {
-      targetId: itemId,
     });
-    return { links, remainingToday };
+  }
+
+  private async withRevealLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.revealLocks.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    this.revealLocks.set(key, next);
+    try {
+      return await next;
+    } finally {
+      if (this.revealLocks.get(key) === next) {
+        this.revealLocks.delete(key);
+      }
+    }
   }
 
   private async getRemainingToday(userId: string): Promise<number> {

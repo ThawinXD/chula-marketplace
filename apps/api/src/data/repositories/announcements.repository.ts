@@ -139,14 +139,31 @@ export class AnnouncementsRepository {
       .executeTakeFirstOrThrow();
   }
 
-  async findForUpdate(tx: Tx, id: string): Promise<AdminAnnouncementRow | null> {
-    const row = await tx
-      .selectFrom('announcements')
-      .select([...ADMIN_COLUMNS])
-      .where('id', '=', id)
-      .forUpdate()
-      .executeTakeFirst();
-    return row ?? null;
+  async findForUpdate(
+    tx: Tx,
+    id: string,
+  ): Promise<{ row: AdminAnnouncementRow; now: Date } | null> {
+    const res = await sql<AdminAnnouncementRow & { now: Date }>`
+      SELECT id,
+             message,
+             link_url AS "linkUrl",
+             tone,
+             dismissible,
+             starts_at AS "startsAt",
+             ends_at AS "endsAt",
+             cancelled_at AS "cancelledAt",
+             created_by AS "createdBy",
+             created_at AS "createdAt",
+             ended_by AS "endedBy",
+             NOW() AS now
+      FROM announcements
+      WHERE id = ${id}
+      FOR UPDATE
+    `.execute(tx);
+    const hit = res.rows[0];
+    if (!hit) return null;
+    const { now, ...row } = hit;
+    return { row, now };
   }
 
   async update(tx: Tx, id: string, input: UpdateAnnouncementInput): Promise<AdminAnnouncementRow> {

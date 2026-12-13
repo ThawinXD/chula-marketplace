@@ -22,6 +22,9 @@ import {
   type VerifiedGoogleClaims,
 } from '../src/data/adapters/google-auth.adapter.ts';
 import { StorageAdapter } from '../src/data/adapters/storage.adapter.ts';
+import { AppError } from '../src/common/app-error.ts';
+import { ContactService } from '../src/services/contact.service.ts';
+import { ErasureService } from '../src/services/erasure.service.ts';
 import { OutboxService } from '../src/services/outbox.service.ts';
 import { ProfileService } from '../src/services/profile.service.ts';
 import { ReportsService } from '../src/services/reports.service.ts';
@@ -441,6 +444,38 @@ describe('contact reveal and 24-hour repeat window', () => {
     } finally {
       await strictApp.close();
     }
+
+    // 9. Concurrent ContactService.reveal calls on a fresh item consume only 1 daily reveal point
+    const raceBuyer = await createAuthedUser(app, 'contact-race-buyer');
+    const contactService = app.get(ContactService);
+    const raceResults = await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        contactService.reveal(
+          {
+            requestId: `reveal-race-${i}`,
+            actor: {
+              userId: raceBuyer.userId,
+              role: 'USER',
+              sessionId: randomUUID(),
+              sessionCreatedAt: new Date(),
+              isChulaVerified: true,
+              userCreatedAt: new Date(),
+            },
+            client: { ip: nextIp(), ua: 'Vitest', country: 'TH' },
+          },
+          secondItem.id,
+        ),
+      ),
+    );
+    expect(raceResults.every((r) => r.remainingToday === RATE_LIMITS.contact.points - 1)).toBe(true);
+    const raceLogs = await owner.query<{ repeat: boolean | null }>(
+      `SELECT (metadata->>'repeat')::boolean AS repeat
+       FROM access_logs
+       WHERE actor_id = $1 AND target_id = $2 AND event_type = 'CONTACT_VIEWED'`,
+      [raceBuyer.userId, secondItem.id],
+    );
+    expect(raceLogs.rows.filter((r) => r.repeat === null)).toHaveLength(1);
+    expect(raceLogs.rows.filter((r) => r.repeat === true)).toHaveLength(3);
   });
 });
 
@@ -721,6 +756,41 @@ describe('reports and concurrent auto-hide', () => {
       headers: headers(),
     });
     expect(browseRes.json().items.some((i: { id: string }) => i.id === item.id)).toBe(false);
+
+    // Seller cannot end an UNDER_REVIEW listing to wipe photos/contacts before admin review
+    const sellerEndHidden = await app.inject({
+      method: 'POST',
+      url: `/v1/items/${item.id}/end`,
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { outcome: 'REMOVED' },
+    });
+    expect(sellerEndHidden.statusCode).toBe(409);
+    expect(sellerEndHidden.json().error.code).toBe('INVALID_STATE');
+    const itemKey = `items/${item.id}/${item.images[0]!.id}-full.webp`;
+    expect(await s3Exists(storage, BUCKETS.images, itemKey)).toBe(true);
+
+    // Ending an ACTIVE item that has an OPEN report resolves its report as DISMISSED
+    const reportedActive = await publishListing(seller.userId, seller.token, {
+      title: 'สินค้าที่ถูกรายงาน 1 ครั้งแล้วผู้ขายปิดขาย',
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/items/${reportedActive.id}/reports`,
+      headers: headers({ authorization: `Session ${r1.token}` }),
+      payload: { reason: 'SPAM' },
+    });
+    const endActive = await app.inject({
+      method: 'POST',
+      url: `/v1/items/${reportedActive.id}/end`,
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { outcome: 'SOLD' },
+    });
+    expect(endActive.statusCode).toBe(200);
+    const resolvedReport = await owner.query<{ status: string; resolved_by: string | null }>(
+      `SELECT status, resolved_by FROM reports WHERE item_id = $1`,
+      [reportedActive.id],
+    );
+    expect(resolvedReport.rows[0]).toEqual({ status: 'DISMISSED', resolved_by: null });
   });
 });
 
@@ -998,5 +1068,52 @@ describe('data export, account erasure, and audit log immutability', () => {
     } finally {
       await apiClient.end();
     }
+  });
+
+  it('serializes concurrent account erasures and prevents racing avatar writes onto DELETED users', async () => {
+    const user = await createAuthedUser(app, 'concurrent-erase-user');
+    const avUpload = await putRawUpload(user.userId, sampleJpeg1);
+    const erasureService = app.get(ErasureService);
+    const profileService = app.get(ProfileService);
+
+    const makeCtx = (reqId: string) => ({
+      requestId: reqId,
+      actor: {
+        userId: user.userId,
+        role: 'USER' as const,
+        sessionId: randomUUID(),
+        sessionCreatedAt: new Date(),
+        isChulaVerified: true,
+        userCreatedAt: new Date(),
+      },
+      client: { ip: nextIp(), ua: 'Vitest', country: 'TH' },
+    });
+
+    const [erase1, erase2, avatarRace] = await Promise.allSettled([
+      erasureService.eraseMyAccount(makeCtx('erase-1')),
+      erasureService.eraseMyAccount(makeCtx('erase-2')),
+      profileService.setAvatar(makeCtx('erase-avatar'), avUpload),
+    ]);
+
+    expect([erase1, erase2].filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const eraseRejected = [erase1, erase2].find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(eraseRejected.reason).toBeInstanceOf(AppError);
+    expect((eraseRejected.reason as AppError).code).toBe('UNAUTHENTICATED');
+
+    if (avatarRace.status === 'rejected') {
+      expect(avatarRace.reason).toBeInstanceOf(AppError);
+      expect((avatarRace.reason as AppError).code).toBe('UNAUTHENTICATED');
+    }
+
+    const userAfter = await owner.query<{ status: string }>(`SELECT status FROM users WHERE id = $1`, [
+      user.userId,
+    ]);
+    expect(userAfter.rows[0]!.status).toBe('DELETED');
+
+    const activeAvatars = await owner.query<{ count: number }>(
+      `SELECT COUNT(*)::int AS count FROM user_avatars WHERE user_id = $1 AND purge_status = 'NONE'`,
+      [user.userId],
+    );
+    expect(activeAvatars.rows[0]!.count).toBe(0);
   });
 });

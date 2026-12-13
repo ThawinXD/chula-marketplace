@@ -72,12 +72,18 @@ export class MaintenanceRepository {
     return Number(res.numAffectedRows ?? 0);
   }
 
-  /** Nightly step 4: deletes DELETED users and erasure snapshots older than 90 days. */
+  /** Nightly step 4: deletes DELETED users (> 90 days) without legal-held items, plus old erasure snapshots. */
   async deleteOldErasedAccounts(tx: Tx): Promise<{ users: number; erasures: number }> {
     const usersRes = await sql`
-      DELETE FROM users
-      WHERE status = 'DELETED'
-        AND deleted_at < NOW() - make_interval(days => ${LIMITS.endedRetentionDays})
+      DELETE FROM users u
+      WHERE u.status = 'DELETED'
+        AND u.deleted_at < NOW() - make_interval(days => ${LIMITS.endedRetentionDays})
+        AND NOT EXISTS (
+          SELECT 1
+          FROM items i
+          WHERE i.seller_id = u.id
+            AND i.legal_hold
+        )
     `.execute(tx);
     const erasuresRes = await sql`
       DELETE FROM erasures

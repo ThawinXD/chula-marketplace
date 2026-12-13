@@ -1,14 +1,20 @@
 import type { LoggerService } from '@nestjs/common';
 import pino, { type Logger as PinoLogger, type LoggerOptions } from 'pino';
 
+const SENSITIVE_FIELDS = [
+  'sessionToken',
+  'idToken',
+  'contactLinks',
+  'defaultContactLinks',
+  'email',
+  'googleId',
+] as const;
+
 export const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-internal-token"]',
-  '*.sessionToken',
-  '*.idToken',
-  '*.contactLinks',
-  '*.email',
+  ...SENSITIVE_FIELDS.flatMap((field) => [field, `*.${field}`, `*.*.${field}`, `*.*.*.${field}`]),
 ];
 
 export function createPinoLogger(level = 'info', nodeEnv = 'production'): PinoLogger {

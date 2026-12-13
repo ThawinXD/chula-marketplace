@@ -36,11 +36,13 @@ import {
 } from '../data/repositories/items.repository.ts';
 import { MetaRepository } from '../data/repositories/meta.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
+import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import { TagsRepository } from '../data/repositories/tags.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
 import { ViewsRepository } from '../data/repositories/views.repository.ts';
 import { ImagesService, type ProcessedListingImage } from './images.service.ts';
 import { PurgeService } from './purge.service.ts';
+import { assertActiveUser } from './user-assertions.ts';
 
 @Injectable()
 export class ItemsService {
@@ -57,6 +59,7 @@ export class ItemsService {
     private readonly consentsRepo: ConsentsRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly outboxRepo: OutboxRepository,
+    private readonly reportsRepo: ReportsRepository,
     private readonly viewsRepo: ViewsRepository,
     private readonly storage: StorageAdapter,
     private readonly imagesService: ImagesService,
@@ -93,7 +96,8 @@ export class ItemsService {
 
       await this.db.transaction().execute(async (tx) => {
         // Lock order: user row first, then any item work.
-        await this.usersRepo.lockForUpdate(tx, sellerId);
+        const user = await this.usersRepo.findForUpdateWithStatus(tx, sellerId);
+        assertActiveUser(user);
         const live = await this.itemsRepo.countLiveBySeller(tx, sellerId);
         if (live >= max) {
           throw new AppError('QUOTA_EXCEEDED', { live, max });
@@ -136,21 +140,6 @@ export class ItemsService {
 
         await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
       });
-
-      // Best-effort cleanup of raw uploads after commit (1-day lifecycle rule cleans up any misses).
-      void this.storage
-        .deleteMany(
-          BUCKETS.uploads,
-          req.uploadIds.map((id) => `${sellerId}/${id}`),
-        )
-        .catch((error) => {
-          this.logger.warn(
-            { err: error instanceof Error ? error.message : String(error), itemId },
-            'Best-effort deletion of raw uploads failed',
-          );
-        });
-
-      return this.getMine(ctx, itemId);
     } catch (error) {
       if (processed.length > 0) {
         void this.storage
@@ -162,6 +151,21 @@ export class ItemsService {
       }
       throw error;
     }
+
+    // Best-effort cleanup of raw uploads after commit (1-day lifecycle rule cleans up any misses).
+    void this.storage
+      .deleteMany(
+        BUCKETS.uploads,
+        req.uploadIds.map((id) => `${sellerId}/${id}`),
+      )
+      .catch((error) => {
+        this.logger.warn(
+          { err: error instanceof Error ? error.message : String(error), itemId },
+          'Best-effort deletion of raw uploads failed',
+        );
+      });
+
+    return this.getMine(ctx, itemId);
   }
 
   async getPublicDetail(itemId: string): Promise<ItemDetail> {
@@ -279,8 +283,20 @@ export class ItemsService {
       }
     }
 
+    // Fast ownership & live-state pre-check before sharp encoding when uploading new images.
+    if (newUploadIds.length > 0) {
+      const preItem = await this.itemsRepo.findOwnedById(this.db, itemId, sellerId);
+      if (!preItem) {
+        throw new AppError('NOT_FOUND');
+      }
+      if (phaseOf(preItem) !== 'LIVE') {
+        throw new AppError('INVALID_STATE');
+      }
+    }
+
     // Process any newly uploaded images outside the transaction.
     const processedByUploadId = new Map<string, ProcessedListingImage>();
+    let removedAnyImages = false;
     try {
       for (const uploadId of newUploadIds) {
         processedByUploadId.set(
@@ -288,8 +304,6 @@ export class ItemsService {
           await this.imagesService.processListingImage(sellerId, uploadId, itemId),
         );
       }
-
-      let removedAnyImages = false;
 
       await this.db.transaction().execute(async (tx) => {
         const item = await this.itemsRepo.findOwnedForUpdate(tx, itemId, sellerId);
@@ -377,20 +391,6 @@ export class ItemsService {
         });
         await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
       });
-
-      if (newUploadIds.length > 0) {
-        void this.storage
-          .deleteMany(
-            BUCKETS.uploads,
-            newUploadIds.map((id) => `${sellerId}/${id}`),
-          )
-          .catch(() => undefined);
-      }
-      if (removedAnyImages) {
-        await this.purgeService.purgeItemNow(itemId);
-      }
-
-      return this.getMine(ctx, itemId);
     } catch (error) {
       if (processedByUploadId.size > 0) {
         void this.storage
@@ -402,13 +402,28 @@ export class ItemsService {
       }
       throw error;
     }
+
+    if (newUploadIds.length > 0) {
+      void this.storage
+        .deleteMany(
+          BUCKETS.uploads,
+          newUploadIds.map((id) => `${sellerId}/${id}`),
+        )
+        .catch(() => undefined);
+    }
+    if (removedAnyImages) {
+      await this.purgeService.purgeItemNow(itemId);
+    }
+
+    return this.getMine(ctx, itemId);
   }
 
   async renew(ctx: RequestContext, itemId: string): Promise<{ expiresAt: string }> {
     const sellerId = ctx.actor!.userId;
     const expiresAt = await this.db.transaction().execute(async (tx) => {
       // Lock order: user row first, then item row.
-      await this.usersRepo.lockForUpdate(tx, sellerId);
+      const user = await this.usersRepo.findForUpdateWithStatus(tx, sellerId);
+      assertActiveUser(user);
       const item = await this.itemsRepo.findOwnedForUpdate(tx, itemId, sellerId);
       if (!item) {
         throw new AppError('NOT_FOUND');
@@ -446,11 +461,13 @@ export class ItemsService {
       if (!item) {
         throw new AppError('NOT_FOUND');
       }
-      if (item.status !== 'ACTIVE' && item.status !== 'UNDER_REVIEW') {
+      // Do not allow sellers to bypass moderation/evidence purge while UNDER_REVIEW.
+      if (item.status !== 'ACTIVE') {
         throw new AppError('INVALID_STATE');
       }
 
       await this.itemsRepo.end(tx, itemId, outcome);
+      await this.reportsRepo.resolveOpenForItem(tx, itemId, 'DISMISSED', null);
       if (!item.legalHold) {
         await this.imagesRepo.markPendingByItemId(tx, itemId);
         shouldPurge = true;
@@ -479,6 +496,7 @@ export class ItemsService {
       const claimedIds = await this.itemsRepo.claimDueForPurge(tx, limit);
       if (claimedIds.length === 0) return [];
       await this.imagesRepo.markPendingByItemIds(tx, claimedIds);
+      await this.reportsRepo.resolveOpenForItems(tx, claimedIds, 'DISMISSED', null);
       for (const itemId of claimedIds) {
         await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
       }

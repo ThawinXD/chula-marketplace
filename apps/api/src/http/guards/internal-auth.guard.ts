@@ -1,15 +1,16 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { AppError } from '../../common/app-error.ts';
 import type { Config } from '../../common/config.ts';
 import { CONFIG } from '../../common/tokens.ts';
 import type { ApiRequest } from '../request.types.ts';
 
+function sha256Digest(value: string): Buffer {
+  return createHash('sha256').update(value, 'utf8').digest();
+}
+
 function constantTimeMatch(provided: string, expected: string): boolean {
-  const a = Buffer.from(provided, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+  return timingSafeEqual(sha256Digest(provided), sha256Digest(expected));
 }
 
 /**

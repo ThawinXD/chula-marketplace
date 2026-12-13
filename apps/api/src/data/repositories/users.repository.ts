@@ -128,16 +128,6 @@ export class UsersRepository {
     return row?.googleId ?? null;
   }
 
-  async lockForUpdate(tx: Tx, userId: string): Promise<boolean> {
-    const row = await tx
-      .selectFrom('users')
-      .select('id')
-      .where('id', '=', userId)
-      .forUpdate()
-      .executeTakeFirst();
-    return row !== undefined;
-  }
-
   async getProfile(db: Executor, userId: string): Promise<UserProfileRow | null> {
     const row = await db
       .selectFrom('users as u')

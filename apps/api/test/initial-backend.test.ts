@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { GetBucketCorsCommand, GetBucketLifecycleConfigurationCommand } from '@aws-sdk/client-s3';
 import { startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
+import { RATE_LIMITS } from '@chula-marketplace/shared';
 import { startSearch, type TestSearch } from '@chula-marketplace/search/testing';
 import { BUCKETS } from '@chula-marketplace/storage';
 import { startStorage, type TestStorage } from '@chula-marketplace/storage/testing';
@@ -12,8 +13,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureApp, createFastifyAdapter } from '../src/app-factory.ts';
 import { AppModule } from '../src/app.module.ts';
 import { parseConfig, type Config } from '../src/common/config.ts';
+import type { Limiters } from '../src/common/limiters.ts';
 import { createPinoLogger, NestPinoLogger } from '../src/common/logger.ts';
-import { CONFIG } from '../src/common/tokens.ts';
+import { CONFIG, LIMITERS } from '../src/common/tokens.ts';
 import {
   GoogleAuthAdapter,
   type VerifiedGoogleClaims,
@@ -612,6 +614,61 @@ describe('Google auth, policy gate, sessions, reauth, and rate limiting', () => 
     // A different IP is unaffected
     const otherIp = await login('invalid', 'n-other', { ip: '198.51.100.100' });
     expect(otherIp.statusCode).toBe(401);
+  });
+
+  it('exempts /v1/health from the global rate limit, preserves user quota behind PolicyGateGuard, and tolerates malformed X-Client-IP', async () => {
+    const limiters = app.get<Limiters>(LIMITERS);
+    await limiters.global.delete('all');
+
+    // 1. Malformed X-Client-IP never crashes DB INET inserts
+    const badIpLogin = await login(
+      {
+        sub: 'google-malformed-ip',
+        email: 'malformed@student.chula.ac.th',
+        email_verified: true,
+        given_name: 'Malformed',
+        hd: 'student.chula.ac.th',
+        nonce: 'n-malformed',
+      },
+      'n-malformed',
+      { ip: 'not-an-ip, 10.0.0.1' },
+    );
+    expect(badIpLogin.statusCode).toBe(200);
+    const unackedToken: string = badIpLogin.json().sessionToken;
+    const unackedUserId: string = badIpLogin.json().user.id;
+
+    // 2. PolicyGateGuard rejects before UserRateLimitGuard consumes daily user points
+    for (let i = 0; i < RATE_LIMITS.publish.points + 2; i++) {
+      const blocked = await app.inject({
+        method: 'POST',
+        url: '/v1/items',
+        headers: internalHeaders({ authorization: `Session ${unackedToken}` }),
+        payload: {},
+      });
+      expect(blocked.statusCode).toBe(403);
+      expect(blocked.json().error.code).toBe('POLICY_ACK_REQUIRED');
+    }
+    expect(await limiters.publish.get(unackedUserId)).toBeNull();
+
+    // 3. Exhaust global bucket -> normal routes get 429 while /v1/health still returns 200
+    await limiters.global.delete('all');
+    await limiters.global.consume('all', limiters.global.points);
+    const rateLimitedMeta = await app.inject({
+      method: 'GET',
+      url: '/v1/meta',
+      headers: internalHeaders(),
+    });
+    expect(rateLimitedMeta.statusCode).toBe(429);
+
+    const healthDuringSpike = await app.inject({
+      method: 'GET',
+      url: '/v1/health',
+      headers: internalHeaders(),
+    });
+    expect(healthDuringSpike.statusCode).toBe(200);
+    expect(healthDuringSpike.json().status).toBe('ok');
+
+    await limiters.global.delete('all');
   });
 });
 

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import type { ApiRequest } from '../request.types.ts';
 
@@ -15,14 +16,14 @@ function singleHeader(value: string | string[] | undefined): string | null {
 
 /**
  * Step 3 of the request pipeline: extracts forwarded BFF client metadata.
- * Requests without X-Client-IP are server-initiated renders (client = null). Never rejects.
+ * Requests without a valid X-Client-IP are treated as server-initiated renders (client = null). Never rejects.
  */
 @Injectable()
 export class ClientContextGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<ApiRequest>();
     const ip = singleHeader(req.headers['x-client-ip']);
-    if (!ip) {
+    if (!ip || isIP(ip) === 0) {
       req.client = null;
       return true;
     }

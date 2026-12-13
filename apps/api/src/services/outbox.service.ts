@@ -24,27 +24,39 @@ export class OutboxService {
   ) {}
 
   /**
-   * Claims up to 50 due outbox rows with FOR UPDATE SKIP LOCKED and dispatches each topic.
-   * Failed rows are scheduled with exponential backoff (30 s .. 6 h) without blocking others.
+   * Claims up to 50 due outbox rows with FOR UPDATE SKIP LOCKED + a short visibility lease,
+   * dispatches each topic outside any DB transaction, and commits each completion/retry independently.
    */
   async processBatch(limit = 50): Promise<number> {
-    return this.db.transaction().execute(async (tx) => {
-      const rows = await this.outboxRepo.claimDueBatch(tx, limit);
-      for (const row of rows) {
+    const rows = await this.db
+      .transaction()
+      .execute((tx) => this.outboxRepo.claimDueBatch(tx, limit));
+
+    for (const row of rows) {
+      try {
+        await this.dispatch(row);
+        await this.outboxRepo.markDone(this.db, row.id);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(
+          { outboxId: row.id, topic: row.topic, attempts: row.attempts + 1, err: message },
+          'Outbox handler failed; scheduling retry',
+        );
         try {
-          await this.dispatch(row);
-          await this.outboxRepo.markDone(tx, row.id);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          this.logger.warn(
-            { outboxId: row.id, topic: row.topic, attempts: row.attempts + 1, err: message },
-            'Outbox handler failed; scheduling retry',
+          await this.outboxRepo.recordFailure(this.db, row.id, message);
+        } catch (recordError) {
+          this.logger.error(
+            {
+              outboxId: row.id,
+              err: recordError instanceof Error ? recordError.message : String(recordError),
+            },
+            'Failed to persist outbox failure backoff',
           );
-          await this.outboxRepo.recordFailure(tx, row.id, message);
         }
       }
-      return rows.length;
-    });
+    }
+
+    return rows.length;
   }
 
   private async dispatch(row: ClaimedOutboxRow): Promise<void> {

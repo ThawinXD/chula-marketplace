@@ -2,12 +2,13 @@ import type { Database, Db } from '@chula-marketplace/db';
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import type { Logger } from 'pino';
 import type { Config } from '../common/config.ts';
 import { DB } from '../common/tokens.ts';
 
 export type DatabaseRole = 'api' | 'owner';
 
-export function createDatabase(config: Config, role: DatabaseRole): Db {
+export function createDatabase(config: Config, role: DatabaseRole, logger?: Logger): Db {
   const connectionString = role === 'owner' ? config.DATABASE_URL_OWNER : config.DATABASE_URL;
   if (!connectionString) {
     throw new Error(
@@ -21,6 +22,12 @@ export function createDatabase(config: Config, role: DatabaseRole): Db {
     max: role === 'owner' ? 5 : 20,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
+  });
+  pool.on('error', (err) => {
+    logger?.error(
+      { err: err instanceof Error ? err.message : String(err), role },
+      'Unexpected idle Postgres pool client error',
+    );
   });
   return new Kysely<Database>({
     dialect: new PostgresDialect({ pool }),

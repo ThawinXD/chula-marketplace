@@ -171,8 +171,9 @@ export class ImagesRepository {
   }
 
   /**
-   * Claims due PENDING listing images for deletion using FOR UPDATE OF ii SKIP LOCKED,
-   * skipping items under legal hold.
+   * Claims due PENDING listing images for deletion using FOR UPDATE OF ii SKIP LOCKED
+   * and sets a 5-minute lease so S3/CDN deletion runs outside any DB transaction.
+   * Always skips items under legal hold.
    */
   async claimPendingForPurge(
     tx: Tx,
@@ -180,21 +181,28 @@ export class ImagesRepository {
   ): Promise<PendingItemImageRow[]> {
     const itemFilter = options.itemId ? sql`AND ii.item_id = ${options.itemId}` : sql``;
     const result = await sql<PendingItemImageRow>`
-      SELECT ii.id,
-             ii.item_id AS "itemId",
-             ii.object_key AS "objectKey",
-             ii.thumb_key AS "thumbKey",
-             ii.purge_attempts AS "purgeAttempts",
-             i.status AS "itemStatus"
-      FROM item_images ii
-      JOIN items i ON i.id = ii.item_id
-      WHERE ii.purge_status = 'PENDING'
-        AND ii.next_attempt_at <= NOW()
-        AND i.legal_hold = FALSE
-        ${itemFilter}
-      ORDER BY ii.next_attempt_at
-      LIMIT ${options.limit}
-      FOR UPDATE OF ii SKIP LOCKED
+      WITH due AS (
+        SELECT ii.id, i.status AS "itemStatus"
+        FROM item_images ii
+        JOIN items i ON i.id = ii.item_id
+        WHERE ii.purge_status = 'PENDING'
+          AND ii.next_attempt_at <= NOW()
+          AND i.legal_hold = FALSE
+          ${itemFilter}
+        ORDER BY ii.next_attempt_at
+        LIMIT ${options.limit}
+        FOR UPDATE OF ii SKIP LOCKED
+      )
+      UPDATE item_images ii
+      SET next_attempt_at = NOW() + INTERVAL '5 minutes'
+      FROM due
+      WHERE ii.id = due.id
+      RETURNING ii.id,
+                ii.item_id AS "itemId",
+                ii.object_key AS "objectKey",
+                ii.thumb_key AS "thumbKey",
+                ii.purge_attempts AS "purgeAttempts",
+                due."itemStatus"
     `.execute(tx);
     return result.rows;
   }
@@ -204,16 +212,18 @@ export class ImagesRepository {
       .updateTable('item_images')
       .set({ purge_status: 'PURGED', purged_at: sql`NOW()`, last_error: null })
       .where('id', '=', id)
+      .where('purge_status', '=', 'PENDING')
       .execute();
   }
 
   async recordPurgeFailure(tx: Tx, id: string, message: string): Promise<void> {
     await sql`
       UPDATE item_images
-      SET purge_attempts = purge_attempts + 1,
+      SET purge_attempts = LEAST(purge_attempts::int + 1, 32767)::smallint,
           last_error = LEFT(${message}, 500),
-          next_attempt_at = NOW() + LEAST(POWER(2, purge_attempts) * INTERVAL '5 minutes', INTERVAL '24 hours')
+          next_attempt_at = NOW() + LEAST(POWER(2, LEAST(purge_attempts, 9)) * INTERVAL '5 minutes', INTERVAL '24 hours')
       WHERE id = ${id}
+        AND purge_status = 'PENDING'
     `.execute(tx);
   }
 }

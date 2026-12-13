@@ -74,8 +74,9 @@ export class DataModule {
       providers: [
         {
           provide: DB,
-          inject: [CONFIG],
-          useFactory: (config: Config) => createDatabase(config, options.databaseRole),
+          inject: [CONFIG, PINO_LOGGER],
+          useFactory: (config: Config, logger: Logger) =>
+            createDatabase(config, options.databaseRole, logger),
         },
         DatabaseLifecycle,
         {

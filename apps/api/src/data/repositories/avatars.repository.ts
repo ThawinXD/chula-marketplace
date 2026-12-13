@@ -45,17 +45,24 @@ export class AvatarsRepository {
   ): Promise<PendingAvatarRow[]> {
     const idFilter = options.avatarId ? sql`AND id = ${options.avatarId}` : sql``;
     const result = await sql<PendingAvatarRow>`
-      SELECT id,
-             user_id AS "userId",
-             object_key AS "objectKey",
-             purge_attempts AS "purgeAttempts"
-      FROM user_avatars
-      WHERE purge_status = 'PENDING'
-        AND next_attempt_at <= NOW()
-        ${idFilter}
-      ORDER BY next_attempt_at
-      LIMIT ${options.limit}
-      FOR UPDATE SKIP LOCKED
+      WITH due AS (
+        SELECT id
+        FROM user_avatars
+        WHERE purge_status = 'PENDING'
+          AND next_attempt_at <= NOW()
+          ${idFilter}
+        ORDER BY next_attempt_at
+        LIMIT ${options.limit}
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE user_avatars ua
+      SET next_attempt_at = NOW() + INTERVAL '5 minutes'
+      FROM due
+      WHERE ua.id = due.id
+      RETURNING ua.id,
+                ua.user_id AS "userId",
+                ua.object_key AS "objectKey",
+                ua.purge_attempts AS "purgeAttempts"
     `.execute(tx);
     return result.rows;
   }
@@ -65,16 +72,18 @@ export class AvatarsRepository {
       .updateTable('user_avatars')
       .set({ purge_status: 'PURGED', purged_at: sql`NOW()`, last_error: null })
       .where('id', '=', id)
+      .where('purge_status', '=', 'PENDING')
       .execute();
   }
 
   async recordPurgeFailure(tx: Tx, id: string, message: string): Promise<void> {
     await sql`
       UPDATE user_avatars
-      SET purge_attempts = purge_attempts + 1,
+      SET purge_attempts = LEAST(purge_attempts::int + 1, 32767)::smallint,
           last_error = LEFT(${message}, 500),
-          next_attempt_at = NOW() + LEAST(POWER(2, purge_attempts) * INTERVAL '5 minutes', INTERVAL '24 hours')
+          next_attempt_at = NOW() + LEAST(POWER(2, LEAST(purge_attempts, 9)) * INTERVAL '5 minutes', INTERVAL '24 hours')
       WHERE id = ${id}
+        AND purge_status = 'PENDING'
     `.execute(tx);
   }
 }

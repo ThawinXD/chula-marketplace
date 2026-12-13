@@ -74,38 +74,51 @@ export class PurgeService {
     return { images, avatars };
   }
 
-  private async processItemImagesBatch(options: { limit: number; itemId?: string }): Promise<number> {
+  private async purgeStorageAndCdn(keys: readonly string[]): Promise<{
+    failedKeys: Set<string>;
+    storageError: string | null;
+    cdnPurged: boolean;
+    cdnError: string | null;
+  }> {
     const imgBase = this.config.IMG_PUBLIC_BASE.replace(/\/$/, '');
-    const sysCtx = systemContext('purge-worker');
+    const failedKeys = new Set<string>();
+    let storageError: string | null = null;
 
-    return this.db.transaction().execute(async (tx) => {
-      const rows = await this.imagesRepo.claimPendingForPurge(tx, options);
-      if (rows.length === 0) return 0;
+    try {
+      const failed = await this.storage.deleteMany(BUCKETS.images, keys);
+      for (const k of failed) failedKeys.add(k);
+    } catch (error) {
+      storageError = error instanceof Error ? error.message : 'storage delete failed';
+      for (const k of keys) failedKeys.add(k);
+    }
 
-      const keys = rows.flatMap((r) => [r.objectKey, r.thumbKey]);
-      const failedKeys = new Set<string>();
-      let storageError: string | null = null;
-
+    const deletedKeys = keys.filter((k) => !failedKeys.has(k));
+    let cdnPurged = true;
+    let cdnError: string | null = null;
+    if (deletedKeys.length > 0) {
       try {
-        const failed = await this.storage.deleteMany(BUCKETS.images, keys);
-        for (const k of failed) failedKeys.add(k);
+        await this.cloudflare.purgeUrls(deletedKeys.map((k) => `${imgBase}/${k}`));
       } catch (error) {
-        storageError = error instanceof Error ? error.message : 'storage delete failed';
-        for (const k of keys) failedKeys.add(k);
+        cdnPurged = false;
+        cdnError = error instanceof Error ? error.message : 'CDN purge failed';
       }
+    }
 
-      const deletedKeys = keys.filter((k) => !failedKeys.has(k));
-      let cdnPurged = true;
-      let cdnError: string | null = null;
-      if (deletedKeys.length > 0) {
-        try {
-          await this.cloudflare.purgeUrls(deletedKeys.map((k) => `${imgBase}/${k}`));
-        } catch (error) {
-          cdnPurged = false;
-          cdnError = error instanceof Error ? error.message : 'CDN purge failed';
-        }
-      }
+    return { failedKeys, storageError, cdnPurged, cdnError };
+  }
 
+  private async processItemImagesBatch(options: { limit: number; itemId?: string }): Promise<number> {
+    const rows = await this.db
+      .transaction()
+      .execute((tx) => this.imagesRepo.claimPendingForPurge(tx, options));
+    if (rows.length === 0) return 0;
+
+    const { failedKeys, storageError, cdnPurged, cdnError } = await this.purgeStorageAndCdn(
+      rows.flatMap((r) => [r.objectKey, r.thumbKey]),
+    );
+
+    const sysCtx = systemContext('purge-worker');
+    await this.db.transaction().execute(async (tx) => {
       const purgedByItem = new Map<string, { status: ItemStatus; count: number }>();
       for (const row of rows) {
         const ok = cdnPurged && !failedKeys.has(row.objectKey) && !failedKeys.has(row.thumbKey);
@@ -132,43 +145,23 @@ export class PurgeService {
           },
         });
       }
-
-      return rows.length;
     });
+
+    return rows.length;
   }
 
   private async processAvatarsBatch(options: { limit: number; avatarId?: string }): Promise<number> {
-    const imgBase = this.config.IMG_PUBLIC_BASE.replace(/\/$/, '');
+    const rows = await this.db
+      .transaction()
+      .execute((tx) => this.avatarsRepo.claimPendingForPurge(tx, options));
+    if (rows.length === 0) return 0;
+
+    const { failedKeys, storageError, cdnPurged, cdnError } = await this.purgeStorageAndCdn(
+      rows.map((r) => r.objectKey),
+    );
+
     const sysCtx = systemContext('purge-worker');
-
-    return this.db.transaction().execute(async (tx) => {
-      const rows = await this.avatarsRepo.claimPendingForPurge(tx, options);
-      if (rows.length === 0) return 0;
-
-      const keys = rows.map((r) => r.objectKey);
-      const failedKeys = new Set<string>();
-      let storageError: string | null = null;
-
-      try {
-        const failed = await this.storage.deleteMany(BUCKETS.images, keys);
-        for (const k of failed) failedKeys.add(k);
-      } catch (error) {
-        storageError = error instanceof Error ? error.message : 'storage delete failed';
-        for (const k of keys) failedKeys.add(k);
-      }
-
-      const deletedKeys = keys.filter((k) => !failedKeys.has(k));
-      let cdnPurged = true;
-      let cdnError: string | null = null;
-      if (deletedKeys.length > 0) {
-        try {
-          await this.cloudflare.purgeUrls(deletedKeys.map((k) => `${imgBase}/${k}`));
-        } catch (error) {
-          cdnPurged = false;
-          cdnError = error instanceof Error ? error.message : 'CDN purge failed';
-        }
-      }
-
+    await this.db.transaction().execute(async (tx) => {
       for (const row of rows) {
         const ok = cdnPurged && !failedKeys.has(row.objectKey);
         if (ok) {
@@ -188,9 +181,9 @@ export class PurgeService {
           await this.avatarsRepo.recordPurgeFailure(tx, row.id, reason);
         }
       }
-
-      return rows.length;
     });
+
+    return rows.length;
   }
 
   /** Helper used by tests or callers needing to inspect purge reason mapping. */

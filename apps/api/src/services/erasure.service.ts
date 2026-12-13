@@ -11,9 +11,11 @@ import { ErasuresRepository } from '../data/repositories/erasures.repository.ts'
 import { ImagesRepository } from '../data/repositories/images.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
+import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
 import { PurgeService } from './purge.service.ts';
+import { assertActiveUser } from './user-assertions.ts';
 
 @Injectable()
 export class ErasureService {
@@ -27,6 +29,7 @@ export class ErasureService {
     private readonly erasuresRepo: ErasuresRepository,
     private readonly consentsRepo: ConsentsRepository,
     private readonly outboxRepo: OutboxRepository,
+    private readonly reportsRepo: ReportsRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly purgeService: PurgeService,
   ) {}
@@ -48,15 +51,14 @@ export class ErasureService {
     const { removedItemIds, purgeItemIds, purgeAvatarIds } = await this.db
       .transaction()
       .execute(async (tx) => {
-        // Lock user row first to serialize against publishes, renews, and avatar edits.
-        const locked = await this.usersRepo.lockForUpdate(tx, userId);
-        if (!locked) {
-          throw new AppError('UNAUTHENTICATED');
-        }
+        // Lock user row first to serialize against publishes, renews, avatar edits, and concurrent erasures.
+        const user = await this.usersRepo.findForUpdateWithStatus(tx, userId);
+        assertActiveUser(user);
 
         await this.sessionsRepo.revokeAllForUser(tx, userId);
 
         const removed = await this.itemsRepo.removeActiveForSellerErasure(tx, userId);
+        await this.reportsRepo.resolveOpenForItems(tx, removed, 'DISMISSED', null);
         for (const itemId of removed) {
           await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
         }

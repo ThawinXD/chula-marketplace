@@ -340,6 +340,8 @@ export class ModerationService {
       }
 
       const removed = await this.itemsRepo.removeActiveForBannedSeller(tx, userId);
+      const removedIds = removed.map((r) => r.id);
+      await this.reportsRepo.resolveOpenForItems(tx, removedIds, 'UPHELD', adminId);
       const toPurge: string[] = [];
       for (const item of removed) {
         await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId: item.id });
@@ -355,7 +357,7 @@ export class ModerationService {
       });
 
       return {
-        removedItemIds: removed.map((r) => r.id),
+        removedItemIds: removedIds,
         purgeItemIds: toPurge,
       };
     });

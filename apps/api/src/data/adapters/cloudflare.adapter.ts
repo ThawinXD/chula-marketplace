@@ -36,7 +36,8 @@ export class CloudflareAdapter {
           signal: AbortSignal.timeout(10_000),
         },
       );
-      if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { success?: boolean } | null;
+      if (!response.ok || body?.success === false) {
         throw new Error(`Cloudflare cache purge failed with HTTP ${response.status}`);
       }
     }

@@ -91,7 +91,7 @@ export class StorageAdapter implements OnModuleDestroy {
         CORSConfiguration: {
           CORSRules: [
             {
-              AllowedOrigins: [this.config.WEB_BASE_URL],
+              AllowedOrigins: [new URL(this.config.WEB_BASE_URL).origin],
               AllowedMethods: ['POST'],
               AllowedHeaders: ['*'],
               MaxAgeSeconds: 3600,

@@ -15,6 +15,7 @@ import { ImagesRepository } from '../data/repositories/images.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
 import { MaintenanceRepository } from '../data/repositories/maintenance.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
+import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import { ItemsService } from './items.service.ts';
@@ -59,6 +60,7 @@ export class JobsService {
     private readonly sessionsRepo: SessionsRepository,
     private readonly consentsRepo: ConsentsRepository,
     private readonly outboxRepo: OutboxRepository,
+    private readonly reportsRepo: ReportsRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly searchAdapter: SearchAdapter,
     private readonly storage: StorageAdapter,
@@ -176,12 +178,11 @@ export class JobsService {
       return { deleted };
     });
 
-    // 8. Search reconcile
+    // 8. Search reconcile: snapshot Meilisearch first, then Postgres, so newly published listings are never deleted.
     await runStep('search_reconcile', async () => {
-      const [meiliIds, { liveIds, recentlyUpdatedIds }] = await Promise.all([
-        this.searchAdapter.listAllDocumentIds(),
-        this.maintenanceRepo.listLiveItemIdsForReconcile(this.db),
-      ]);
+      const meiliIds = await this.searchAdapter.listAllDocumentIds();
+      const { liveIds, recentlyUpdatedIds } =
+        await this.maintenanceRepo.listLiveItemIdsForReconcile(this.db);
       const meiliSet = new Set(meiliIds);
       const extraIds = meiliIds.filter((id) => !liveIds.has(id));
       if (extraIds.length > 0) {
@@ -277,9 +278,9 @@ export class JobsService {
     const itemsRepo = this.itemsRepo;
 
     async function* generateBatches(): AsyncGenerator<SearchDocument[]> {
-      let offset = 0;
+      let afterId: string | undefined;
       while (true) {
-        const rows = await itemsRepo.listLiveSearchDocsBatch(db, batchSize, offset);
+        const rows = await itemsRepo.listLiveSearchDocsBatch(db, batchSize, afterId);
         if (rows.length === 0) break;
         const docs: SearchDocument[] = [];
         for (const row of rows) {
@@ -301,7 +302,7 @@ export class JobsService {
         }
         if (docs.length > 0) yield docs;
         if (rows.length < batchSize) break;
-        offset += rows.length;
+        afterId = rows[rows.length - 1]!.id;
       }
     }
 
@@ -322,16 +323,17 @@ export class JobsService {
     const allRemovedItemIds: string[] = [];
 
     for (const userId of userIds) {
-      const { removedItemIds, purgeItemIds, purgeAvatarIds } = await this.db
+      const { applied, removedItemIds, purgeItemIds, purgeAvatarIds } = await this.db
         .transaction()
         .execute(async (tx) => {
           const user = await this.usersRepo.findForUpdateWithStatus(tx, userId);
           if (!user || user.status === 'DELETED') {
-            return { removedItemIds: [], purgeItemIds: [], purgeAvatarIds: [] };
+            return { applied: false, removedItemIds: [], purgeItemIds: [], purgeAvatarIds: [] };
           }
 
           await this.sessionsRepo.revokeAllForUser(tx, userId);
           const removed = await this.itemsRepo.removeActiveForSellerErasure(tx, userId);
+          await this.reportsRepo.resolveOpenForItems(tx, removed, 'DISMISSED', null);
           for (const itemId of removed) {
             await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
           }
@@ -349,12 +351,14 @@ export class JobsService {
           });
 
           return {
+            applied: true,
             removedItemIds: removed,
             purgeItemIds: itemsToPurge,
             purgeAvatarIds: avatarsToPurge,
           };
         });
 
+      if (!applied) continue;
       reappliedUserIds.push(userId);
       allRemovedItemIds.push(...removedItemIds);
 

@@ -107,13 +107,24 @@ export class ReportsRepository {
       .execute();
   }
 
-  /** Resolves all OPEN reports for an item (UPHELD on remove, DISMISSED on restore). */
+  /** Resolves all OPEN reports for an item (UPHELD on remove, DISMISSED on restore/end). */
   async resolveOpenForItem(
     tx: Tx,
     itemId: string,
     status: 'UPHELD' | 'DISMISSED',
-    adminId: string,
+    adminId: string | null,
   ): Promise<number> {
+    return this.resolveOpenForItems(tx, [itemId], status, adminId);
+  }
+
+  /** Resolves all OPEN reports across a batch of items. */
+  async resolveOpenForItems(
+    tx: Tx,
+    itemIds: readonly string[],
+    status: 'UPHELD' | 'DISMISSED',
+    adminId: string | null,
+  ): Promise<number> {
+    if (itemIds.length === 0) return 0;
     const rows = await tx
       .updateTable('reports')
       .set({
@@ -121,7 +132,7 @@ export class ReportsRepository {
         resolved_by: adminId,
         resolved_at: sql`NOW()`,
       })
-      .where('item_id', '=', itemId)
+      .where('item_id', 'in', [...itemIds])
       .where('status', '=', 'OPEN')
       .returning('id')
       .execute();
@@ -129,8 +140,8 @@ export class ReportsRepository {
   }
 
   /**
-   * Lists listings with OPEN reports for the admin queue, sorted auto-hidden (UNDER_REVIEW) first,
-   * then by open report count descending. Never returns reporter identity.
+   * Lists non-ended listings with OPEN reports for the admin queue, sorted auto-hidden (UNDER_REVIEW)
+   * first, then by open report count descending. Never returns reporter identity.
    */
   async listOpenReportItems(db: Executor): Promise<AdminOpenReportItemRow[]> {
     const res = await sql<AdminOpenReportItemRow>`
@@ -153,6 +164,7 @@ export class ReportsRepository {
       JOIN item_phases ip ON ip.id = i.id
       JOIN users u ON u.id = i.seller_id
       JOIN reports r ON r.item_id = i.id AND r.status = 'OPEN'
+      WHERE i.status IN ('ACTIVE', 'UNDER_REVIEW')
       GROUP BY i.id, ip.phase, u.custom_name, u.public_name
       ORDER BY (i.status = 'UNDER_REVIEW') DESC,
                COUNT(r.id) DESC,

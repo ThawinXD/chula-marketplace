@@ -44,13 +44,13 @@ export class SearchAdapter {
 
   async isHealthy(): Promise<boolean> {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1_500);
-      try {
-        return await this.searchClient.isHealthy();
-      } finally {
-        clearTimeout(timer);
-      }
+      const base = this.meiliUrl.endsWith('/') ? this.meiliUrl : `${this.meiliUrl}/`;
+      const response = await fetch(new URL('health', base), {
+        signal: AbortSignal.timeout(1_500),
+      });
+      if (!response.ok) return false;
+      const body = (await response.json()) as { status?: unknown };
+      return body.status === 'available';
     } catch {
       return false;
     }
