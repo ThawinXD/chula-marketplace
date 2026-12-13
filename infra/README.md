@@ -4,9 +4,9 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 
 | File | What it does |
 | :--- | :--- |
-| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch, the API, `cloudflared`, and the `migrate` and `backup` jobs. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
+| `docker-compose.yml` | PostgreSQL 17, Garage, Meilisearch, the API, `cloudflared`, and the `migrate`, `backup`, and `nightly` jobs. No service publishes a port to the host. Services on the `backend` network alone have no internet access |
 | `init-secrets.sh` | Creates the secret files below with random values and `chmod 600`. Never overwrites a file that exists |
-| `cron/marketplace` | The crontab: the nightly backup and the erasure backups every 15 minutes |
+| `cron/marketplace` | The crontab: `hourly`, `nightly`, the nightly backup, and erasure backups every 15 minutes |
 | `bin/deploy.sh` | Pulls the release's `api` and `backup` images, checks out its commit, takes a `pre-deploy` backup, applies migrations, starts `api` and rolls back automatically if health checks fail |
 | `bin/install-cron.sh` | Installs the crontab as `/etc/cron.d/marketplace`, with this checkout's path and your user |
 | `bin/alert-on-fail` | Runs a scheduled job, keeps its output in `logs/`, and alerts on failure |
@@ -19,7 +19,7 @@ The home server's production setup: one Docker Compose project, `marketplace`. T
 | `backup/restore.sh` | Replaces the database with a snapshot, all or nothing |
 | `tests/` | Tests against real containers |
 
-**Not here yet:** the API's hourly and nightly scheduled jobs, and staging.
+**Not here yet:** staging.
 
 ## Secret files
 
@@ -299,10 +299,12 @@ It fills in this checkout's path and your user, so the checkout can live anywher
 
 | When | Job | Lock |
 | :--- | :--- | :--- |
+| `:05` every hour | `hourly`: expiry reminders and grace-window purge claims (`dist/jobs/hourly.js`) | `/tmp/mp-hourly.lock` |
+| 03:30 | `nightly`: 12-step maintenance job as `app_owner` (`dist/jobs/nightly.js`) | `/tmp/mp-nightly.lock` |
 | 04:00 | `backup`: the nightly backup, prune and check | `/tmp/mp-backup.lock` |
 | Every 15 minutes (`:10, :25, :40, :55`) | `erasure-backup`: a backup only if an account was erased since the newest snapshot | `/tmp/mp-backup.lock` |
 
-`erasure-backup` runs off the hour with `flock -n` so it skips while the nightly backup holds the lock; the nightly backup uses `flock -w 600` so it waits for an in-flight `:55` erasure run instead of skipping the night's backup. The hourly and nightly API jobs are in the file, commented out until the API exists.
+`erasure-backup` runs off the hour with `flock -n` so it skips while the nightly backup holds the lock; the nightly backup uses `flock -w 600` so it waits for an in-flight `:55` erasure run instead of skipping the night's backup.
 
 **Alerts.** Each job runs under `bin/alert-on-fail`:
 * It writes the job's output to `logs/<job>.log`, for the latest run, and a failed run's also to `logs/<job>.failed.log`. `logs/` is readable only by you, because output can hold personal data.

@@ -13,6 +13,6 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 0            4  *   *   *    deploy  cd /srv/marketplace/infra && flock -w 600 /tmp/mp-backup.lock bash bin/alert-on-fail backup docker compose run --rm -T backup
 10,25,40,55  *  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-backup.lock bash bin/alert-on-fail erasure-backup docker compose run --rm -T -e BACKUP_TAG=erasure backup
 
-# Added with the API:
-# 5          *  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-hourly.lock bash bin/alert-on-fail hourly docker compose exec -T api node dist/jobs/hourly.js
-# 30         3  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-nightly.lock bash bin/alert-on-fail nightly docker compose run --rm -T nightly
+# API scheduled jobs:
+5            *  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-hourly.lock bash bin/alert-on-fail hourly docker compose exec -T api node dist/jobs/hourly.js
+30           3  *   *   *    deploy  cd /srv/marketplace/infra && flock -n /tmp/mp-nightly.lock bash bin/alert-on-fail nightly docker compose run --rm -T nightly

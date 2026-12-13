@@ -23,9 +23,17 @@ import {
   type AnnouncementTone,
   type HealthStatus,
   type ItemStatus,
+  type LegalHoldReason,
   type Phase,
+  type PurgeStatus,
   type RemovalReason,
   type ReportReason,
+  type ReportStatus,
+  type TakedownChannel,
+  type TakedownGrounds,
+  type TakedownRejectReason,
+  type TakedownRequester,
+  type TakedownStatus,
   type UserRole,
   type UserStatus,
 } from './enums.ts';
@@ -689,3 +697,110 @@ export const AdminAccessLogsQuerySchema = z
     }
   });
 export type AdminAccessLogsQuery = z.infer<typeof AdminAccessLogsQuerySchema>;
+
+export interface AdminReportEntry {
+  id: string;
+  reason: ReportReason;
+  details: string | null;
+  countsTowardAutoHide: boolean;
+  status: ReportStatus;
+  reporterVerified: boolean;
+  reporterAccountAgeDays: number;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminOpenReportGroup {
+  itemId: string;
+  title: string;
+  priceThb: number;
+  status: ItemStatus;
+  phase: Phase;
+  sellerId: string;
+  sellerName: string | null;
+  legalHold: boolean;
+  coverImageBaseUrl: string;
+  openReportCount: number;
+  eligibleReportCount: number;
+  suggestedReason: ReportReason;
+  reports: AdminReportEntry[];
+}
+
+export interface AdminDecidedReportItem {
+  id: string;
+  itemId: string;
+  itemTitle: string;
+  reason: ReportReason;
+  details: string | null;
+  status: 'UPHELD' | 'DISMISSED';
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminItemSummary {
+  id: string;
+  title: string;
+  priceThb: number;
+  categoryId: number;
+  dormBuildingId: number | null;
+  status: ItemStatus;
+  phase: Phase;
+  sellerId: string;
+  sellerName: string | null;
+  legalHold: boolean;
+  legalHoldReason: LegalHoldReason | null;
+  legalHoldSince: string | null;
+  removalReason: RemovalReason | null;
+  openReportCount: number;
+  publishedAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+  createdAt: string;
+  coverImageBaseUrl: string;
+}
+
+export interface AdminItemDetail extends AdminItemSummary {
+  description: string;
+  tags: string[];
+  renewCount: number;
+  contactLinks: ContactLinks | null;
+  images: Array<ItemImageDetail & { purgeStatus: PurgeStatus }>;
+  reports: AdminReportEntry[];
+}
+
+export interface AdminUserDetail {
+  user: AdminUser;
+  listings: AdminItemSummary[];
+}
+
+export interface TakedownRequestItem {
+  id: string;
+  code: string;
+  receivedAt: string;
+  channel: TakedownChannel;
+  requester: TakedownRequester;
+  grounds: TakedownGrounds;
+  reference: string;
+  itemId: string;
+  itemTitle: string;
+  status: TakedownStatus;
+  rejectReason: TakedownRejectReason | null;
+  recordedBy: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminAccessLogEntry {
+  id: string;
+  eventType: string;
+  actorType: string;
+  actorId: string | null;
+  targetId: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}

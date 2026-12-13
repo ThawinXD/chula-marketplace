@@ -142,11 +142,13 @@ describe('install-cron.sh', () => {
     const result = await sh('bash bin/install-cron.sh --print');
     expect(result.exitCode, result.output).toBe(0);
     const jobs = result.stdout.split('\n').filter((line) => /^[0-9*]/.test(line));
-    expect(jobs).toHaveLength(2);
+    expect(jobs).toHaveLength(4);
     expect(jobs[0]).toMatch(new RegExp(`^0 +4 +\\* +\\* +\\* +root +cd ${checkout} && flock -w 600 /tmp/mp-backup.lock bash bin/alert-on-fail backup `));
     expect(jobs[1]).toMatch(new RegExp(`^10,25,40,55 +\\* +\\* +\\* +\\* +root +cd ${checkout} && flock -n /tmp/mp-backup.lock bash bin/alert-on-fail erasure-backup `));
+    expect(jobs[2]).toMatch(new RegExp(`^5 +\\* +\\* +\\* +\\* +root +cd ${checkout} && flock -n /tmp/mp-hourly.lock bash bin/alert-on-fail hourly `));
+    expect(jobs[3]).toMatch(new RegExp(`^30 +3 +\\* +\\* +\\* +root +cd ${checkout} && flock -n /tmp/mp-nightly.lock bash bin/alert-on-fail nightly `));
     expect(result.stdout).not.toContain('/srv/marketplace/infra');
-    expect(result.stdout).toMatch(/^# 5 .* deploy /m);                // commented lines stay as they are
+    expect(result.stdout).toMatch(/^#.*\/srv\/marketplace/m);          // commented lines stay as they are
   });
 
   it('refuses to install for root', async () => {

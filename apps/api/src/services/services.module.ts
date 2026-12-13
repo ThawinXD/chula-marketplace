@@ -8,13 +8,16 @@ import { ExportService } from './export.service.ts';
 import { HealthService } from './health.service.ts';
 import { ImagesService } from './images.service.ts';
 import { ItemsService } from './items.service.ts';
+import { JobsService } from './jobs.service.ts';
 import { MetaService } from './meta.service.ts';
+import { ModerationService } from './moderation.service.ts';
 import { OutboxService } from './outbox.service.ts';
 import { ProfileService } from './profile.service.ts';
 import { PurgeService } from './purge.service.ts';
 import { ReportsService } from './reports.service.ts';
 import { SearchService } from './search.service.ts';
 import { StartupChecksService } from './startup.service.ts';
+import { TakedownsService } from './takedowns.service.ts';
 import { UploadsService } from './uploads.service.ts';
 
 const SERVICES = [
@@ -26,13 +29,16 @@ const SERVICES = [
   HealthService,
   ImagesService,
   ItemsService,
+  JobsService,
   MetaService,
+  ModerationService,
   OutboxService,
   ProfileService,
   PurgeService,
   ReportsService,
   SearchService,
   StartupChecksService,
+  TakedownsService,
   UploadsService,
 ];
 

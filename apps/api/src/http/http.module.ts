@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ServicesModule } from '../services/services.module.ts';
 import { AppErrorFilter } from './app-error.filter.ts';
+import { AdminController } from './controllers/admin.controller.ts';
 import { AnnouncementsController } from './controllers/announcements.controller.ts';
 import { AuthController } from './controllers/auth.controller.ts';
 import { ContactController } from './controllers/contact.controller.ts';
@@ -19,6 +20,7 @@ import { SessionGuard } from './guards/session.guard.ts';
 import { UserRateLimitGuard } from './guards/user-rate-limit.guard.ts';
 
 export const HTTP_CONTROLLERS = [
+  AdminController,
   AnnouncementsController,
   AuthController,
   ContactController,

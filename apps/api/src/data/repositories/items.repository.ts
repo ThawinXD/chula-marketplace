@@ -5,12 +5,20 @@ import {
   type ContactLinks,
   type EndOutcome,
   type ItemStatus,
+  type LegalHoldReason,
+  type Phase,
   type RemovalReason,
   type SellerTab,
   type UserStatus,
 } from '@chula-marketplace/shared';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
 
 type Executor = Db | Tx;
 
@@ -130,6 +138,41 @@ export interface ItemExportRow {
   expiresAt: Date;
   endedAt: Date | null;
   createdAt: Date;
+}
+
+export interface AdminItemSummaryRow {
+  id: string;
+  title: string;
+  priceThb: number;
+  categoryId: number;
+  dormBuildingId: number | null;
+  status: ItemStatus;
+  phase: Phase;
+  sellerId: string;
+  sellerName: string | null;
+  legalHold: boolean;
+  legalHoldReason: LegalHoldReason | null;
+  legalHoldSince: Date | null;
+  removalReason: RemovalReason | null;
+  openReportCount: number;
+  publishedAt: Date;
+  expiresAt: Date;
+  endedAt: Date | null;
+  createdAt: Date;
+  coverImageId: string | null;
+}
+
+export interface AdminItemDetailRow extends AdminItemSummaryRow {
+  description: string;
+  renewCount: number;
+  contactLinks: ContactLinks | null;
+}
+
+export interface AdminItemsFilter {
+  q?: string;
+  phase?: Phase;
+  held?: boolean;
+  sellerId?: string;
 }
 
 @Injectable()
@@ -542,5 +585,225 @@ export class ItemsRepository {
       RETURNING id
     `.execute(tx);
     return result.rows.map((r) => r.id);
+  }
+
+  async findTitleById(db: Executor, itemId: string): Promise<string | null> {
+    const row = await db
+      .selectFrom('items')
+      .select('title')
+      .where('id', '=', itemId)
+      .executeTakeFirst();
+    return row?.title ?? null;
+  }
+
+  async listForAdmin(db: Executor, filter: AdminItemsFilter): Promise<AdminItemSummaryRow[]> {
+    const phaseClause = filter.phase ? sql`AND ip.phase = ${filter.phase}` : sql``;
+    const heldClause = filter.held !== undefined ? sql`AND i.legal_hold = ${filter.held}` : sql``;
+    const sellerClause = filter.sellerId ? sql`AND i.seller_id = ${filter.sellerId}` : sql``;
+
+    let queryClause = sql``;
+    if (filter.q && filter.q.length > 0) {
+      if (UUID_RE.test(filter.q)) {
+        queryClause = sql`AND i.id = ${filter.q}::uuid`;
+      } else {
+        const pattern = `%${escapeLike(filter.q)}%`;
+        queryClause = sql`AND i.title ILIKE ${pattern} ESCAPE '\\'`;
+      }
+    }
+
+    const res = await sql<AdminItemSummaryRow>`
+      SELECT i.id,
+             i.title,
+             i.price_thb AS "priceThb",
+             i.category_id AS "categoryId",
+             i.dorm_building_id AS "dormBuildingId",
+             i.status,
+             ip.phase,
+             i.seller_id AS "sellerId",
+             COALESCE(u.custom_name, u.public_name) AS "sellerName",
+             i.legal_hold AS "legalHold",
+             i.legal_hold_reason AS "legalHoldReason",
+             i.legal_hold_since AS "legalHoldSince",
+             i.removal_reason AS "removalReason",
+             (SELECT COUNT(*)::int FROM reports r WHERE r.item_id = i.id AND r.status = 'OPEN') AS "openReportCount",
+             i.published_at AS "publishedAt",
+             i.expires_at AS "expiresAt",
+             i.ended_at AS "endedAt",
+             i.created_at AS "createdAt",
+             (SELECT im.id
+              FROM item_images im
+              WHERE im.item_id = i.id AND im.purge_status = 'NONE'
+              ORDER BY im.display_order
+              LIMIT 1) AS "coverImageId"
+      FROM items i
+      JOIN item_phases ip ON ip.id = i.id
+      JOIN users u ON u.id = i.seller_id
+      WHERE TRUE
+        ${phaseClause}
+        ${heldClause}
+        ${sellerClause}
+        ${queryClause}
+      ORDER BY i.created_at DESC
+      LIMIT 100
+    `.execute(db);
+    return res.rows;
+  }
+
+  async findAdminDetailById(db: Executor, itemId: string): Promise<AdminItemDetailRow | null> {
+    const res = await sql<AdminItemDetailRow>`
+      SELECT i.id,
+             i.title,
+             i.description,
+             i.price_thb AS "priceThb",
+             i.category_id AS "categoryId",
+             i.dorm_building_id AS "dormBuildingId",
+             i.status,
+             ip.phase,
+             i.seller_id AS "sellerId",
+             COALESCE(u.custom_name, u.public_name) AS "sellerName",
+             i.legal_hold AS "legalHold",
+             i.legal_hold_reason AS "legalHoldReason",
+             i.legal_hold_since AS "legalHoldSince",
+             i.removal_reason AS "removalReason",
+             i.renew_count AS "renewCount",
+             i.contact_links AS "contactLinks",
+             (SELECT COUNT(*)::int FROM reports r WHERE r.item_id = i.id AND r.status = 'OPEN') AS "openReportCount",
+             i.published_at AS "publishedAt",
+             i.expires_at AS "expiresAt",
+             i.ended_at AS "endedAt",
+             i.created_at AS "createdAt",
+             (SELECT im.id
+              FROM item_images im
+              WHERE im.item_id = i.id AND im.purge_status = 'NONE'
+              ORDER BY im.display_order
+              LIMIT 1) AS "coverImageId"
+      FROM items i
+      JOIN item_phases ip ON ip.id = i.id
+      JOIN users u ON u.id = i.seller_id
+      WHERE i.id = ${itemId}
+    `.execute(db);
+    return res.rows[0] ?? null;
+  }
+
+  async restoreFromUnderReview(tx: Tx, itemId: string): Promise<void> {
+    await tx
+      .updateTable('items')
+      .set({ status: 'ACTIVE', updated_at: sql`NOW()` })
+      .where('id', '=', itemId)
+      .execute();
+  }
+
+  async removeByAdmin(tx: Tx, itemId: string, reason: RemovalReason): Promise<void> {
+    await sql`
+      UPDATE items
+      SET status = 'REMOVED_BY_ADMIN',
+          removal_reason = ${reason},
+          ended_at = NOW(),
+          updated_at = NOW(),
+          contact_links = CASE WHEN legal_hold THEN contact_links ELSE NULL END
+      WHERE id = ${itemId}
+    `.execute(tx);
+  }
+
+  async setLegalHold(tx: Tx, itemId: string, reason: LegalHoldReason): Promise<void> {
+    await tx
+      .updateTable('items')
+      .set({
+        legal_hold: true,
+        legal_hold_reason: reason,
+        legal_hold_since: sql`NOW()`,
+        updated_at: sql`NOW()`,
+      })
+      .where('id', '=', itemId)
+      .execute();
+  }
+
+  /**
+   * Releases a legal hold on a listing; if the listing is already ended, clears contact_links
+   * in the same statement so items_ended_have_no_contacts stays satisfied.
+   */
+  async releaseLegalHold(tx: Tx, itemId: string): Promise<void> {
+    await sql`
+      UPDATE items
+      SET legal_hold = FALSE,
+          legal_hold_reason = NULL,
+          legal_hold_since = NULL,
+          updated_at = NOW(),
+          contact_links = CASE
+            WHEN status NOT IN ('ACTIVE', 'UNDER_REVIEW') THEN NULL
+            ELSE contact_links
+          END
+      WHERE id = ${itemId}
+    `.execute(tx);
+  }
+
+  /** Places BAN_REVIEW legal holds on every unheld listing still in the database for a banned user. */
+  async holdAllForBannedSeller(tx: Tx, sellerId: string): Promise<string[]> {
+    const res = await sql<{ id: string }>`
+      UPDATE items
+      SET legal_hold = TRUE,
+          legal_hold_reason = 'BAN_REVIEW',
+          legal_hold_since = NOW(),
+          updated_at = NOW()
+      WHERE seller_id = ${sellerId}
+        AND NOT legal_hold
+      RETURNING id
+    `.execute(tx);
+    return res.rows.map((r) => r.id);
+  }
+
+  /** Removes all live/under-review listings belonging to a banned seller with SELLER_BANNED reason. */
+  async removeActiveForBannedSeller(
+    tx: Tx,
+    sellerId: string,
+  ): Promise<Array<{ id: string; legalHold: boolean }>> {
+    const res = await sql<{ id: string; legalHold: boolean }>`
+      UPDATE items
+      SET status = 'REMOVED_BY_ADMIN',
+          removal_reason = 'SELLER_BANNED',
+          ended_at = NOW(),
+          updated_at = NOW(),
+          contact_links = CASE WHEN legal_hold THEN contact_links ELSE NULL END
+      WHERE seller_id = ${sellerId}
+        AND status IN ('ACTIVE', 'UNDER_REVIEW')
+      RETURNING id, legal_hold AS "legalHold"
+    `.execute(tx);
+    return res.rows;
+  }
+
+  /** Reads a batch of live listings for full Meilisearch reindex. */
+  async listLiveSearchDocsBatch(
+    db: Executor,
+    limit: number,
+    offset: number,
+  ): Promise<SearchDocRow[]> {
+    const result = await sql<SearchDocRow>`
+      SELECT i.id,
+             i.title,
+             i.description,
+             i.price_thb AS "priceThb",
+             i.category_id AS "categoryId",
+             i.dorm_building_id AS "dormBuildingId",
+             i.status,
+             i.expires_at AS "expiresAt",
+             i.published_at AS "publishedAt",
+             u.is_chula_verified AS "sellerVerified",
+             COALESCE(ARRAY_AGG(t.name ORDER BY t.name) FILTER (WHERE t.id IS NOT NULL), '{}') AS tags,
+             (SELECT im.id
+              FROM item_images im
+              WHERE im.item_id = i.id AND im.purge_status = 'NONE'
+              ORDER BY im.display_order
+              LIMIT 1) AS "coverImageId"
+      FROM items i
+      JOIN users u ON u.id = i.seller_id
+      LEFT JOIN item_tags it ON it.item_id = i.id
+      LEFT JOIN tags t ON t.id = it.tag_id
+      WHERE i.status = 'ACTIVE'
+        AND i.expires_at > NOW()
+      GROUP BY i.id, u.is_chula_verified
+      ORDER BY i.id ASC
+      LIMIT ${limit} OFFSET ${offset}
+    `.execute(db);
+    return result.rows;
   }
 }

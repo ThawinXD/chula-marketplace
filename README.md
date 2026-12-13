@@ -7,12 +7,12 @@ A secondhand marketplace for Chulalongkorn University dorm students. The UI is m
 | Path | What | Status |
 | :--- | :--- | :--- |
 | [`apps/web`](apps/web) | Next.js App Router on Vercel, acting as the BFF | Scaffold only (`create-next-app`) |
-| [`apps/api`](apps/api) | NestJS API on Fastify 5, behind Cloudflare Tunnel | Marketplace, workers & account/safety (Phases 1–5) |
+| [`apps/api`](apps/api) | NestJS API on Fastify 5, behind Cloudflare Tunnel | Done (Phases 1–6) |
 | [`packages/shared`](packages/shared) | Zod schemas, error codes, limits, normalizers and status constants used by web and API | Done |
 | [`packages/db`](packages/db) | PostgreSQL 17: migrations, seed data, generated Kysely table types, tests | Done |
 | [`packages/storage`](packages/storage) | Garage (S3) for photos: config, bucket and key setup, tests | Done |
 | [`packages/search`](packages/search) | Meilisearch for Thai search: index settings, scoped keys, setup, tests | Done |
-| [`infra`](infra) | Home-server production compose: the data stores, API, Cloudflare Tunnel, migrations, backups and restore, `deploy.sh`, cron jobs with alerts, off-server backup check, with tests | Core stack & deploy done |
+| [`infra`](infra) | Home-server production compose: the data stores, API, Cloudflare Tunnel, migrations, backups and restore, `deploy.sh`, cron jobs with alerts, off-server backup check, with tests | Done |
 | `docker-compose.yml` | Local development stack: Postgres, Garage and Meilisearch | Done |
 
 ## Requirements

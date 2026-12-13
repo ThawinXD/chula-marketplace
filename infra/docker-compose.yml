@@ -2,7 +2,7 @@
 # at /srv/marketplace and runs compose from /srv/marketplace/infra (see README.md).
 #
 # No service publishes a port to the host: everything public comes in through cloudflared, which
-# reaches only the services on the edge network. The nightly job is added with the scheduled jobs.
+# reaches only the services on the edge network.
 #
 # Image tags must match the ones the tests use and the root docker-compose.yml:
 #   packages/storage/src/testing.ts (GARAGE_IMAGE), packages/search/src/testing.ts (MEILISEARCH_IMAGE).
@@ -133,6 +133,20 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     networks: [backend, edge]               # edge: the backup bucket is on the internet
+    profiles: [jobs]
+
+  # Nightly maintenance and disaster-recovery job runner (app_owner credentials).
+  # Cron runs `docker compose run --rm -T nightly`; restore runs
+  # `docker compose run --rm nightly node dist/jobs/reapply-erasures.js`.
+  nightly:
+    image: ghcr.io/thawinxd/marketplace-api:${API_TAG:-local}
+    command: ["node", "dist/jobs/nightly.js"]
+    env_file: [.env.api, .env.owner]        # .env.owner adds DATABASE_URL_OWNER
+    depends_on:
+      postgres: { condition: service_healthy }
+      garage: { condition: service_healthy }
+      meilisearch: { condition: service_started }
+    networks: [backend, edge]
     profiles: [jobs]
 
 networks:

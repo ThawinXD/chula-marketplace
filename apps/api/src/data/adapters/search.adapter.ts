@@ -27,8 +27,12 @@ export interface SearchDocument {
 export class SearchAdapter {
   private readonly searchClient: Meilisearch;
   private readonly writeClient: Meilisearch;
+  private readonly meiliUrl: string;
+  private readonly masterKey: string | undefined;
 
   constructor(@Inject(CONFIG) config: Config) {
+    this.meiliUrl = config.MEILI_URL;
+    this.masterKey = config.MEILI_MASTER_KEY;
     this.searchClient = new Meilisearch({ host: config.MEILI_URL, apiKey: config.MEILI_SEARCH_KEY });
     this.writeClient = new Meilisearch({ host: config.MEILI_URL, apiKey: config.MEILI_WRITE_KEY });
   }
@@ -75,5 +79,72 @@ export class SearchAdapter {
 
   async deleteDocument(itemId: string): Promise<void> {
     await this.writeClient.index(INDEX_UID).deleteDocument(itemId);
+  }
+
+  async deleteDocuments(itemIds: readonly string[]): Promise<void> {
+    if (itemIds.length === 0) return;
+    await this.writeClient.index(INDEX_UID).deleteDocuments([...itemIds]);
+  }
+
+  /** Pages through every document ID currently indexed in Meilisearch (used by nightly reconcile). */
+  async listAllDocumentIds(pageSize = 1000): Promise<string[]> {
+    const ids: string[] = [];
+    let offset = 0;
+    while (true) {
+      const page = await this.writeClient.index<{ id: string }>(INDEX_UID).getDocuments({
+        fields: ['id'],
+        limit: pageSize,
+        offset,
+      });
+      for (const doc of page.results) {
+        if (typeof doc.id === 'string') ids.push(doc.id);
+      }
+      if (page.results.length < pageSize) break;
+      offset += page.results.length;
+    }
+    return ids;
+  }
+
+  /**
+   * Full index rebuild used by the reindex CLI job:
+   * - When MEILI_MASTER_KEY is present: creates `items_new`, applies canonical settings, loads
+   *   all live documents in batches, atomically swaps `items` <-> `items_new`, and deletes `items_new`.
+   * - When only MEILI_WRITE_KEY is available (e.g. inside the `api` container): updates settings,
+   *   clears `items`, and reloads all live documents in batches.
+   */
+  async rebuildIndex(batches: AsyncIterable<SearchDocument[]>): Promise<number> {
+    if (this.masterKey) {
+      const adminClient = new Meilisearch({ host: this.meiliUrl, apiKey: this.masterKey });
+      const tempUid = `${INDEX_UID}_new`;
+
+      await adminClient.createIndex(INDEX_UID, { primaryKey: 'id' }).waitTask();
+      await adminClient.deleteIndex(tempUid).waitTask();
+      await adminClient.createIndex(tempUid, { primaryKey: 'id' }).waitTask();
+
+      const tempIndex = adminClient.index(tempUid);
+      await tempIndex.updateSettings(INDEX_SETTINGS).waitTask();
+
+      let totalDocs = 0;
+      for await (const batch of batches) {
+        if (batch.length === 0) continue;
+        await tempIndex.addDocuments(batch, { primaryKey: 'id' }).waitTask();
+        totalDocs += batch.length;
+      }
+
+      await adminClient.swapIndexes([{ indexes: [INDEX_UID, tempUid], rename: false }]).waitTask();
+      await adminClient.deleteIndex(tempUid).waitTask();
+      return totalDocs;
+    }
+
+    const index = this.writeClient.index(INDEX_UID);
+    await index.updateSettings(INDEX_SETTINGS).waitTask();
+    await index.deleteAllDocuments().waitTask();
+    let totalDocs = 0;
+    for await (const batch of batches) {
+      if (batch.length === 0) continue;
+      await index.addDocuments(batch, { primaryKey: 'id' }).waitTask();
+      totalDocs += batch.length;
+    }
+    return totalDocs;
   }
 }

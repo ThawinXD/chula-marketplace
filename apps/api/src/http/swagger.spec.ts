@@ -17,9 +17,11 @@ import { ExportService } from '../services/export.service.ts';
 import { HealthService } from '../services/health.service.ts';
 import { ItemsService } from '../services/items.service.ts';
 import { MetaService } from '../services/meta.service.ts';
+import { ModerationService } from '../services/moderation.service.ts';
 import { ProfileService } from '../services/profile.service.ts';
 import { ReportsService } from '../services/reports.service.ts';
 import { SearchService } from '../services/search.service.ts';
+import { TakedownsService } from '../services/takedowns.service.ts';
 import { UploadsService } from '../services/uploads.service.ts';
 import { HTTP_CONTROLLERS } from './http.module.ts';
 import { zodOpenApi } from './swagger.ts';
@@ -31,6 +33,7 @@ async function createMinimalApp(enableSwagger: boolean): Promise<NestFastifyAppl
     providers: [
       HealthService,
       MetaService,
+      ModerationService,
       AnnouncementsService,
       AuthService,
       ContactService,
@@ -38,6 +41,7 @@ async function createMinimalApp(enableSwagger: boolean): Promise<NestFastifyAppl
       ExportService,
       ProfileService,
       ReportsService,
+      TakedownsService,
       UploadsService,
       ItemsService,
       SearchService,
@@ -123,6 +127,22 @@ describe('Swagger / OpenAPI', () => {
       expect(spec.paths['/v1/items/{id}/contact-state']?.get).toBeDefined();
       expect(spec.paths['/v1/items/{id}/contact']?.get).toBeDefined();
       expect(spec.paths['/v1/me/export']?.get).toBeDefined();
+
+      // Phase 6 admin query params and request bodies
+      const accessLogParams: Array<{ name: string; in: string; required?: boolean }> =
+        spec.paths['/v1/admin/access-logs']?.get?.parameters ?? [];
+      expect(accessLogParams.map((p) => p.name)).toEqual([
+        'actorId',
+        'targetId',
+        'eventType',
+        'from',
+        'to',
+        'purpose',
+        'limit',
+      ]);
+      expect(spec.paths['/v1/admin/takedowns']?.post?.requestBody?.content?.['application/json']?.schema).toBeDefined();
+      expect(spec.paths['/v1/admin/announcements']?.post?.requestBody?.content?.['application/json']?.schema).toBeDefined();
+      expect(spec.paths['/v1/admin/items/{id}/legal-hold']?.post?.requestBody?.content?.['application/json']?.schema).toBeDefined();
 
       // Every path placeholder across all routes has a matching OpenAPI path parameter
       for (const [routePath, methods] of Object.entries<Record<string, { parameters?: Array<{ name: string; in: string }> }>>(spec.paths)) {

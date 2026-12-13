@@ -13,6 +13,27 @@ export interface AccessLogExportRow {
   createdAt: Date;
 }
 
+export interface AdminAccessLogRow {
+  id: string;
+  eventType: string;
+  actorType: string;
+  actorId: string | null;
+  targetId: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: Date;
+}
+
+export interface AdminAccessLogFilter {
+  actorId?: string;
+  targetId?: string;
+  eventType?: string;
+  from: Date;
+  to: Date;
+  limit: number;
+}
+
 export interface InsertAccessLogOptions {
   targetId?: string | null;
   actorType?: ActorType;
@@ -90,5 +111,32 @@ export class AccessLogsRepository {
       .where('actor_id', '=', userId)
       .orderBy('created_at', 'desc')
       .execute();
+  }
+
+  async queryForAdmin(db: Executor, filter: AdminAccessLogFilter): Promise<AdminAccessLogRow[]> {
+    const actorClause = filter.actorId ? sql`AND actor_id = ${filter.actorId}` : sql``;
+    const targetClause = filter.targetId ? sql`AND target_id = ${filter.targetId}` : sql``;
+    const eventClause = filter.eventType ? sql`AND event_type = ${filter.eventType}` : sql``;
+
+    const res = await sql<AdminAccessLogRow>`
+      SELECT id::text AS id,
+             event_type AS "eventType",
+             actor_type AS "actorType",
+             actor_id AS "actorId",
+             target_id AS "targetId",
+             ip_address::text AS "ipAddress",
+             user_agent AS "userAgent",
+             metadata,
+             created_at AS "createdAt"
+      FROM access_logs
+      WHERE created_at >= ${filter.from}
+        AND created_at <= ${filter.to}
+        ${actorClause}
+        ${targetClause}
+        ${eventClause}
+      ORDER BY created_at DESC, id DESC
+      LIMIT ${filter.limit}
+    `.execute(db);
+    return res.rows;
   }
 }

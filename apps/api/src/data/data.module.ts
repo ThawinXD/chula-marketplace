@@ -18,11 +18,13 @@ import { ErasuresRepository } from './repositories/erasures.repository.ts';
 import { HealthRepository } from './repositories/health.repository.ts';
 import { ImagesRepository } from './repositories/images.repository.ts';
 import { ItemsRepository } from './repositories/items.repository.ts';
+import { MaintenanceRepository } from './repositories/maintenance.repository.ts';
 import { MetaRepository } from './repositories/meta.repository.ts';
 import { OutboxRepository } from './repositories/outbox.repository.ts';
 import { ReportsRepository } from './repositories/reports.repository.ts';
 import { SessionsRepository } from './repositories/sessions.repository.ts';
 import { TagsRepository } from './repositories/tags.repository.ts';
+import { TakedownsRepository } from './repositories/takedowns.repository.ts';
 import { UsersRepository } from './repositories/users.repository.ts';
 import { ViewsRepository } from './repositories/views.repository.ts';
 
@@ -40,11 +42,13 @@ const REPOSITORIES = [
   HealthRepository,
   ImagesRepository,
   ItemsRepository,
+  MaintenanceRepository,
   MetaRepository,
   OutboxRepository,
   ReportsRepository,
   SessionsRepository,
   TagsRepository,
+  TakedownsRepository,
   UsersRepository,
   ViewsRepository,
 ];

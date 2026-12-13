@@ -1,5 +1,5 @@
 import type { Db, Tx } from '@chula-marketplace/db';
-import type { ItemStatus } from '@chula-marketplace/shared';
+import type { ItemStatus, PurgeStatus } from '@chula-marketplace/shared';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 
@@ -22,6 +22,10 @@ export interface LiveItemImageRow {
   width: number;
   height: number;
   displayOrder: number;
+}
+
+export interface AdminItemImageRow extends LiveItemImageRow {
+  purgeStatus: PurgeStatus;
 }
 
 export interface PendingItemImageRow {
@@ -67,6 +71,25 @@ export class ImagesRepository {
       ])
       .where('item_id', '=', itemId)
       .where('purge_status', '=', 'NONE')
+      .orderBy('display_order', 'asc')
+      .execute();
+  }
+
+  /** Lists all images for an item (including PENDING/PURGED) for admin inspection. */
+  async listAllByItemId(db: Executor, itemId: string): Promise<AdminItemImageRow[]> {
+    return db
+      .selectFrom('item_images')
+      .select([
+        'id',
+        'item_id as itemId',
+        'object_key as objectKey',
+        'thumb_key as thumbKey',
+        'width',
+        'height',
+        'display_order as displayOrder',
+        'purge_status as purgeStatus',
+      ])
+      .where('item_id', '=', itemId)
       .orderBy('display_order', 'asc')
       .execute();
   }

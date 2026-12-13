@@ -1,7 +1,19 @@
 import type { Db, Tx } from '@chula-marketplace/db';
-import { LIMITS, type ContactLinks, type UserRole, type UserStatus } from '@chula-marketplace/shared';
+import {
+  LIMITS,
+  type ContactLinks,
+  type ReportReason,
+  type UserRole,
+  type UserStatus,
+} from '@chula-marketplace/shared';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
 
 type Executor = Db | Tx;
 
@@ -50,6 +62,26 @@ export interface UserExportProfileRow {
   defaultContactLinks: ContactLinks | null;
   isChulaVerified: boolean;
   createdAt: Date;
+}
+
+export interface AdminUserRow {
+  id: string;
+  name: string | null;
+  googleShortName: string | null;
+  status: UserStatus;
+  isChulaVerified: boolean;
+  createdAt: Date;
+  lastActiveAt: Date | null;
+  liveListings: number;
+  listingsRemovedByAdmin: number;
+  upheldReports: number;
+  avatarObjectKey: string | null;
+  bannedReason: ReportReason | null;
+}
+
+export interface AdminUsersFilter {
+  q?: string;
+  status?: UserStatus;
 }
 
 @Injectable()
@@ -212,5 +244,102 @@ export class UsersRepository {
       })
       .where('id', '=', userId)
       .execute();
+  }
+
+  async findForUpdateWithStatus(
+    tx: Tx,
+    userId: string,
+  ): Promise<{ id: string; status: UserStatus } | null> {
+    const row = await tx
+      .selectFrom('users')
+      .select(['id', 'status'])
+      .where('id', '=', userId)
+      .forUpdate()
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  async banUser(tx: Tx, userId: string, reason: ReportReason): Promise<void> {
+    await tx
+      .updateTable('users')
+      .set({
+        status: 'BANNED',
+        banned_reason: reason,
+        updated_at: sql`NOW()`,
+      })
+      .where('id', '=', userId)
+      .execute();
+  }
+
+  async clearCustomName(tx: Tx, userId: string): Promise<void> {
+    await tx
+      .updateTable('users')
+      .set({
+        custom_name: null,
+        updated_at: sql`NOW()`,
+      })
+      .where('id', '=', userId)
+      .execute();
+  }
+
+  /**
+   * Lists users for the admin console using the strict AdminUser projection:
+   * never selects or searches email, Google display_name, Google avatar_url, or default_contact_links.
+   */
+  async listForAdmin(db: Executor, filter: AdminUsersFilter): Promise<AdminUserRow[]> {
+    const statusClause = filter.status ? sql`AND u.status = ${filter.status}` : sql``;
+    let queryClause = sql``;
+    if (filter.q && filter.q.length > 0) {
+      if (UUID_RE.test(filter.q)) {
+        queryClause = sql`AND u.id = ${filter.q}::uuid`;
+      } else {
+        const pattern = `%${escapeLike(filter.q)}%`;
+        queryClause = sql`AND (u.custom_name ILIKE ${pattern} ESCAPE '\\' OR u.public_name ILIKE ${pattern} ESCAPE '\\')`;
+      }
+    }
+
+    const res = await sql<AdminUserRow>`
+      SELECT u.id,
+             COALESCE(u.custom_name, u.public_name) AS name,
+             u.public_name AS "googleShortName",
+             u.status,
+             u.is_chula_verified AS "isChulaVerified",
+             u.created_at AS "createdAt",
+             (SELECT MAX(s.last_active_at) FROM sessions s WHERE s.user_id = u.id) AS "lastActiveAt",
+             (SELECT COUNT(*)::int FROM items i WHERE i.seller_id = u.id AND i.status = 'ACTIVE' AND i.expires_at > NOW()) AS "liveListings",
+             (SELECT COUNT(*)::int FROM items i WHERE i.seller_id = u.id AND i.status = 'REMOVED_BY_ADMIN') AS "listingsRemovedByAdmin",
+             (SELECT COUNT(*)::int FROM reports r JOIN items i ON i.id = r.item_id WHERE i.seller_id = u.id AND r.status = 'UPHELD') AS "upheldReports",
+             ua.object_key AS "avatarObjectKey",
+             u.banned_reason AS "bannedReason"
+      FROM users u
+      LEFT JOIN user_avatars ua ON ua.user_id = u.id AND ua.purge_status = 'NONE'
+      WHERE TRUE
+        ${statusClause}
+        ${queryClause}
+      ORDER BY u.created_at DESC
+      LIMIT 100
+    `.execute(db);
+    return res.rows;
+  }
+
+  async findAdminById(db: Executor, userId: string): Promise<AdminUserRow | null> {
+    const res = await sql<AdminUserRow>`
+      SELECT u.id,
+             COALESCE(u.custom_name, u.public_name) AS name,
+             u.public_name AS "googleShortName",
+             u.status,
+             u.is_chula_verified AS "isChulaVerified",
+             u.created_at AS "createdAt",
+             (SELECT MAX(s.last_active_at) FROM sessions s WHERE s.user_id = u.id) AS "lastActiveAt",
+             (SELECT COUNT(*)::int FROM items i WHERE i.seller_id = u.id AND i.status = 'ACTIVE' AND i.expires_at > NOW()) AS "liveListings",
+             (SELECT COUNT(*)::int FROM items i WHERE i.seller_id = u.id AND i.status = 'REMOVED_BY_ADMIN') AS "listingsRemovedByAdmin",
+             (SELECT COUNT(*)::int FROM reports r JOIN items i ON i.id = r.item_id WHERE i.seller_id = u.id AND r.status = 'UPHELD') AS "upheldReports",
+             ua.object_key AS "avatarObjectKey",
+             u.banned_reason AS "bannedReason"
+      FROM users u
+      LEFT JOIN user_avatars ua ON ua.user_id = u.id AND ua.purge_status = 'NONE'
+      WHERE u.id = ${userId}
+    `.execute(db);
+    return res.rows[0] ?? null;
   }
 }
