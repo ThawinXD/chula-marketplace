@@ -228,6 +228,7 @@ export class UsersRepository {
         default_dorm_building_id: null,
         default_contact_links: null,
         avatar_url: null,
+        banned_reason: null,
         status: 'DELETED',
         deleted_at: sql`NOW()`,
         updated_at: sql`NOW()`,

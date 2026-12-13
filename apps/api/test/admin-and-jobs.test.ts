@@ -1287,6 +1287,35 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
     } finally {
       await ownerApp.close();
     }
+
+    // Also verifies re-applying erasure on a BANNED user clears banned_reason without violating users_banned_have_reason
+    const bannedRestoredUser = await createAuthedUser('restored-banned-erased-user');
+    await owner.query(
+      `UPDATE users SET status = 'BANNED', banned_reason = 'SCAM' WHERE id = $1`,
+      [bannedRestoredUser.userId],
+    );
+    await owner.query(
+      `INSERT INTO erasures (user_id, google_id, email)
+       SELECT id, google_id, email FROM users WHERE id = $1`,
+      [bannedRestoredUser.userId],
+    );
+
+    await runCompiledJob('reapply-erasures.js');
+
+    const bannedScrubbed = await owner.query<{
+      status: string;
+      banned_reason: string | null;
+      email: string | null;
+      google_id: string | null;
+    }>(`SELECT status, banned_reason, email, google_id FROM users WHERE id = $1`, [
+      bannedRestoredUser.userId,
+    ]);
+    expect(bannedScrubbed.rows[0]).toEqual({
+      status: 'DELETED',
+      banned_reason: null,
+      email: null,
+      google_id: null,
+    });
   });
 
   it('caps outbox and purge retry backoff without Postgres interval/smallint overflow at high attempt counts', async () => {

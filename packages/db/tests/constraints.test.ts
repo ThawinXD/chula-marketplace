@@ -69,6 +69,24 @@ describe('users', () => {
       CHECK_VIOLATION,
       'users_banned_have_reason',
     );
+    await expectPgError(
+      c.query(
+        `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+           custom_name = NULL, default_dorm_building_id = NULL, default_contact_links = NULL,
+           avatar_url = NULL, status = 'DELETED', deleted_at = NOW()
+         WHERE id = $1`,
+        [id],
+      ),
+      CHECK_VIOLATION,
+      'users_banned_have_reason',
+    );
+    await c.query(
+      `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+         custom_name = NULL, default_dorm_building_id = NULL, default_contact_links = NULL,
+         avatar_url = NULL, banned_reason = NULL, status = 'DELETED', deleted_at = NOW()
+       WHERE id = $1`,
+      [id],
+    );
   });
 
   it('counts name lengths in code points', async () => {
