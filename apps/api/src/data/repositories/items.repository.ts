@@ -810,6 +810,17 @@ export class ItemsRepository {
     return res.rows;
   }
 
+  /** IDs of every listing whose row changed at or after `since`, whatever its status. */
+  async listIdsUpdatedSince(db: Executor, since: Date): Promise<string[]> {
+    const rows = await db
+      .selectFrom('items')
+      .select('id')
+      .where('updated_at', '>=', since)
+      .orderBy('id', 'asc')
+      .execute();
+    return rows.map((r) => r.id);
+  }
+
   /** Reads a batch of live listings using keyset pagination for full Meilisearch reindex. */
   async listLiveSearchDocsBatch(
     db: Executor,

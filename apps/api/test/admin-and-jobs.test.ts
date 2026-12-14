@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { HeadObjectCommand } from '@aws-sdk/client-s3';
+import type { Db } from '@chula-marketplace/db';
 import { startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
 import { INDEX_UID } from '@chula-marketplace/search';
 import { startSearch, type TestSearch } from '@chula-marketplace/search/testing';
@@ -13,7 +14,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import type pg from 'pg';
 import sharp from 'sharp';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApp, createFastifyAdapter } from '../src/app-factory.ts';
 import { AppModule } from '../src/app.module.ts';
 import { parseConfig, type Config } from '../src/common/config.ts';
@@ -25,7 +26,10 @@ import {
   type VerifiedGoogleClaims,
 } from '../src/data/adapters/google-auth.adapter.ts';
 import { StorageAdapter } from '../src/data/adapters/storage.adapter.ts';
+import { createDatabase } from '../src/data/database.ts';
+import { ItemsRepository } from '../src/data/repositories/items.repository.ts';
 import { MaintenanceRepository } from '../src/data/repositories/maintenance.repository.ts';
+import { TagsRepository } from '../src/data/repositories/tags.repository.ts';
 import { AnnouncementsService } from '../src/services/announcements.service.ts';
 import { JobsService } from '../src/services/jobs.service.ts';
 import { OutboxService } from '../src/services/outbox.service.ts';
@@ -137,6 +141,27 @@ async function waitForMeiliIdle(search: TestSearch): Promise<void> {
     if (tasks.results.length === 0) return;
     await new Promise((r) => setTimeout(r, 50));
   }
+}
+
+/** Runs outbox batches until no row is due, so every queued SEARCH_SYNC has reached Meilisearch. */
+async function drainOutbox(): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if ((await app.get(OutboxService).processBatch()) === 0) return;
+  }
+  throw new Error('The outbox did not drain');
+}
+
+/** Waits until some backend in the test database is blocked on a lock. */
+async function waitForLockWaiter(): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    const res = await owner.query<{ waiting: number }>(
+      `SELECT COUNT(*)::int AS waiting FROM pg_stat_activity
+       WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (res.rows[0]!.waiting > 0) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('No backend started waiting on a lock');
 }
 
 async function s3Exists(storage: TestStorage, bucket: string, key: string): Promise<boolean> {
@@ -1147,6 +1172,8 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       .waitTask();
 
     await runCompiledJob('nightly.js');
+    // The reconcile queues SEARCH_SYNC for stale documents; the outbox removes them.
+    await drainOutbox();
     await waitForMeiliIdle(search);
 
     const remainingOld = await owner.query<{ id: string }>(
@@ -1525,7 +1552,7 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
     expect(beforeTagReconcile.json().items.some((i: { id: string }) => i.id === published.id)).toBe(false);
 
     await runCompiledJob('nightly.js');
-    await app.get(OutboxService).processBatch();
+    await drainOutbox();
     await waitForMeiliIdle(search);
 
     const afterTagReconcile = await app.inject({
@@ -1566,7 +1593,7 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
     expect(beforeDoc?.coverImageBaseUrl).not.toBe(newCoverUrl);
 
     await runCompiledJob('nightly.js');
-    await app.get(OutboxService).processBatch();
+    await drainOutbox();
     await waitForMeiliIdle(search);
 
     const afterImgReconcile = await app.inject({
@@ -1579,4 +1606,129 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
     );
     expect(afterDoc?.coverImageBaseUrl).toBe(newCoverUrl);
   });
+});
+
+describe('maintenance jobs racing live API writes', () => {
+  it('keeps a tag that a publish attaches while the nightly unused-tag cleanup runs', async () => {
+    const seller = await createAuthedUser('tag-race-seller');
+    const item = await publishListing(seller.userId, seller.token, { title: 'Tag Race Item', tags: [] });
+    // An existing tag that no listing uses: exactly what the cleanup deletes.
+    await owner.query(`INSERT INTO tags (name, is_predefined) VALUES ('race-tag', FALSE)`);
+
+    const ownerDb = createDatabase(makeConfig(database, storage, search), 'owner');
+    const publishTx = await app.get<Db>(DB).startTransaction().execute();
+    let committed = false;
+    try {
+      await app.get(TagsRepository).replaceForItem(publishTx, item.id, ['race-tag']);
+
+      // The cleanup starts while the publish transaction is still open, and must wait for it.
+      const cleanup = ownerDb
+        .transaction()
+        .execute((tx) => new MaintenanceRepository().deleteUnusedTags(tx));
+      await waitForLockWaiter();
+      await publishTx.commit().execute();
+      committed = true;
+      await cleanup;
+    } finally {
+      if (!committed) await publishTx.rollback().execute();
+      await ownerDb.destroy();
+    }
+
+    const tags = await owner.query<{ name: string }>(
+      `SELECT t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = $1`,
+      [item.id],
+    );
+    expect(tags.rows.map((r) => r.name)).toEqual(['race-tag']);
+  });
+
+  it('keeps a listing in search when it is renewed while the nightly search reconcile runs', async () => {
+    const seller = await createAuthedUser('reconcile-race-seller');
+    const item = await publishListing(seller.userId, seller.token, { title: 'Reconcile Race Item' });
+    await drainOutbox();
+    await waitForMeiliIdle(search);
+    // Expired an hour ago. Nothing syncs at expiry, so its document is still indexed.
+    await owner.query(`UPDATE items SET expires_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, [item.id]);
+
+    const ownerApp = await createApp(
+      makeConfig(database, storage, search, { DATABASE_URL: database.url, RUN_STARTUP_CHECKS: 'false' }),
+    );
+    try {
+      const repo = ownerApp.get(MaintenanceRepository);
+      const readLiveIds = repo.listLiveItemIdsForReconcile.bind(repo);
+      vi.spyOn(repo, 'listLiveItemIdsForReconcile').mockImplementation(async (db) => {
+        const snapshot = await readLiveIds(db);
+        // Right after the reconcile reads Postgres, the seller renews and the outbox indexes it.
+        const renewRes = await app.inject({
+          method: 'POST',
+          url: `/v1/items/${item.id}/renew`,
+          headers: headers({ authorization: `Session ${seller.token}` }),
+        });
+        expect(renewRes.statusCode).toBe(200);
+        await drainOutbox();
+        await waitForMeiliIdle(search);
+        return snapshot;
+      });
+
+      const summary = await ownerApp.get(JobsService).runNightly();
+      expect(summary.failedSteps).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+      await ownerApp.close();
+    }
+
+    await drainOutbox();
+    await waitForMeiliIdle(search);
+    const doc = await search.client(search.masterKey).index(INDEX_UID).getDocument(item.id);
+    expect(doc['id']).toBe(item.id);
+  });
+
+  it.each([
+    ['master key', {}],
+    ['write key', { MEILI_MASTER_KEY: '' }],
+  ])(
+    'removes a listing that ends while a reindex runs (%s)',
+    async (mode, extraEnv) => {
+      const seller = await createAuthedUser(`reindex-race-${mode.replace(' ', '-')}`);
+      const item = await publishListing(seller.userId, seller.token, { title: `Reindex Race ${mode}` });
+      await drainOutbox();
+      await waitForMeiliIdle(search);
+
+      const jobsApp = await createApp(
+        makeConfig(database, storage, search, { ...extraEnv, RUN_STARTUP_CHECKS: 'false' }),
+      );
+      try {
+        const repo = jobsApp.get(ItemsRepository);
+        const readBatch = repo.listLiveSearchDocsBatch.bind(repo);
+        let ended = false;
+        vi.spyOn(repo, 'listLiveSearchDocsBatch').mockImplementation(async (db, limit, afterId) => {
+          const rows = await readBatch(db, limit, afterId);
+          if (!ended) {
+            ended = true;
+            // The seller marks it sold after the reindex has read it as live.
+            const endRes = await app.inject({
+              method: 'POST',
+              url: `/v1/items/${item.id}/end`,
+              headers: headers({ authorization: `Session ${seller.token}` }),
+              payload: { outcome: 'SOLD' },
+            });
+            expect(endRes.statusCode).toBe(200);
+            await drainOutbox();
+            await waitForMeiliIdle(search);
+          }
+          return rows;
+        });
+
+        await jobsApp.get(JobsService).runReindex();
+      } finally {
+        vi.restoreAllMocks();
+        await jobsApp.close();
+      }
+
+      await drainOutbox();
+      await waitForMeiliIdle(search);
+      await expect(
+        search.client(search.masterKey).index(INDEX_UID).getDocument(item.id),
+      ).rejects.toThrow();
+    },
+  );
 });

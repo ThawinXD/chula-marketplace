@@ -13,6 +13,10 @@ import { CONFIG } from '../../common/tokens.ts';
 
 const REINDEX_TASK_WAIT_OPTIONS: WaitOptions = { timeout: 120_000, interval: 50 };
 const DELETE_BATCH_SIZE = 1000;
+// Every request to Meilisearch gives up after this long. The outbox handles one row at a time, so a
+// Meilisearch that accepts connections but stops answering would otherwise hold up every email and
+// admin alert queued behind a search sync.
+const MEILI_REQUEST_TIMEOUT_MS = 10_000;
 
 async function waitForTaskSuccess(
   taskPromise: Pick<EnqueuedTaskPromise, 'waitTask'>,
@@ -58,8 +62,16 @@ export class SearchAdapter {
   constructor(@Inject(CONFIG) config: Config) {
     this.meiliUrl = config.MEILI_URL;
     this.masterKey = config.MEILI_MASTER_KEY;
-    this.searchClient = new Meilisearch({ host: config.MEILI_URL, apiKey: config.MEILI_SEARCH_KEY });
-    this.writeClient = new Meilisearch({ host: config.MEILI_URL, apiKey: config.MEILI_WRITE_KEY });
+    this.searchClient = new Meilisearch({
+      host: config.MEILI_URL,
+      apiKey: config.MEILI_SEARCH_KEY,
+      timeout: MEILI_REQUEST_TIMEOUT_MS,
+    });
+    this.writeClient = new Meilisearch({
+      host: config.MEILI_URL,
+      apiKey: config.MEILI_WRITE_KEY,
+      timeout: MEILI_REQUEST_TIMEOUT_MS,
+    });
   }
 
   /** Applies the canonical index settings idempotently at API startup. */
@@ -142,7 +154,11 @@ export class SearchAdapter {
    */
   async rebuildIndex(batches: AsyncIterable<SearchDocument[]>): Promise<number> {
     if (this.masterKey) {
-      const adminClient = new Meilisearch({ host: this.meiliUrl, apiKey: this.masterKey });
+      const adminClient = new Meilisearch({
+        host: this.meiliUrl,
+        apiKey: this.masterKey,
+        timeout: MEILI_REQUEST_TIMEOUT_MS,
+      });
       const tempUid = `${INDEX_UID}_new`;
 
       await waitForTaskSuccess(

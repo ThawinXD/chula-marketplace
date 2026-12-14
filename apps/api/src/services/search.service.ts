@@ -79,8 +79,9 @@ export class SearchService {
     const effectiveSort = query.sort ?? (query.q ? 'relevance' : 'newest');
     const offset = (query.page - 1) * query.limit;
 
-    // Rounded down to the minute so Meilisearch filter caching stays effective.
-    const nowUnix = Math.floor(Date.now() / 60_000) * 60;
+    // A whole minute so Meilisearch filter caching stays effective, rounded up: a listing may leave
+    // results up to a minute before it expires, but never shows after (the detail page would 404).
+    const nowUnix = Math.ceil(Date.now() / 60_000) * 60;
     const filterClauses = [`status = "ACTIVE"`, `expiresAtUnix > ${nowUnix}`];
     if (categoryId != null) filterClauses.push(`categoryId = ${categoryId}`);
     if (dormBuildingId != null) filterClauses.push(`dormBuildingId = ${dormBuildingId}`);

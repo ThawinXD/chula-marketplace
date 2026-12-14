@@ -1,4 +1,5 @@
 import { ListObjectsV2Command, PutBucketCorsCommand } from '@aws-sdk/client-s3';
+import { MeilisearchRequestTimeOutError } from 'meilisearch';
 import { describe, expect, it, vi } from 'vitest';
 import type { Config } from '../../common/config.ts';
 import { createPinoLogger } from '../../common/logger.ts';
@@ -49,6 +50,44 @@ describe('Adapters', () => {
       expect(await adapter.isHealthy()).toBe(false);
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it.each([
+    ['upsert', (a: SearchAdapter) => a.upsert([makeDoc('a')])],
+    ['deleteDocument', (a: SearchAdapter) => a.deleteDocument('a')],
+    ['deleteDocuments', (a: SearchAdapter) => a.deleteDocuments(['a'])],
+    ['listAllDocumentIds', (a: SearchAdapter) => a.listAllDocumentIds()],
+  ])('SearchAdapter.%s gives up after 10s when Meilisearch stops answering', async (_name, call) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const originalFetch = globalThis.fetch;
+    try {
+      // A server that accepts the request and never answers: only the request's own signal ends it.
+      globalThis.fetch = vi.fn((_input, init) => {
+        const signal = init?.signal;
+        if (!signal) return Promise.reject(new Error('request was sent without a timeout'));
+        return new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }) as typeof fetch;
+
+      const adapter = new SearchAdapter({
+        MEILI_URL: 'http://127.0.0.1:7700',
+        MEILI_SEARCH_KEY: 'search-key',
+        MEILI_WRITE_KEY: 'write-key',
+      } as Config);
+
+      const outcome = call(adapter).then(
+        () => 'resolved',
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      const error = await outcome;
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).cause).toBeInstanceOf(MeilisearchRequestTimeOutError);
+    } finally {
+      globalThis.fetch = originalFetch;
+      vi.useRealTimers();
     }
   });
 
