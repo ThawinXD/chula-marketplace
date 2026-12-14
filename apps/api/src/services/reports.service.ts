@@ -7,7 +7,7 @@ import {
 } from '@chula-marketplace/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../common/app-error.ts';
-import type { RequestContext } from '../common/request-context.ts';
+import { systemContext, type RequestContext } from '../common/request-context.ts';
 import { DB } from '../common/tokens.ts';
 import { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
@@ -66,9 +66,9 @@ export class ReportsService {
       const openEligible = await this.reportsRepo.countOpenEligible(tx, itemId);
       if (openEligible >= LIMITS.reportsToAutoHide) {
         await this.itemsRepo.markUnderReview(tx, itemId);
-        await this.accessLogsRepo.insert(tx, ctx, 'LISTING_AUTO_HIDDEN', {
-          actorType: 'SYSTEM',
-          actorId: null,
+        // A system action: no actor, IP or user agent. The request ID ties it to the reporter's
+        // REPORT_SUBMITTED row above, which keeps their IP under their own user ID.
+        await this.accessLogsRepo.insert(tx, systemContext(ctx.requestId), 'LISTING_AUTO_HIDDEN', {
           targetId: itemId,
           metadata: { eligibleReports: openEligible },
         });

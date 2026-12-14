@@ -730,12 +730,34 @@ describe('reports and concurrent auto-hide', () => {
     );
     expect(itemStatus.rows[0]!.status).toBe('UNDER_REVIEW');
 
-    const autoHiddenLogs = await owner.query<{ actor_type: string; actor_id: string | null }>(
-      `SELECT actor_type, actor_id FROM access_logs WHERE target_id = $1 AND event_type = 'LISTING_AUTO_HIDDEN'`,
+    const autoHiddenLogs = await owner.query<{
+      actor_type: string;
+      actor_id: string | null;
+      ip_address: string | null;
+      user_agent: string | null;
+      request_id: string;
+    }>(
+      `SELECT actor_type, actor_id, ip_address::text AS ip_address, user_agent,
+              metadata->>'requestId' AS request_id
+       FROM access_logs WHERE target_id = $1 AND event_type = 'LISTING_AUTO_HIDDEN'`,
       [item.id],
     );
     expect(autoHiddenLogs.rows).toHaveLength(1);
-    expect(autoHiddenLogs.rows[0]).toEqual({ actor_type: 'SYSTEM', actor_id: null });
+    // A system action carries no client: the reporter's IP stays on their own REPORT_SUBMITTED row.
+    expect(autoHiddenLogs.rows[0]).toMatchObject({
+      actor_type: 'SYSTEM',
+      actor_id: null,
+      ip_address: null,
+      user_agent: null,
+    });
+    const triggeringReport = await owner.query<{ actor_id: string; ip_address: string | null }>(
+      `SELECT actor_id, ip_address::text AS ip_address FROM access_logs
+       WHERE target_id = $1 AND event_type = 'REPORT_SUBMITTED' AND metadata->>'requestId' = $2`,
+      [item.id, autoHiddenLogs.rows[0]!.request_id],
+    );
+    expect(triggeringReport.rows).toHaveLength(1);
+    expect([r1.userId, r2.userId, r3.userId]).toContain(triggeringReport.rows[0]!.actor_id);
+    expect(triggeringReport.rows[0]!.ip_address).not.toBeNull();
 
     const outboxTopics = await owner.query<{ topic: string }>(
       `SELECT topic FROM outbox WHERE payload->>'itemId' = $1 AND done_at IS NULL ORDER BY topic`,
