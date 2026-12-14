@@ -46,6 +46,12 @@ export class MaintenanceRepository {
     return result.rows.map((r) => r.id);
   }
 
+  /** The database clock, which stamps updated_at; jobs compare against it rather than the API host's. */
+  async databaseNow(db: Executor): Promise<Date> {
+    const res = await sql<{ now: Date }>`SELECT NOW() AS now`.execute(db);
+    return res.rows[0]!.now;
+  }
+
   /** Nightly step 1: creates upcoming monthly access_logs partitions and drops expired ones. */
   async maintainAccessLogPartitions(tx: Tx): Promise<void> {
     await sql`SELECT maintain_access_log_partitions()`.execute(tx);
@@ -113,8 +119,17 @@ export class MaintenanceRepository {
     return Number(res.numAffectedRows ?? 0);
   }
 
-  /** Nightly step 7: deletes unused non-predefined tags. */
+  /**
+   * Nightly step 7: deletes unused non-predefined tags.
+   *
+   * A listing's tags are written by TagsRepository.replaceForItem, which writes item_tags before it
+   * reads or inserts any tag. The SHARE lock waits for every transaction that has started doing that
+   * and holds back new ones until this step commits, so the check below sees every tag a listing is
+   * about to use. Without it, a tag attached by an uncommitted publish looks unused and is deleted,
+   * and the delete cascades to that listing's item_tags row once the publish commits.
+   */
   async deleteUnusedTags(tx: Tx): Promise<number> {
+    await sql`LOCK TABLE item_tags IN SHARE MODE`.execute(tx);
     const res = await sql`
       DELETE FROM tags t
       WHERE NOT is_predefined

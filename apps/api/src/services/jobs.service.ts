@@ -1,4 +1,5 @@
 import type { Db } from '@chula-marketplace/db';
+import { UuidSchema } from '@chula-marketplace/shared';
 import { BUCKETS } from '@chula-marketplace/storage';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Logger } from 'pino';
@@ -23,6 +24,7 @@ import { PurgeService } from './purge.service.ts';
 
 const DAY_MS = 24 * 3_600_000;
 const STALE_OUTBOX_ALERT_SECONDS = 15 * 60;
+const REINDEX_RESYNC_MARGIN_MS = 10 * 60_000;
 
 export interface HourlyJobSummary {
   remindersEnqueued: number;
@@ -178,18 +180,28 @@ export class JobsService {
       return { deleted };
     });
 
-    // 8. Search reconcile: snapshot Meilisearch first, then Postgres, so newly published listings are never deleted.
+    // 8. Search reconcile: snapshot Meilisearch first, then Postgres, so newly published listings are never
+    // seen as stale. Documents that aren't live in Postgres are queued for SEARCH_SYNC rather than deleted
+    // here: a listing renewed after the Postgres read is indexed again by the outbox, and a delete sent
+    // from here would land after that and remove it. The sync reads the current row, so it removes a stale
+    // document and keeps a renewed one.
     await runStep('search_reconcile', async () => {
       const meiliIds = await this.searchAdapter.listAllDocumentIds();
       const { liveIds, recentlyUpdatedIds } =
         await this.maintenanceRepo.listLiveItemIdsForReconcile(this.db);
       const meiliSet = new Set(meiliIds);
-      const extraIds = meiliIds.filter((id) => !liveIds.has(id));
-      if (extraIds.length > 0) {
-        await this.searchAdapter.deleteDocuments(extraIds);
-      }
+      const staleIds = meiliIds.filter((id) => !liveIds.has(id));
 
       const toSync = new Set<string>(recentlyUpdatedIds);
+      // An ID that isn't a UUID can't be a listing, and SEARCH_SYNC would fail on it for ever.
+      const notListingIds: string[] = [];
+      for (const id of staleIds) {
+        if (UuidSchema.safeParse(id).success) toSync.add(id);
+        else notListingIds.push(id);
+      }
+      if (notListingIds.length > 0) {
+        await this.searchAdapter.deleteDocuments(notListingIds);
+      }
       for (const liveId of liveIds) {
         if (!meiliSet.has(liveId)) toSync.add(liveId);
       }
@@ -202,7 +214,11 @@ export class JobsService {
         });
       }
 
-      return { deletedExtras: extraIds.length, enqueuedSyncs: toSync.size };
+      return {
+        staleDocuments: staleIds.length,
+        deletedNonListingDocuments: notListingIds.length,
+        enqueuedSyncs: toSync.size,
+      };
     });
 
     // 9. Orphaned Garage images (items/ and avatars/ older than 24h not retained as NONE/PENDING)
@@ -271,8 +287,18 @@ export class JobsService {
     return { results, failedSteps };
   }
 
-  /** Full Meilisearch index rebuild from authoritative live rows in PostgreSQL. */
-  async runReindex(batchSize = 500): Promise<{ indexed: number }> {
+  /**
+   * Full Meilisearch index rebuild from authoritative live rows in PostgreSQL, safe to run while the
+   * API is serving. A listing that changes during the rebuild can be indexed from a read taken before
+   * the change, and with the master key the outbox's syncs go to the index the swap replaces. So once
+   * the rebuild is live, every listing changed since it began is queued for SEARCH_SYNC again.
+   */
+  async runReindex(batchSize = 500): Promise<{ indexed: number; resynced: number }> {
+    // A transaction stamps updated_at with its start time, so a change that commits during the
+    // rebuild can carry a time from before it began. API transactions last seconds (15 s statement
+    // timeout, 30 s idle-in-transaction timeout); the margin covers them with room to spare.
+    const startedAt = await this.maintenanceRepo.databaseNow(this.db);
+    const resyncSince = new Date(startedAt.getTime() - REINDEX_RESYNC_MARGIN_MS);
     const imgBase = this.config.IMG_PUBLIC_BASE.replace(/\/$/, '');
     const db = this.db;
     const itemsRepo = this.itemsRepo;
@@ -307,7 +333,16 @@ export class JobsService {
     }
 
     const indexed = await this.searchAdapter.rebuildIndex(generateBatches());
-    return { indexed };
+
+    const changedIds = await this.itemsRepo.listIdsUpdatedSince(this.db, resyncSince);
+    if (changedIds.length > 0) {
+      await this.db.transaction().execute(async (tx) => {
+        for (const itemId of changedIds) {
+          await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
+        }
+      });
+    }
+    return { indexed, resynced: changedIds.length };
   }
 
   /**

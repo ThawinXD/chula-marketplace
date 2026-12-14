@@ -5,7 +5,11 @@ type Executor = Db | Tx;
 
 @Injectable()
 export class TagsRepository {
-  /** Replaces all tags linked to an item, creating any missing normalized tag rows idempotently. */
+  /**
+   * Replaces all tags linked to an item, creating any missing normalized tag rows idempotently.
+   * The item_tags delete must stay first: its lock is what the nightly unused-tag cleanup waits for
+   * (MaintenanceRepository.deleteUnusedTags), so no tag this transaction uses can be deleted under it.
+   */
   async replaceForItem(tx: Tx, itemId: string, normalizedTags: readonly string[]): Promise<void> {
     await tx.deleteFrom('item_tags').where('item_id', '=', itemId).execute();
     if (normalizedTags.length === 0) return;
