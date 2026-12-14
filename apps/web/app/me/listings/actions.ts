@@ -1,0 +1,92 @@
+"use server";
+
+import {
+  EndItemRequestSchema,
+  type EndOutcome,
+  type ErrorCode,
+  type Quota,
+} from "@chula-marketplace/shared";
+import { revalidateTag, updateTag } from "next/cache";
+import { cookies } from "next/headers";
+import { isApiError, postEndItem, postRenewItem } from "@/lib/api-client";
+import { getRequestClientContext, getSessionToken } from "@/lib/auth";
+import { clearSessionCookies } from "@/lib/cookies";
+
+export type RenewActionResult =
+  | { ok: true; expiresAt: string }
+  | {
+      ok: false;
+      code: ErrorCode | "OFFLINE" | "UNKNOWN";
+      quota?: Quota;
+      retryAfterSec?: number;
+    };
+
+export async function renewListingAction(itemId: string): Promise<RenewActionResult> {
+  const token = await getSessionToken();
+  if (!token) {
+    return { ok: false, code: "UNAUTHENTICATED" };
+  }
+  const client = await getRequestClientContext();
+
+  try {
+    const res = await postRenewItem(token, itemId, client);
+    updateTag(`item:${itemId}`);
+    revalidateTag("browse", "max");
+    return { ok: true, expiresAt: res.expiresAt };
+  } catch (error) {
+    if (isApiError(error)) {
+      if (error.status === 401) {
+        const store = await cookies();
+        clearSessionCookies(store);
+      }
+      const details = error.details ?? {};
+      const quota =
+        typeof details.live === "number" && typeof details.max === "number"
+          ? { live: details.live, max: details.max }
+          : undefined;
+      return {
+        ok: false,
+        code: error.isOffline ? "OFFLINE" : error.code,
+        quota,
+        retryAfterSec: error.retryAfterSec,
+      };
+    }
+    return { ok: false, code: "OFFLINE" };
+  }
+}
+
+export type EndActionResult =
+  | { ok: true }
+  | { ok: false; code: ErrorCode | "OFFLINE" | "UNKNOWN" };
+
+export async function endListingAction(
+  itemId: string,
+  outcome: EndOutcome,
+): Promise<EndActionResult> {
+  const parsed = EndItemRequestSchema.safeParse({ outcome });
+  if (!parsed.success) {
+    return { ok: false, code: "VALIDATION_FAILED" };
+  }
+
+  const token = await getSessionToken();
+  if (!token) {
+    return { ok: false, code: "UNAUTHENTICATED" };
+  }
+  const client = await getRequestClientContext();
+
+  try {
+    await postEndItem(token, itemId, parsed.data, client);
+    updateTag(`item:${itemId}`);
+    revalidateTag("browse", "max");
+    return { ok: true };
+  } catch (error) {
+    if (isApiError(error)) {
+      if (error.status === 401) {
+        const store = await cookies();
+        clearSessionCookies(store);
+      }
+      return { ok: false, code: error.isOffline ? "OFFLINE" : error.code };
+    }
+    return { ok: false, code: "OFFLINE" };
+  }
+}

@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# @chula-marketplace/web
 
-## Getting Started
+Next.js App Router web application and BFF for ตลาดหอ (Chula Dorm Marketplace).
 
-First, run the development server:
+## Local Development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Start the local infrastructure and API first from the repository root (`chula-marketplace/`), then copy `.env.local.example` to `.env.local` inside `apps/web/`. Make sure `GOOGLE_CLIENT_ID` in the repo root `.env` matches `GOOGLE_CLIENT_ID` in `apps/web/.env.local` so the API validates Google ID tokens issued to your web client.
+
+Windows (PowerShell):
+
+```powershell
+Copy-Item apps\web\.env.local.example apps\web\.env.local
+# Edit apps\web\.env.local with INTERNAL_API_TOKEN (from root .env) and Google OAuth dev credentials.
+pnpm -F @chula-marketplace/web dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Linux / macOS:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cp apps/web/.env.local.example apps/web/.env.local
+# Edit apps/web/.env.local with INTERNAL_API_TOKEN (from root .env) and Google OAuth dev credentials.
+pnpm -F @chula-marketplace/web dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Open `http://localhost:3000` (use `localhost`, not `127.0.0.1`, so `__Host-` session cookies are accepted in local development).
 
-## Learn More
+## Commands
 
-To learn more about Next.js, take a look at the following resources:
+Run from `chula-marketplace/`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `pnpm -F @chula-marketplace/web dev` — Start the Next.js development server on port 3000
+- `pnpm -F @chula-marketplace/web typecheck` — Generate Next.js route types and run TypeScript checks
+- `pnpm -F @chula-marketplace/web lint` — Run ESLint
+- `pnpm -F @chula-marketplace/web test` — Run unit tests with Vitest
+- `pnpm -F @chula-marketplace/web build` — Create a production build

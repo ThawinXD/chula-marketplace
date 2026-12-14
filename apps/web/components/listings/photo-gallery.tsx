@@ -1,0 +1,89 @@
+"use client";
+
+import type { ItemImageDetail } from "@chula-marketplace/shared";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { ListingImage } from "@/components/ui/listing-image";
+
+export function PhotoGallery({
+  images,
+  title,
+}: {
+  images: readonly ItemImageDetail[];
+  title: string;
+}) {
+  const [index, setIndex] = useState(0);
+  const safeImages = images.length > 0 ? images : [];
+  const current = safeImages[index] ?? safeImages[0] ?? null;
+
+  function prev() {
+    setIndex((i) => (i - 1 + safeImages.length) % safeImages.length);
+  }
+
+  function next() {
+    setIndex((i) => (i + 1) % safeImages.length);
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="relative aspect-square w-full overflow-hidden rounded-[16px] border border-border bg-surface-muted md:aspect-[4/3]">
+        <ListingImage
+          baseUrl={current?.baseUrl}
+          alt={title}
+          sizes="(max-width: 767px) 100vw, 760px"
+          priority
+          className="h-full w-full"
+        />
+
+        {safeImages.length > 1 ? (
+          <>
+            <button
+              type="button"
+              onClick={prev}
+              aria-label="รูปก่อนหน้า"
+              className="absolute left-3 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface/90 text-text shadow-md hover:bg-surface cursor-pointer"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={next}
+              aria-label="รูปถัดไป"
+              className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface/90 text-text shadow-md hover:bg-surface cursor-pointer"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+            <span className="absolute bottom-3 right-3 rounded-full bg-text/75 px-2.5 py-0.5 text-[12px] leading-[18px] font-medium text-on-primary md:px-3 md:py-1 md:text-[15px] md:leading-[20px]">
+              {index + 1} / {safeImages.length}
+            </span>
+          </>
+        ) : null}
+      </div>
+
+      {safeImages.length > 1 ? (
+        <div className="flex gap-2.5 overflow-x-auto">
+          {safeImages.map((img, i) => (
+            <button
+              key={img.id}
+              type="button"
+              onClick={() => setIndex(i)}
+              aria-label={`ดูรูปที่ ${i + 1}`}
+              aria-current={i === index ? "true" : undefined}
+              className={[
+                "relative h-16 w-16 shrink-0 overflow-hidden rounded-[10px] border-2 transition-colors cursor-pointer",
+                i === index ? "border-primary" : "border-transparent opacity-75 hover:opacity-100",
+              ].join(" ")}
+            >
+              <ListingImage
+                baseUrl={img.baseUrl}
+                alt={`${title} รูปที่ ${i + 1}`}
+                sizes="64px"
+                className="h-full w-full"
+              />
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

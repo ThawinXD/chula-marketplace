@@ -1,0 +1,202 @@
+import type { LegalContent } from "./terms";
+
+export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
+  th: {
+    title: "ประกาศความเป็นส่วนตัว",
+    versionLabel: "ฉบับที่ 1 · 4 ธ.ค. 2569",
+    summaryTitle: "สรุปสั้น ๆ",
+    summaryPoints: [
+      "เราเก็บเท่าที่จำเป็น คือ ข้อมูลจากบัญชี Google ประกาศของคุณ และบันทึกการใช้งาน",
+      "รูปสินค้าและช่องทางติดต่อในประกาศ ถูกลบเมื่อประกาศสิ้นสุด",
+      "บันทึกการใช้งาน ต้องเก็บอย่างน้อย 90 วัน ตาม พ.ร.บ. คอมพิวเตอร์",
+      "ดาวน์โหลดข้อมูลของคุณ หรือลบบัญชีได้เอง ที่หน้า “บัญชี”",
+      "เราไม่ขายข้อมูล ไม่มีโฆษณา และใช้เฉพาะคุกกี้ที่จำเป็น",
+    ],
+    summaryNote: "สรุปนี้ช่วยให้อ่านเร็วขึ้นเท่านั้น รายละเอียดครบถ้วนอยู่ในข้อความเต็มด้านล่าง",
+    sections: [
+      {
+        id: "controller",
+        heading: "1. ผู้ควบคุมข้อมูลส่วนบุคคล",
+        paragraphs: [
+          "ประกาศความเป็นส่วนตัวนี้อธิบายการเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคลภายใต้ พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 (PDPA) สำหรับบริการตลาดหอ",
+        ],
+      },
+      {
+        id: "data-collected",
+        heading: "2. ข้อมูลที่เราเก็บ",
+        paragraphs: [
+          "ข้อมูลบัญชีจาก Google (รหัสผู้ใช้ อีเมล ชื่อย่อสาธารณะ และสถานะบัญชี @student.chula.ac.th) ข้อมูลโปรไฟล์ที่คุณตั้งเอง ข้อมูลประกาศ รูปสินค้า ช่องทางติดต่อที่คุณระบุ และบันทึกการเข้าใช้งาน (IP, User-Agent, เวลา)",
+        ],
+      },
+      {
+        id: "purposes",
+        heading: "3. วัตถุประสงค์ ฐานทางกฎหมาย และระยะเวลาเก็บ",
+        paragraphs: [
+          "เราใช้ข้อมูลเพื่อให้บริการตามสัญญา (ลงขาย ค้นหา แสดงช่องทางติดต่อเมื่อผู้ใช้กดดู) ป้องกันการฉ้อโกงตามประโยชน์อันชอบธรรม และปฏิบัติตามกฎหมาย (เก็บบันทึกการใช้งานไม่น้อยกว่า 90 วันตาม พ.ร.บ. คอมพิวเตอร์)",
+          "เราไม่ได้ใช้ความยินยอมเป็นเงื่อนไขของบริการ ตอนเข้าสู่ระบบครั้งแรก คุณ “รับทราบ” ประกาศนี้ ซึ่งไม่ใช่การให้ความยินยอม",
+        ],
+      },
+      {
+        id: "visibility",
+        heading: "4. ใครเห็นข้อมูลของคุณ",
+        paragraphs: [
+          "ผู้เยี่ยมชมทั่วไปเห็นเฉพาะชื่อย่อสาธารณะหรือชื่อที่ตั้งเอง รูปโปรไฟล์ที่อัปโหลด และรายละเอียดประกาศ โดยไม่เห็นอีเมลและชื่อเต็มจาก Google",
+          "ช่องทางติดต่อในประกาศจะแสดงเฉพาะสมาชิกที่เข้าสู่ระบบและกดปุ่ม “ดูช่องทางติดต่อ” เท่านั้น และไม่ปรากฏในตัวอย่างลิงก์หรืออีเมลแจ้งเตือน",
+        ],
+      },
+      {
+        id: "processors",
+        heading: "5. ผู้ประมวลผลข้อมูล และการส่งข้อมูลไปต่างประเทศ",
+        paragraphs: [
+          "เราใช้บริการโครงสร้างพื้นฐานที่จำเป็น เช่น Vercel, Cloudflare และ Google OAuth เพื่อให้บริการเว็บไซต์ ความปลอดภัย และการยืนยันตัวตน โดยไม่ขายข้อมูลให้บุคคลที่สาม",
+        ],
+      },
+      {
+        id: "deletion",
+        heading: "6. การลบข้อมูล",
+        paragraphs: [
+          "เมื่อประกาศขายแล้ว ถูกลบ หรือพ้นช่วงผ่อนผัน 72 ชั่วโมง รูปสินค้าและช่องทางติดต่อของประกาศนั้นจะถูกลบถาวร เว้นแต่มีการระงับไว้เป็นหลักฐานตามกฎหมาย",
+          "เมื่อคุณลบบัญชี ข้อมูลส่วนตัว รูปโปรไฟล์ ช่องทางติดต่อ และประกาศที่แสดงอยู่จะถูกลบ ส่วนบันทึกการใช้งานจะคงไว้ตามระยะเวลาที่กฎหมายกำหนดและข้อมูลสำรองจะหมดอายุตามรอบภายใน 30 วัน",
+        ],
+      },
+      {
+        id: "rights",
+        heading: "7. สิทธิ์ของคุณ",
+        paragraphs: [
+          "คุณมีสิทธิ์ขอเข้าถึง ดาวน์โหลดข้อมูลส่วนบุคคล (JSON) แก้ไขข้อมูล และลบบัญชีได้ด้วยตนเองในหน้าบัญชี รวมถึงสิทธิ์คัดค้านหรือร้องเรียนตาม PDPA",
+        ],
+      },
+      {
+        id: "security",
+        heading: "8. ความปลอดภัยของข้อมูล",
+        paragraphs: [
+          "รูปภาพทุกไฟล์ถูกตรวจสอบและแปลงใหม่เพื่อลบข้อมูล EXIF และพิกัด GPS ก่อนเผยแพร่ เซสชันถูกเข้ารหัสแฮชและจำกัดอัตราการเข้าถึงเพื่อลดความเสี่ยงจากการเก็บกวาดข้อมูล",
+        ],
+      },
+      {
+        id: "cookies",
+        heading: "9. คุกกี้",
+        paragraphs: [
+          "เราใช้เฉพาะคุกกี้ที่จำเป็นต่อการเข้าสู่ระบบและความปลอดภัย (__Host-session, __Host-signed-in, __Host-oauth) ไม่มีคุกกี้โฆษณาหรือการติดตามข้ามเว็บไซต์",
+        ],
+      },
+      {
+        id: "updates",
+        heading: "10. การแก้ไขประกาศนี้",
+        paragraphs: [
+          "หากมีการแก้ไขประกาศความเป็นส่วนตัว เราจะแสดงรายการเปลี่ยนแปลงและขอให้ผู้ใช้รับทราบฉบับปรับปรุงก่อนใช้งานต่อ",
+        ],
+      },
+      {
+        id: "contact",
+        heading: "11. ติดต่อเรา",
+        paragraphs: [
+          "หากมีคำถามเกี่ยวกับข้อมูลส่วนบุคคลหรือการใช้สิทธิ์ตาม PDPA โปรดติดต่อทีมผู้ดูแลตลาดหอ",
+        ],
+      },
+    ],
+    crossLink: {
+      href: "/legal/terms",
+      title: "ข้อกำหนดการใช้งาน",
+      description: "กติกาการลงประกาศ สินค้าต้องห้าม และการรายงาน",
+    },
+  },
+  en: {
+    title: "Privacy Notice",
+    versionLabel: "Version 1 · 4 Dec 2026",
+    summaryTitle: "Quick Summary",
+    summaryPoints: [
+      "We collect only what is necessary: Google account identity, your listings, and required access logs.",
+      "Listing photos and contact links are permanently deleted when a listing ends.",
+      "Access logs are retained for at least 90 days under Thailand's Computer Crime Act.",
+      "You can download your data or delete your account anytime from your Account page.",
+      "We never sell data, show ads, or use tracking cookies.",
+    ],
+    summaryNote: "This summary is for convenience only. See the full Privacy Notice below.",
+    sections: [
+      {
+        id: "controller",
+        heading: "1. Data Controller",
+        paragraphs: [
+          "This Privacy Notice explains how Talad Hor collects, uses, and protects personal data in compliance with Thailand's Personal Data Protection Act (PDPA).",
+        ],
+      },
+      {
+        id: "data-collected",
+        heading: "2. Data We Collect",
+        paragraphs: [
+          "Google sign-in identifiers (Google ID, email, derived short display name, Chula verification flag), optional profile settings, listing content and photos, seller contact links, and access/session logs.",
+        ],
+      },
+      {
+        id: "purposes",
+        heading: "3. Purposes, Legal Bases & Retention",
+        paragraphs: [
+          "We process data for contract performance, legitimate interest (anti-fraud and abuse prevention), and legal obligations (minimum 90-day access log retention under the Computer Crime Act).",
+          "Acknowledging this notice on first sign-in confirms notice receipt and is not bundled consent.",
+        ],
+      },
+      {
+        id: "visibility",
+        heading: "4. Who Sees Your Data",
+        paragraphs: [
+          "Public visitors see only your short/custom seller name, uploaded avatar, and listing content—never your email or Google account photo. Contact links are shown only to signed-in users who actively request them.",
+        ],
+      },
+      {
+        id: "processors",
+        heading: "5. Data Processors & Transfers",
+        paragraphs: [
+          "We rely on essential infrastructure providers (Vercel, Cloudflare, Google OAuth) strictly to deliver and secure the service.",
+        ],
+      },
+      {
+        id: "deletion",
+        heading: "6. Data Deletion",
+        paragraphs: [
+          "Ended listings have their photos and contact links permanently deleted unless under a legal hold. Account deletion removes personal profile fields, uploaded avatars, and active listings immediately; backups age out within 30 days.",
+        ],
+      },
+      {
+        id: "rights",
+        heading: "7. Your Rights",
+        paragraphs: [
+          "You may export your personal data in JSON format, update your profile, or permanently erase your account from the Account settings.",
+        ],
+      },
+      {
+        id: "security",
+        heading: "8. Security",
+        paragraphs: [
+          "All uploaded photos are re-encoded server-side to strip EXIF and GPS metadata. Sessions are stored as cryptographic hashes with strict rate limits.",
+        ],
+      },
+      {
+        id: "cookies",
+        heading: "9. Cookies",
+        paragraphs: [
+          "We use strictly necessary authentication cookies only (__Host-session, __Host-signed-in, __Host-oauth) and zero advertising or third-party tracking cookies.",
+        ],
+      },
+      {
+        id: "updates",
+        heading: "10. Updates to This Notice",
+        paragraphs: [
+          "Material updates are summarized on screen and require acknowledgement before continued authenticated use.",
+        ],
+      },
+      {
+        id: "contact",
+        heading: "11. Contact Us",
+        paragraphs: [
+          "Please reach out to the Talad Hor administration team with any privacy or PDPA requests.",
+        ],
+      },
+    ],
+    crossLink: {
+      href: "/legal/terms",
+      title: "Terms of Service",
+      description: "Listing rules, prohibited items, reporting, and takedown procedures.",
+    },
+  },
+};

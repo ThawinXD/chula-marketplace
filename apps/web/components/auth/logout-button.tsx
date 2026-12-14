@@ -1,0 +1,44 @@
+"use client";
+
+import { LogOut } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
+
+export function LogoutButton({
+  variant = "ghost",
+  size = "sm",
+  fullWidth = false,
+  label = "ออกจากระบบ",
+}: {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  fullWidth?: boolean;
+  label?: string;
+}) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+
+  async function handleLogout() {
+    setLoading(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      router.push("/");
+      router.refresh();
+    }
+  }
+
+  return (
+    <Button
+      variant={variant}
+      size={size}
+      fullWidth={fullWidth}
+      loading={loading}
+      onClick={() => void handleLogout()}
+    >
+      <LogOut className="h-4 w-4" aria-hidden="true" />
+      <span>{label}</span>
+    </Button>
+  );
+}

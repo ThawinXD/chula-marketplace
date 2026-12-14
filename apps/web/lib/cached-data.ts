@@ -1,0 +1,152 @@
+import "server-only";
+import { cacheLife, cacheTag } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
+import {
+  LIMITS,
+  type BrowseResponse,
+  type ItemCard,
+  type ItemDetail,
+  type MetaResponse,
+} from "@chula-marketplace/shared";
+import { fetchBrowseItems, fetchMeta, fetchPublicItem, isApiError } from "./api-client";
+
+const EMPTY_META: MetaResponse = {
+  categories: [],
+  dormBuildings: [],
+  predefinedTags: [],
+  limits: { ...LIMITS, maxActiveListings: 5 },
+  policyVersions: { tos: "2026-12", privacy: "2026-12" },
+};
+
+const EMPTY_BROWSE: BrowseResponse = {
+  items: [],
+  page: 1,
+  limit: LIMITS.browseDefaultLimit,
+  total: 0,
+  source: "database",
+};
+
+/**
+ * Cached lookups (categories, dorm buildings, predefined tags, limits, policy versions).
+ * Uses no cookies or client headers so the entry is shared across all visitors.
+ */
+export async function getCachedMeta(): Promise<MetaResponse> {
+  "use cache";
+  cacheLife({
+    stale: 300,
+    revalidate: 300,
+    expire: 60 * 60 * 24 * 7,
+  });
+  cacheTag("meta");
+  return fetchMeta();
+}
+
+/**
+ * Cached newest listings for `/` and `/c/[slug]`.
+ * Captures `renderedAt` inside the cached scope so relative timestamps stay deterministic during prerender.
+ */
+export async function getCachedBrowsePage(
+  categorySlug?: string,
+  page = 1,
+): Promise<{ data: BrowseResponse; renderedAt: string }> {
+  "use cache";
+  cacheLife({
+    stale: 60,
+    revalidate: 60,
+    expire: 60 * 60 * 24 * 7,
+  });
+  cacheTag("browse");
+  const data = await fetchBrowseItems({
+    category: categorySlug,
+    sort: "newest",
+    page,
+    limit: LIMITS.browseDefaultLimit,
+  });
+  return { data, renderedAt: new Date().toISOString() };
+}
+
+/**
+ * Cached public listing detail for `/items/[id]` and `/og/items/[id]`.
+ * Returns null on 404 (unknown, ended, expired, or hidden); rethrows outages
+ * so previously cached entries continue serving while the home server is down.
+ */
+export async function getCachedPublicItem(id: string): Promise<ItemDetail | null> {
+  "use cache";
+  cacheLife({
+    stale: 300,
+    revalidate: 300,
+    expire: 60 * 60 * 24 * 7,
+  });
+  cacheTag(`item:${id}`);
+  try {
+    return await fetchPublicItem(id);
+  } catch (error) {
+    unstable_rethrow(error);
+    if (isApiError(error) && (error.status === 404 || error.status === 400)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function getCachedPublicItemView(
+  id: string,
+): Promise<{ item: ItemDetail; renderedAt: string } | null> {
+  "use cache";
+  cacheLife({
+    stale: 300,
+    revalidate: 300,
+    expire: 60 * 60 * 24 * 7,
+  });
+  cacheTag(`item:${id}`);
+  const item = await getCachedPublicItem(id);
+  if (!item) return null;
+  return { item, renderedAt: new Date().toISOString() };
+}
+
+/**
+ * Cached related listings from the same dorm for the listing detail page.
+ */
+export async function getCachedMoreFromDorm(
+  dormSlug: string,
+  excludeItemId: string,
+): Promise<ItemCard[]> {
+  "use cache";
+  cacheLife({
+    stale: 60,
+    revalidate: 60,
+    expire: 60 * 60 * 24 * 7,
+  });
+  cacheTag("browse");
+  const res = await fetchBrowseItems({
+    dorm: dormSlug,
+    sort: "newest",
+    page: 1,
+    limit: 5,
+  });
+  return res.items.filter((item) => item.id !== excludeItemId).slice(0, 4);
+}
+
+/** Outage-safe wrapper returning empty metadata if the API is cold/unreachable. */
+export async function getSafeMeta(): Promise<MetaResponse> {
+  try {
+    return await getCachedMeta();
+  } catch (error) {
+    unstable_rethrow(error);
+    return EMPTY_META;
+  }
+}
+
+/** Outage-safe wrapper returning cached latest listings or an empty fallback if cold. */
+export async function getSafeLatestBrowse(
+  categorySlug?: string,
+  page = 1,
+): Promise<{ data: BrowseResponse; renderedAt: string | null; unavailable: boolean }> {
+  try {
+    const { data, renderedAt } = await getCachedBrowsePage(categorySlug, page);
+    return { data, renderedAt, unavailable: false };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { data: EMPTY_BROWSE, renderedAt: null, unavailable: true };
+  }
+}
