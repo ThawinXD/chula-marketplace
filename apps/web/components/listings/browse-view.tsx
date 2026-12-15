@@ -2,14 +2,17 @@ import type { BrowseResponse, ItemCard as ItemCardData, MetaResponse } from "@ch
 import { AlertTriangle, SearchX } from "lucide-react";
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
+import {
+  buildFilterHref,
+  formatPriceRangeLabel,
+  type ActiveFilters,
+} from "@/lib/browse-query";
 import { DEGRADED_SEARCH_COPY } from "@/lib/copy/errors";
 import {
   ActiveFilterChips,
   BrowseToolbarControls,
-  buildFilterHref,
   DesktopFilterSidebar,
   MobileSearchAndCategories,
-  type ActiveFilters,
 } from "./browse-controls";
 import { ItemCard } from "./item-card";
 
@@ -20,6 +23,7 @@ export interface BrowseViewProps {
   heading: string;
   nowIso?: string | null;
   suggestionWordText?: string | null;
+  otherDormWordText?: string | null;
   otherDormItems?: ItemCardData[];
   searchUnavailable?: boolean;
   apiUnavailable?: boolean;
@@ -32,6 +36,7 @@ export function BrowseView({
   heading,
   nowIso,
   suggestionWordText,
+  otherDormWordText,
   otherDormItems = [],
   searchUnavailable = false,
   apiUnavailable = false,
@@ -43,6 +48,7 @@ export function BrowseView({
   const hasFilters =
     Boolean(filters.category) ||
     Boolean(filters.dorm) ||
+    Boolean(filters.tags && filters.tags.length > 0) ||
     filters.minPrice !== undefined ||
     filters.maxPrice !== undefined;
 
@@ -55,6 +61,17 @@ export function BrowseView({
     const dorm = meta.dormBuildings.find((d) => d.slug === filters.dorm);
     if (dorm) summaryParts.push(dorm.nameTh);
   }
+  const priceLabel = formatPriceRangeLabel(filters.minPrice, filters.maxPrice);
+  if (priceLabel) {
+    summaryParts.push(priceLabel);
+  }
+  if (filters.tags && filters.tags.length > 0) {
+    for (const tag of filters.tags) {
+      summaryParts.push(`#${tag}`);
+    }
+  }
+
+  const otherDormLabel = otherDormWordText ?? suggestionWordText;
 
   return (
     <>
@@ -221,12 +238,19 @@ export function BrowseView({
                       ค้นหา “{suggestionWordText}”
                     </Link>
                   ) : null}
-                  {hasFilters || filters.q ? (
+                  {hasFilters ? (
+                    <Link
+                      href={buildFilterHref({ q: filters.q })}
+                      className={buttonClasses({ variant: "secondary", size: "sm" })}
+                    >
+                      ล้างตัวกรอง
+                    </Link>
+                  ) : filters.q ? (
                     <Link
                       href="/"
                       className={buttonClasses({ variant: "secondary", size: "sm" })}
                     >
-                      ล้างตัวกรอง
+                      ดูประกาศทั้งหมด
                     </Link>
                   ) : null}
                 </div>
@@ -235,16 +259,16 @@ export function BrowseView({
           )}
 
           {/* Empty-search fallback in other dorms: always render up to 4 cards, hide 3rd & 4th below md in CSS */}
-          {response.items.length === 0 && suggestionWordText && otherDormItems.length > 0 ? (
+          {response.items.length === 0 && otherDormLabel && otherDormItems.length > 0 ? (
             <section className="mt-4 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-[17px] leading-[26px] font-semibold text-text">
-                  {suggestionWordText}ในตึกอื่น
+                  {otherDormLabel}ในตึกอื่น
                 </h2>
                 <Link
                   href={buildFilterHref({
                     ...filters,
-                    q: suggestionWordText,
+                    q: otherDormLabel,
                     dorm: undefined,
                     page: 1,
                   })}

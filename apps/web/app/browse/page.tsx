@@ -1,18 +1,13 @@
-import {
-  BrowseQuerySchema,
-  LIMITS,
-  type BrowseQuery,
-  type BrowseResponse,
-} from "@chula-marketplace/shared";
+import type { BrowseResponse } from "@chula-marketplace/shared";
 import type { Metadata } from "next";
 import { io } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
-import type { ActiveFilters } from "@/components/listings/browse-controls";
 import { BrowseView } from "@/components/listings/browse-view";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
 import { fetchBrowseItems } from "@/lib/api-client";
 import { getRequestClientContext } from "@/lib/auth";
+import { parseBrowseSearchParams, type ActiveFilters } from "@/lib/browse-query";
 import { getSafeMeta } from "@/lib/cached-data";
 import BrowseLoading from "./loading";
 
@@ -20,27 +15,11 @@ export const metadata: Metadata = {
   title: "เลือกดูประกาศ",
 };
 
-function firstParam(val: string | string[] | undefined): string | undefined {
-  if (Array.isArray(val)) return val[0];
-  return val;
-}
-
 async function BrowseResults({
   searchParams,
 }: Pick<PageProps<"/browse">, "searchParams">) {
   const raw = await searchParams;
-  const parsed = BrowseQuerySchema.safeParse({
-    category: firstParam(raw.category),
-    dorm: firstParam(raw.dorm),
-    minPrice: firstParam(raw.minPrice),
-    maxPrice: firstParam(raw.maxPrice),
-    sort: firstParam(raw.sort),
-    page: firstParam(raw.page),
-  });
-
-  const query: BrowseQuery = parsed.success
-    ? parsed.data
-    : { q: undefined, page: 1, limit: LIMITS.browseDefaultLimit, purpose: "SEARCH" };
+  const query = parseBrowseSearchParams(raw, { includeQuery: false });
 
   const [meta, client] = await Promise.all([getSafeMeta(), getRequestClientContext()]);
   await io();
@@ -64,6 +43,7 @@ async function BrowseResults({
   const filters: ActiveFilters = {
     category: query.category,
     dorm: query.dorm,
+    tags: query.tags,
     minPrice: query.minPrice,
     maxPrice: query.maxPrice,
     sort: query.sort,
@@ -73,6 +53,8 @@ async function BrowseResults({
   const categoryName = query.category
     ? meta.categories.find((c) => c.slug === query.category)?.nameTh
     : undefined;
+  const singleTagHeading =
+    !categoryName && query.tags && query.tags.length === 1 ? `#${query.tags[0]}` : undefined;
 
   const nowIso = new Date().toISOString();
 
@@ -81,7 +63,7 @@ async function BrowseResults({
       meta={meta}
       response={response}
       filters={filters}
-      heading={categoryName ?? "ผลการกรองประกาศ"}
+      heading={categoryName ?? singleTagHeading ?? "ผลการกรองประกาศ"}
       nowIso={nowIso}
       apiUnavailable={apiUnavailable}
     />

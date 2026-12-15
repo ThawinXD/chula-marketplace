@@ -1,8 +1,6 @@
 import {
-  BrowseQuerySchema,
   LIMITS,
   suggestionWord,
-  type BrowseQuery,
   type BrowseResponse,
   type ItemCard as ItemCardData,
 } from "@chula-marketplace/shared";
@@ -10,11 +8,11 @@ import type { Metadata } from "next";
 import { io } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
-import type { ActiveFilters } from "@/components/listings/browse-controls";
 import { BrowseView } from "@/components/listings/browse-view";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
 import { fetchBrowseItems, isApiError } from "@/lib/api-client";
 import { getRequestClientContext } from "@/lib/auth";
+import { parseBrowseSearchParams, type ActiveFilters } from "@/lib/browse-query";
 import { getSafeMeta } from "@/lib/cached-data";
 import SearchLoading from "./loading";
 
@@ -22,28 +20,11 @@ export const metadata: Metadata = {
   title: "ค้นหาประกาศ",
 };
 
-function firstParam(val: string | string[] | undefined): string | undefined {
-  if (Array.isArray(val)) return val[0];
-  return val;
-}
-
 async function SearchResults({
   searchParams,
 }: Pick<PageProps<"/search">, "searchParams">) {
   const raw = await searchParams;
-  const parsed = BrowseQuerySchema.safeParse({
-    q: firstParam(raw.q),
-    category: firstParam(raw.category),
-    dorm: firstParam(raw.dorm),
-    minPrice: firstParam(raw.minPrice),
-    maxPrice: firstParam(raw.maxPrice),
-    sort: firstParam(raw.sort),
-    page: firstParam(raw.page),
-  });
-
-  const query: BrowseQuery = parsed.success
-    ? parsed.data
-    : { q: undefined, page: 1, limit: LIMITS.browseDefaultLimit, purpose: "SEARCH" };
+  const query = parseBrowseSearchParams(raw, { includeQuery: true });
 
   const [meta, client] = await Promise.all([getSafeMeta(), getRequestClientContext()]);
   await io();
@@ -70,6 +51,7 @@ async function SearchResults({
           {
             category: query.category,
             dorm: query.dorm,
+            tags: query.tags,
             minPrice: query.minPrice,
             maxPrice: query.maxPrice,
             sort: query.sort === "relevance" ? "newest" : query.sort ?? "newest",
@@ -88,6 +70,7 @@ async function SearchResults({
   }
 
   let suggestedWord: string | null = null;
+  let otherDormWord: string | null = null;
   let otherDormItems: ItemCardData[] = [];
 
   if (!searchUnavailable && !apiUnavailable && query.q && response.items.length === 0) {
@@ -102,6 +85,7 @@ async function SearchResults({
           {
             q: suggestionTerm,
             category: query.category,
+            tags: query.tags,
             minPrice: query.minPrice,
             maxPrice: query.maxPrice,
             limit: LIMITS.suggestionMaxLimit,
@@ -113,8 +97,8 @@ async function SearchResults({
         otherDormItems = suggestionRes.items.filter(
           (item) => filteredDormId === undefined || item.dormBuildingId !== filteredDormId,
         );
-        if (!suggestedWord && otherDormItems.length > 0) {
-          suggestedWord = suggestionTerm;
+        if (otherDormItems.length > 0) {
+          otherDormWord = suggestionTerm;
         }
       } catch (suggestionError) {
         unstable_rethrow(suggestionError);
@@ -127,6 +111,7 @@ async function SearchResults({
     q: query.q,
     category: query.category,
     dorm: query.dorm,
+    tags: query.tags,
     minPrice: query.minPrice,
     maxPrice: query.maxPrice,
     sort: query.sort,
@@ -144,6 +129,7 @@ async function SearchResults({
         heading={query.q ? `ผลการค้นหา “${query.q}”` : "ค้นหาประกาศ"}
         nowIso={nowIso}
         suggestionWordText={suggestedWord}
+        otherDormWordText={otherDormWord}
         otherDormItems={otherDormItems}
         searchUnavailable={searchUnavailable}
         apiUnavailable={apiUnavailable}

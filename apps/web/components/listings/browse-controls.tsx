@@ -9,44 +9,13 @@ import { useSiteStatus } from "@/components/layout/status-provider";
 import { Button } from "@/components/ui/button";
 import { Chip, chipClasses } from "@/components/ui/chip";
 import { Sheet } from "@/components/ui/dialog";
+import {
+  buildFilterHref,
+  formatPriceRangeLabel,
+  parsePriceRangeInput,
+  type ActiveFilters,
+} from "@/lib/browse-query";
 import { SORT_LABELS } from "@/lib/copy/errors";
-
-export interface ActiveFilters {
-  q?: string;
-  category?: string;
-  dorm?: string;
-  minPrice?: number;
-  maxPrice?: number;
-  sort?: BrowseSort;
-  page?: number;
-}
-
-export function buildFilterHref(next: ActiveFilters): string {
-  const q = next.q?.trim() || undefined;
-  const hasSecondaryFilters =
-    Boolean(next.dorm) ||
-    next.minPrice !== undefined ||
-    next.maxPrice !== undefined ||
-    Boolean(next.sort && next.sort !== (q ? "relevance" : "newest")) ||
-    Boolean(next.page && next.page > 1);
-
-  if (!q && !hasSecondaryFilters) {
-    return next.category ? `/c/${encodeURIComponent(next.category)}` : "/";
-  }
-
-  const params = new URLSearchParams();
-  if (q) params.set("q", q);
-  if (next.category) params.set("category", next.category);
-  if (next.dorm) params.set("dorm", next.dorm);
-  if (next.minPrice !== undefined) params.set("minPrice", String(next.minPrice));
-  if (next.maxPrice !== undefined) params.set("maxPrice", String(next.maxPrice));
-  if (next.sort) params.set("sort", next.sort);
-  if (next.page && next.page > 1) params.set("page", String(next.page));
-
-  const base = q ? "/search" : "/browse";
-  const qs = params.toString();
-  return qs ? `${base}?${qs}` : base;
-}
 
 /**
  * Mobile search input + horizontally scrolling category chip strip (uses shortNameTh).
@@ -98,7 +67,7 @@ export function MobileSearchAndCategories({
             onChange={(e) => setQuery(e.target.value)}
             disabled={searchDisabled}
             placeholder={
-              isSearchDegraded ? "ค้นหาไม่ได้ชั่วคราว" : "ค้นหา เช่น พัดลม ตู้เย็น หนังสือแคล"
+              searchDisabled ? "ค้นหาไม่ได้ชั่วคราว" : "ค้นหา เช่น พัดลม ตู้เย็น หนังสือแคล"
             }
             aria-label="ค้นหาประกาศ"
             className="h-full w-full bg-transparent text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:cursor-not-allowed"
@@ -106,7 +75,12 @@ export function MobileSearchAndCategories({
           {query && !searchDisabled ? (
             <button
               type="button"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("");
+                if (filters.q) {
+                  router.push(buildFilterHref({ ...filters, q: undefined, page: 1 }));
+                }
+              }}
               aria-label="ล้างคำค้นหา"
               className="text-text-subtle hover:text-text cursor-pointer"
             >
@@ -162,6 +136,7 @@ export function DesktopFilterSidebar({
   const [maxPrice, setMaxPrice] = useState(
     filters.maxPrice !== undefined ? String(filters.maxPrice) : "",
   );
+  const [priceError, setPriceError] = useState<string | null>(null);
   const [prevRange, setPrevRange] = useState({
     min: filters.minPrice,
     max: filters.maxPrice,
@@ -171,18 +146,23 @@ export function DesktopFilterSidebar({
     setPrevRange({ min: filters.minPrice, max: filters.maxPrice });
     setMinPrice(filters.minPrice !== undefined ? String(filters.minPrice) : "");
     setMaxPrice(filters.maxPrice !== undefined ? String(filters.maxPrice) : "");
+    setPriceError(null);
   }
 
   function applyPrice(e: React.FormEvent) {
     e.preventDefault();
     if (isOffline) return;
-    const min = minPrice.trim() !== "" ? Number.parseInt(minPrice.trim(), 10) : undefined;
-    const max = maxPrice.trim() !== "" ? Number.parseInt(maxPrice.trim(), 10) : undefined;
+    const result = parsePriceRangeInput(minPrice, maxPrice);
+    if (!result.ok) {
+      setPriceError(result.error);
+      return;
+    }
+    setPriceError(null);
     router.push(
       buildFilterHref({
         ...filters,
-        minPrice: Number.isFinite(min) && (min as number) >= 0 ? min : undefined,
-        maxPrice: Number.isFinite(max) && (max as number) >= 0 ? max : undefined,
+        minPrice: result.minPrice,
+        maxPrice: result.maxPrice,
         page: 1,
       }),
     );
@@ -191,6 +171,7 @@ export function DesktopFilterSidebar({
   const hasAnyFilter =
     Boolean(filters.category) ||
     Boolean(filters.dorm) ||
+    Boolean(filters.tags && filters.tags.length > 0) ||
     filters.minPrice !== undefined ||
     filters.maxPrice !== undefined;
 
@@ -269,7 +250,7 @@ export function DesktopFilterSidebar({
       {/* Price range */}
       <section className="flex flex-col gap-2">
         <h2 className="text-[15px] leading-[24px] font-medium text-text">ช่วงราคา (บาท)</h2>
-        <form onSubmit={applyPrice} className="flex flex-col gap-2.5">
+        <form onSubmit={applyPrice} noValidate className="flex flex-col gap-2.5">
           <div className="grid grid-cols-2 gap-2">
             <input
               type="number"
@@ -277,11 +258,20 @@ export function DesktopFilterSidebar({
               max={1000000}
               inputMode="numeric"
               value={minPrice}
-              onChange={(e) => setMinPrice(e.target.value)}
+              onChange={(e) => {
+                setMinPrice(e.target.value);
+                if (priceError) setPriceError(null);
+              }}
               disabled={isOffline}
               placeholder="ต่ำสุด"
               aria-label="ราคาต่ำสุด"
-              className="h-11 rounded-[10px] border border-border bg-surface px-3 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:border-primary focus:outline-none disabled:bg-surface-muted disabled:opacity-60"
+              aria-invalid={Boolean(priceError) || undefined}
+              className={[
+                "h-11 rounded-[10px] border bg-surface px-3 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:bg-surface-muted disabled:opacity-60",
+                priceError
+                  ? "border-danger focus:border-danger"
+                  : "border-border focus:border-primary",
+              ].join(" ")}
             />
             <input
               type="number"
@@ -289,13 +279,27 @@ export function DesktopFilterSidebar({
               max={1000000}
               inputMode="numeric"
               value={maxPrice}
-              onChange={(e) => setMaxPrice(e.target.value)}
+              onChange={(e) => {
+                setMaxPrice(e.target.value);
+                if (priceError) setPriceError(null);
+              }}
               disabled={isOffline}
               placeholder="สูงสุด"
               aria-label="ราคาสูงสุด"
-              className="h-11 rounded-[10px] border border-border bg-surface px-3 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:border-primary focus:outline-none disabled:bg-surface-muted disabled:opacity-60"
+              aria-invalid={Boolean(priceError) || undefined}
+              className={[
+                "h-11 rounded-[10px] border bg-surface px-3 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:bg-surface-muted disabled:opacity-60",
+                priceError
+                  ? "border-danger focus:border-danger"
+                  : "border-border focus:border-primary",
+              ].join(" ")}
             />
           </div>
+          {priceError ? (
+            <p role="alert" className="text-[15px] leading-[22px] text-danger">
+              {priceError}
+            </p>
+          ) : null}
           <div className="flex items-center gap-2">
             <Button type="submit" variant="secondary" size="sm" disabled={isOffline}>
               ใช้ช่วงราคา
@@ -304,9 +308,12 @@ export function DesktopFilterSidebar({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  router.push(buildFilterHref({ q: filters.q, sort: filters.sort }))
-                }
+                onClick={() => {
+                  setMinPrice("");
+                  setMaxPrice("");
+                  setPriceError(null);
+                  router.push(buildFilterHref({ q: filters.q, sort: filters.sort }));
+                }}
               >
                 ล้างตัวกรอง
               </Button>
@@ -335,17 +342,32 @@ export function BrowseToolbarControls({
   const [filterOpen, setFilterOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [focusedSortIdx, setFocusedSortIdx] = useState(0);
   const sortRef = useRef<HTMLDivElement>(null);
+  const sortTriggerRef = useRef<HTMLButtonElement>(null);
+  const sortOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const defaultSort: BrowseSort = filters.q ? "relevance" : "newest";
+  const effectiveSort: BrowseSort =
+    filters.sort && !(filters.sort === "relevance" && !filters.q)
+      ? filters.sort
+      : defaultSort;
+  const sortOptions: BrowseSort[] = filters.q
+    ? ["relevance", "newest", "price_asc", "price_desc"]
+    : ["newest", "price_asc", "price_desc"];
 
   // Draft state inside mobile filter sheet
   const [draftCategory, setDraftCategory] = useState(filters.category ?? "");
   const [draftDorm, setDraftDorm] = useState(filters.dorm ?? "");
+  const [draftTags, setDraftTags] = useState<string[]>(filters.tags ?? []);
   const [draftMin, setDraftMin] = useState(
     filters.minPrice !== undefined ? String(filters.minPrice) : "",
   );
   const [draftMax, setDraftMax] = useState(
     filters.maxPrice !== undefined ? String(filters.maxPrice) : "",
   );
+  const [draftSort, setDraftSort] = useState<BrowseSort>(effectiveSort);
+  const [draftPriceError, setDraftPriceError] = useState<string | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
@@ -363,7 +385,10 @@ export function BrowseToolbarControls({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSortOpen(false);
+      if (e.key === "Escape") {
+        setSortOpen(false);
+        sortTriggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -373,36 +398,92 @@ export function BrowseToolbarControls({
     };
   }, [sortOpen, isMobile]);
 
-  const effectiveSort: BrowseSort = filters.sort ?? (filters.q ? "relevance" : "newest");
-  const sortOptions: BrowseSort[] = filters.q
-    ? ["relevance", "newest", "price_asc", "price_desc"]
-    : ["newest", "price_asc", "price_desc"];
+  useEffect(() => {
+    if (sortOpen && !isMobile) {
+      sortOptionRefs.current[focusedSortIdx]?.focus();
+    }
+  }, [sortOpen, isMobile, focusedSortIdx]);
 
   const activeFilterCount =
     (filters.category ? 1 : 0) +
     (filters.dorm ? 1 : 0) +
+    (filters.tags?.length ?? 0) +
     (filters.minPrice !== undefined || filters.maxPrice !== undefined ? 1 : 0);
+
+  function openSortMenu(initialIdx?: number) {
+    if (isOffline) return;
+    const currentIdx = Math.max(0, sortOptions.indexOf(effectiveSort));
+    setFocusedSortIdx(initialIdx ?? currentIdx);
+    setSortOpen(true);
+  }
+
+  function handleSortTriggerKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (isOffline || isMobile) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!sortOpen) {
+        openSortMenu();
+      } else {
+        setFocusedSortIdx((prev) => (prev + 1) % sortOptions.length);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!sortOpen) {
+        openSortMenu(sortOptions.length - 1);
+      } else {
+        setFocusedSortIdx((prev) => (prev - 1 + sortOptions.length) % sortOptions.length);
+      }
+    }
+  }
+
+  function handleSortListKeyDown(e: React.KeyboardEvent<HTMLUListElement>) {
+    if (isMobile) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setFocusedSortIdx((prev) => (prev + 1) % sortOptions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setFocusedSortIdx((prev) => (prev - 1 + sortOptions.length) % sortOptions.length);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setFocusedSortIdx(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setFocusedSortIdx(sortOptions.length - 1);
+    } else if (e.key === "Tab") {
+      setSortOpen(false);
+    }
+  }
 
   function openFilterSheet() {
     if (isOffline) return;
     setDraftCategory(filters.category ?? "");
     setDraftDorm(filters.dorm ?? "");
+    setDraftTags(filters.tags ?? []);
     setDraftMin(filters.minPrice !== undefined ? String(filters.minPrice) : "");
     setDraftMax(filters.maxPrice !== undefined ? String(filters.maxPrice) : "");
+    setDraftSort(effectiveSort);
+    setDraftPriceError(null);
     setFilterOpen(true);
   }
 
   function applyMobileFilters() {
-    const min = draftMin.trim() !== "" ? Number.parseInt(draftMin.trim(), 10) : undefined;
-    const max = draftMax.trim() !== "" ? Number.parseInt(draftMax.trim(), 10) : undefined;
+    const result = parsePriceRangeInput(draftMin, draftMax);
+    if (!result.ok) {
+      setDraftPriceError(result.error);
+      return;
+    }
+    setDraftPriceError(null);
     setFilterOpen(false);
     router.push(
       buildFilterHref({
         ...filters,
         category: draftCategory || undefined,
         dorm: draftDorm || undefined,
-        minPrice: Number.isFinite(min) && (min as number) >= 0 ? min : undefined,
-        maxPrice: Number.isFinite(max) && (max as number) >= 0 ? max : undefined,
+        tags: draftTags.length > 0 ? draftTags : undefined,
+        minPrice: result.minPrice,
+        maxPrice: result.maxPrice,
+        sort: draftSort,
         page: 1,
       }),
     );
@@ -414,16 +495,24 @@ export function BrowseToolbarControls({
   }
 
   const sortMenuList = (
-    <ul role="listbox" aria-label="เรียงลำดับ" className="flex flex-col py-1">
-      {sortOptions.map((option) => {
+    <ul
+      role="listbox"
+      aria-label="เรียงลำดับ"
+      onKeyDown={handleSortListKeyDown}
+      className="flex flex-col py-1"
+    >
+      {sortOptions.map((option, idx) => {
         const selected = option === effectiveSort;
         return (
           <li key={option} role="option" aria-selected={selected}>
             <button
+              ref={(el) => {
+                sortOptionRefs.current[idx] = el;
+              }}
               type="button"
               onClick={() => selectSort(option)}
               className={[
-                "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[10px] px-3.5 text-left text-[15px] leading-[22px] font-medium transition-colors cursor-pointer",
+                "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[10px] px-3.5 text-left text-[15px] leading-[22px] font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary",
                 selected ? "bg-primary-soft text-primary" : "text-text hover:bg-surface-muted",
               ].join(" ")}
             >
@@ -457,11 +546,13 @@ export function BrowseToolbarControls({
       {/* Sort dropdown button */}
       <div ref={sortRef} className="relative">
         <button
+          ref={sortTriggerRef}
           type="button"
           disabled={isOffline}
           aria-haspopup="listbox"
           aria-expanded={sortOpen}
-          onClick={() => setSortOpen((prev) => !prev)}
+          onKeyDown={handleSortTriggerKeyDown}
+          onClick={() => (sortOpen ? setSortOpen(false) : openSortMenu())}
           className="inline-flex h-[34px] items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[13px] leading-[18px] font-medium text-text hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer md:h-[38px] md:px-3.5 md:text-[15px] md:leading-[22px]"
         >
           <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
@@ -494,8 +585,11 @@ export function BrowseToolbarControls({
               onClick={() => {
                 setDraftCategory("");
                 setDraftDorm("");
+                setDraftTags([]);
                 setDraftMin("");
                 setDraftMax("");
+                setDraftSort(defaultSort);
+                setDraftPriceError(null);
               }}
             >
               ล้างทั้งหมด
@@ -545,6 +639,24 @@ export function BrowseToolbarControls({
             </div>
           </div>
 
+          {draftTags.length > 0 ? (
+            <div className="flex flex-col gap-2.5">
+              <h3 className="text-[14px] leading-[20px] font-semibold text-text">แท็กที่เลือก</h3>
+              <div className="flex flex-wrap gap-2">
+                {draftTags.map((tag) => (
+                  <Chip
+                    key={tag}
+                    selected
+                    onClick={() => setDraftTags((prev) => prev.filter((t) => t !== tag))}
+                  >
+                    <span>#{tag}</span>
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex flex-col gap-2.5">
             <h3 className="text-[14px] leading-[20px] font-semibold text-text">ช่วงราคา (บาท)</h3>
             <div className="grid grid-cols-2 gap-3">
@@ -554,10 +666,19 @@ export function BrowseToolbarControls({
                 max={1000000}
                 inputMode="numeric"
                 value={draftMin}
-                onChange={(e) => setDraftMin(e.target.value)}
+                onChange={(e) => {
+                  setDraftMin(e.target.value);
+                  if (draftPriceError) setDraftPriceError(null);
+                }}
                 placeholder="ต่ำสุด"
                 aria-label="ราคาต่ำสุด"
-                className="h-11 rounded-[12px] border border-border bg-surface px-3.5 text-[15px] text-text placeholder:text-text-subtle focus:border-primary focus:outline-none"
+                aria-invalid={Boolean(draftPriceError) || undefined}
+                className={[
+                  "h-11 rounded-[12px] border bg-surface px-3.5 text-[15px] text-text placeholder:text-text-subtle focus:outline-none",
+                  draftPriceError
+                    ? "border-danger focus:border-danger"
+                    : "border-border focus:border-primary",
+                ].join(" ")}
               />
               <input
                 type="number"
@@ -565,11 +686,40 @@ export function BrowseToolbarControls({
                 max={1000000}
                 inputMode="numeric"
                 value={draftMax}
-                onChange={(e) => setDraftMax(e.target.value)}
+                onChange={(e) => {
+                  setDraftMax(e.target.value);
+                  if (draftPriceError) setDraftPriceError(null);
+                }}
                 placeholder="สูงสุด"
                 aria-label="ราคาสูงสุด"
-                className="h-11 rounded-[12px] border border-border bg-surface px-3.5 text-[15px] text-text placeholder:text-text-subtle focus:border-primary focus:outline-none"
+                aria-invalid={Boolean(draftPriceError) || undefined}
+                className={[
+                  "h-11 rounded-[12px] border bg-surface px-3.5 text-[15px] text-text placeholder:text-text-subtle focus:outline-none",
+                  draftPriceError
+                    ? "border-danger focus:border-danger"
+                    : "border-border focus:border-primary",
+                ].join(" ")}
               />
+            </div>
+            {draftPriceError ? (
+              <p role="alert" className="text-[13px] leading-[20px] text-danger">
+                {draftPriceError}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <h3 className="text-[14px] leading-[20px] font-semibold text-text">เรียงตาม</h3>
+            <div className="flex flex-wrap gap-2">
+              {sortOptions.map((option) => (
+                <Chip
+                  key={option}
+                  selected={draftSort === option}
+                  onClick={() => setDraftSort(option)}
+                >
+                  {SORT_LABELS[option]}
+                </Chip>
+              ))}
             </div>
           </div>
         </div>
@@ -615,16 +765,11 @@ export function ActiveFilterChips({
       });
     }
   }
-  if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
-    const label =
-      filters.minPrice !== undefined && filters.maxPrice !== undefined
-        ? `฿${filters.minPrice.toLocaleString("th-TH")}–฿${filters.maxPrice.toLocaleString("th-TH")}`
-        : filters.minPrice !== undefined
-          ? `ตั้งแต่ ฿${filters.minPrice.toLocaleString("th-TH")}`
-          : `ไม่เกิน ฿${(filters.maxPrice as number).toLocaleString("th-TH")}`;
+  const priceLabel = formatPriceRangeLabel(filters.minPrice, filters.maxPrice);
+  if (priceLabel) {
     chips.push({
       key: "price",
-      label,
+      label: priceLabel,
       removeHref: buildFilterHref({
         ...filters,
         minPrice: undefined,
@@ -632,6 +777,20 @@ export function ActiveFilterChips({
         page: 1,
       }),
     });
+  }
+  if (filters.tags && filters.tags.length > 0) {
+    for (const tag of filters.tags) {
+      const remaining = filters.tags.filter((t) => t !== tag);
+      chips.push({
+        key: `tag:${tag}`,
+        label: `#${tag}`,
+        removeHref: buildFilterHref({
+          ...filters,
+          tags: remaining.length > 0 ? remaining : undefined,
+          page: 1,
+        }),
+      });
+    }
   }
 
   if (chips.length === 0) return null;

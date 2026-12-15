@@ -12,8 +12,8 @@ import { hoursFromRetryAfter } from "../format";
 export const SORT_LABELS: Readonly<Record<BrowseSort, string>> = {
   relevance: "เกี่ยวข้องที่สุด",
   newest: "ใหม่ล่าสุด",
-  price_asc: "ราคาต่ำไปสูง",
-  price_desc: "ราคาสูงไปต่ำ",
+  price_asc: "ราคาต่ำ → สูง",
+  price_desc: "ราคาสูง → ต่ำ",
 };
 
 export const PHASE_LABELS: Readonly<Record<Phase, string>> = {

@@ -6,7 +6,7 @@ import {
   type ErrorCode,
   type Quota,
 } from "@chula-marketplace/shared";
-import { revalidateTag, updateTag } from "next/cache";
+import { updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { isApiError, postEndItem, postRenewItem } from "@/lib/api-client";
 import { getRequestClientContext, getSessionToken } from "@/lib/auth";
@@ -31,7 +31,7 @@ export async function renewListingAction(itemId: string): Promise<RenewActionRes
   try {
     const res = await postRenewItem(token, itemId, client);
     updateTag(`item:${itemId}`);
-    revalidateTag("browse", "max");
+    updateTag("browse");
     return { ok: true, expiresAt: res.expiresAt };
   } catch (error) {
     if (isApiError(error)) {
@@ -77,7 +77,7 @@ export async function endListingAction(
   try {
     await postEndItem(token, itemId, parsed.data, client);
     updateTag(`item:${itemId}`);
-    revalidateTag("browse", "max");
+    updateTag("browse");
     return { ok: true };
   } catch (error) {
     if (isApiError(error)) {

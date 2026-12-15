@@ -6,7 +6,7 @@ import {
   type ErrorCode,
   type SellerItem,
 } from "@chula-marketplace/shared";
-import { revalidateTag, updateTag } from "next/cache";
+import { updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { isApiError, patchEditItem } from "@/lib/api-client";
 import { getRequestClientContext, getSessionToken } from "@/lib/auth";
@@ -45,7 +45,7 @@ export async function editListingAction(
   try {
     const item = await patchEditItem(token, itemId, parsed.data, client);
     updateTag(`item:${item.id}`);
-    revalidateTag("browse", "max");
+    updateTag("browse");
     return { ok: true, item };
   } catch (error) {
     if (isApiError(error)) {

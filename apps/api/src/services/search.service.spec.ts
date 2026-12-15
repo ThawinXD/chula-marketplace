@@ -41,4 +41,52 @@ describe('SearchService.browse', () => {
     expect(bound).toBeGreaterThanOrEqual(Math.floor(now.getTime() / 1000));
     expect(bound % 60).toBe(0);
   });
+
+  it('falls back to newest when sort=relevance is requested without a query', async () => {
+    const search = vi.fn(
+      async (_q: string, _params: { filter?: string | string[]; sort?: string[] }) => ({
+        hits: [],
+        estimatedTotalHits: 0,
+      }),
+    );
+    const service = new SearchService(
+      {} as Db,
+      { IMG_PUBLIC_BASE: 'https://img.example.com' } as Config,
+      createPinoLogger('silent'),
+      { search } as unknown as SearchAdapter,
+      {} as ItemsRepository,
+      {} as MetaRepository,
+      { insertSearchPerformed: vi.fn(async () => undefined) } as unknown as AnalyticsRepository,
+    );
+
+    await service.browse(BrowseQuerySchema.parse({ sort: 'relevance' }));
+    expect(search.mock.calls[0]![1].sort).toEqual(['publishedAtUnix:desc']);
+
+    await service.browse(BrowseQuerySchema.parse({ q: 'พัดลม', sort: 'relevance' }));
+    expect(search.mock.calls[1]![1].sort).toBeUndefined();
+  });
+
+  it('breaks price sort ties by newest publishedAtUnix', async () => {
+    const search = vi.fn(
+      async (_q: string, _params: { filter?: string | string[]; sort?: string[] }) => ({
+        hits: [],
+        estimatedTotalHits: 0,
+      }),
+    );
+    const service = new SearchService(
+      {} as Db,
+      { IMG_PUBLIC_BASE: 'https://img.example.com' } as Config,
+      createPinoLogger('silent'),
+      { search } as unknown as SearchAdapter,
+      {} as ItemsRepository,
+      {} as MetaRepository,
+      { insertSearchPerformed: vi.fn(async () => undefined) } as unknown as AnalyticsRepository,
+    );
+
+    await service.browse(BrowseQuerySchema.parse({ sort: 'price_asc' }));
+    expect(search.mock.calls[0]![1].sort).toEqual(['priceThb:asc', 'publishedAtUnix:desc']);
+
+    await service.browse(BrowseQuerySchema.parse({ sort: 'price_desc' }));
+    expect(search.mock.calls[1]![1].sort).toEqual(['priceThb:desc', 'publishedAtUnix:desc']);
+  });
 });

@@ -195,9 +195,15 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
               {item.tags.length > 0 ? (
                 <div className="mt-4 flex flex-wrap gap-2">
                   {item.tags.map((tag) => (
-                    <Badge key={tag} tone="pink">
-                      #{tag}
-                    </Badge>
+                    <Link
+                      key={tag}
+                      href={`/browse?tags=${encodeURIComponent(tag)}`}
+                      className="rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <Badge tone="pink" className="hover:opacity-85 transition-opacity">
+                        #{tag}
+                      </Badge>
+                    </Link>
                   ))}
                 </div>
               ) : null}

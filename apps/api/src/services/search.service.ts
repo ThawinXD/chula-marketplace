@@ -54,13 +54,18 @@ export class SearchService {
       query.dorm ? this.metaRepo.findDormIdBySlug(this.db, query.dorm) : Promise.resolve(undefined),
     ]);
 
+    const effectiveSort =
+      query.sort === 'relevance' && !query.q
+        ? 'newest'
+        : (query.sort ?? (query.q ? 'relevance' : 'newest'));
+
     const filtersMeta: Record<string, JsonValue> = {
       category: query.category ?? null,
       dorm: query.dorm ?? null,
       tags: normalizedTags ?? [],
       minPrice: query.minPrice ?? null,
       maxPrice: query.maxPrice ?? null,
-      sort: query.sort ?? (query.q ? 'relevance' : 'newest'),
+      sort: effectiveSort,
     };
 
     // Unknown category or dorm slug matches no active listings.
@@ -76,7 +81,6 @@ export class SearchService {
       return empty;
     }
 
-    const effectiveSort = query.sort ?? (query.q ? 'relevance' : 'newest');
     const offset = (query.page - 1) * query.limit;
 
     // A whole minute so Meilisearch filter caching stays effective, rounded up: a listing may leave
@@ -95,9 +99,9 @@ export class SearchService {
       effectiveSort === 'newest'
         ? ['publishedAtUnix:desc']
         : effectiveSort === 'price_asc'
-          ? ['priceThb:asc']
+          ? ['priceThb:asc', 'publishedAtUnix:desc']
           : effectiveSort === 'price_desc'
-            ? ['priceThb:desc']
+            ? ['priceThb:desc', 'publishedAtUnix:desc']
             : undefined;
 
     try {

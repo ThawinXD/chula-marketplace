@@ -10,7 +10,7 @@ import {
   type UploadSlot,
   type UploadSlotsRequest,
 } from "@chula-marketplace/shared";
-import { revalidateTag, updateTag } from "next/cache";
+import { updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import {
   deleteUpload,
@@ -102,7 +102,7 @@ export async function publishListingAction(
   try {
     const item = await postPublishItem(token, parsed.data, client);
     updateTag(`item:${item.id}`);
-    revalidateTag("browse", "max");
+    updateTag("browse");
     return { ok: true, item };
   } catch (error) {
     if (isApiError(error)) {

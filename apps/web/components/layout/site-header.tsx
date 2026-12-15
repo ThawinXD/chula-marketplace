@@ -1,11 +1,12 @@
 "use client";
 
-import { Plus, Search, User } from "lucide-react";
+import { Plus, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
+import { buildFilterHref, parseFiltersFromLocation } from "@/lib/browse-query";
 import { useSiteStatus } from "./status-provider";
 
 const emptySubscribe = () => () => {};
@@ -23,19 +24,47 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
   const router = useRouter();
   const { isOffline, isSearchDegraded } = useSiteStatus();
   const signedIn = useSyncExternalStore(emptySubscribe, readSignedInHint, () => false);
+  const [query, setQuery] = useState(initialQuery);
+  const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
+
+  if (prevInitialQuery !== initialQuery) {
+    setPrevInitialQuery(initialQuery);
+    setQuery(initialQuery);
+  }
 
   const searchDisabled = isOffline || isSearchDegraded;
+
+  function navigateWithQuery(nextQuery: string | undefined) {
+    const currentFilters =
+      typeof window !== "undefined"
+        ? parseFiltersFromLocation(window.location.pathname, window.location.search)
+        : {};
+    router.push(
+      buildFilterHref({
+        ...currentFilters,
+        q: nextQuery,
+        page: 1,
+      }),
+    );
+  }
 
   function handleSearchSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (searchDisabled) return;
-    const formData = new FormData(e.currentTarget);
-    const trimmed = String(formData.get("q") ?? "").trim();
-    if (!trimmed) {
-      router.push("/");
-      return;
+    const trimmed = query.trim();
+    navigateWithQuery(trimmed || undefined);
+  }
+
+  function handleClearQuery() {
+    setQuery("");
+    if (searchDisabled) return;
+    const currentFilters =
+      typeof window !== "undefined"
+        ? parseFiltersFromLocation(window.location.pathname, window.location.search)
+        : {};
+    if (currentFilters.q) {
+      navigateWithQuery(undefined);
     }
-    router.push(`/search?q=${encodeURIComponent(trimmed)}`);
   }
 
   return (
@@ -48,7 +77,6 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
 
         {/* Desktop search bar */}
         <form
-          key={initialQuery}
           onSubmit={handleSearchSubmit}
           role="search"
           className="hidden flex-1 max-w-[560px] md:block"
@@ -65,16 +93,27 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
             <input
               name="q"
               type="search"
-              defaultValue={initialQuery}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
               disabled={searchDisabled}
               placeholder={
-                isSearchDegraded
+                searchDisabled
                   ? "ค้นหาไม่ได้ชั่วคราว"
                   : "ค้นหา เช่น พัดลม ตู้เย็น หนังสือแคล"
               }
               aria-label="ค้นหาประกาศ"
               className="h-full w-full bg-transparent text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:cursor-not-allowed"
             />
+            {query && !searchDisabled ? (
+              <button
+                type="button"
+                onClick={handleClearQuery}
+                aria-label="ล้างคำค้นหา"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-text-subtle hover:bg-black/5 hover:text-text cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
           </div>
         </form>
 
