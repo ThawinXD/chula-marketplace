@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@source "../path/to/skipped-folder/**/*.{ts,tsx,html}";
 
 :root {
   --bg: #faf7f8;
