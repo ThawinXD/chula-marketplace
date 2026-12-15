@@ -135,6 +135,32 @@ test.describe("05 — Visual OG cards, responsive/a11y spot-checks & security he
     expect(headHtml).not.toContain(seller.publicName);
     expect(headHtml).not.toContain("ชื่อจริงห้ามโผล่ในโอจี");
     expect(headHtml).not.toContain("e2e_seller_line");
+
+    // Verify brand favicon, SVG app icon, and 180x180 apple-touch-icon resolve and link cleanly
+    const svgIconHref = await page
+      .locator('head link[rel="icon"][type="image/svg+xml"]')
+      .getAttribute("href");
+    const appleIconHref = await page
+      .locator('head link[rel="apple-touch-icon"]')
+      .getAttribute("href");
+    expect(svgIconHref).toMatch(/^\/icon\.svg/);
+    expect(appleIconHref).toMatch(/^\/apple-icon\.png/);
+
+    const icoRes = await request.get("/favicon.ico");
+    expect(icoRes.status()).toBe(200);
+    const icoBuf = await icoRes.body();
+    expect(icoBuf.length).toBeGreaterThan(500);
+    expect(icoBuf.subarray(0, 4)).toEqual(Buffer.from([0x00, 0x00, 0x01, 0x00]));
+
+    const svgRes = await request.get(svgIconHref!);
+    expect(svgRes.status()).toBe(200);
+    expect(svgRes.headers()["content-type"]).toContain("image/svg+xml");
+    expect(await svgRes.text()).toContain("#C2255C");
+
+    const appleRes = await request.get(appleIconHref!);
+    expect(appleRes.status()).toBe(200);
+    expect(appleRes.headers()["content-type"]).toContain("image/png");
+    expect(readPngDimensions(await appleRes.body())).toEqual({ width: 180, height: 180 });
   });
 
   test("verifies security headers on cached public routes and per-request nonce CSP on dynamic routes", async ({
