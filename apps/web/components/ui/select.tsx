@@ -47,9 +47,11 @@ export function Select({
   const fieldId = id ?? autoId;
   const listboxId = `${fieldId}-listbox`;
   const [open, setOpen] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
@@ -83,6 +85,11 @@ export function Select({
 
   function openMenu() {
     if (disabled) return;
+    if (!open && !isMobile && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      setOpenUpward(spaceBelow < 328 && rect.top > spaceBelow);
+    }
     const currentIdx = options.findIndex((o) => o.value === value && !o.disabled);
     setActiveIndex(currentIdx >= 0 ? currentIdx : options.findIndex((o) => !o.disabled));
     setOpen((prev) => !prev);
@@ -130,6 +137,19 @@ export function Select({
       e.preventDefault();
       const target = options[activeIndex];
       if (target) handleSelect(target);
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const needle = e.key.toLowerCase();
+      const start = activeIndex >= 0 ? activeIndex + 1 : 0;
+      const ordered = [...options.slice(start), ...options.slice(0, start)];
+      const match = ordered.find(
+        (o) => !o.disabled && o.label.trim().toLowerCase().startsWith(needle),
+      );
+      if (match) {
+        e.preventDefault();
+        const nextIdx = options.indexOf(match);
+        setActiveIndex(nextIdx);
+        if (!open) setOpen(true);
+      }
     }
   }
 
@@ -182,6 +202,7 @@ export function Select({
       ) : null}
 
       <button
+        ref={triggerRef}
         id={fieldId}
         type="button"
         role="combobox"
@@ -220,13 +241,23 @@ export function Select({
       ) : null}
 
       {open && !isMobile ? (
-        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[300px] overflow-y-auto rounded-[14px] border border-border bg-surface p-1.5 shadow-lg">
+        <div
+          className={[
+            "absolute left-0 right-0 z-40 max-h-[320px] overflow-y-auto rounded-[14px] border border-border bg-surface p-1.5 shadow-lg",
+            openUpward ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
+          ].join(" ")}
+        >
           {optionRows}
         </div>
       ) : null}
 
       {isMobile ? (
-        <Sheet open={open} onClose={() => setOpen(false)} title={sheetTitle ?? label ?? placeholder}>
+        <Sheet
+          open={open}
+          onClose={() => setOpen(false)}
+          title={sheetTitle ?? label ?? placeholder}
+          panelMaxHeightClass="max-h-[70vh]"
+        >
           {optionRows}
         </Sheet>
       ) : null}

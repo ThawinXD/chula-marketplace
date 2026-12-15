@@ -3,18 +3,13 @@
 import { Plus, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
+import { Avatar } from "@/components/ui/avatar";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
 import { buildFilterHref, parseFiltersFromLocation } from "@/lib/browse-query";
+import { useHeaderProfile } from "@/lib/header-profile";
 import { useSiteStatus } from "./status-provider";
-
-const emptySubscribe = () => () => {};
-
-function readSignedInHint(): boolean {
-  if (typeof document === "undefined") return false;
-  return document.cookie.split(";").some((entry) => entry.trim().startsWith("__Host-signed-in=1"));
-}
 
 export interface SiteHeaderProps {
   initialQuery?: string;
@@ -23,7 +18,7 @@ export interface SiteHeaderProps {
 export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
   const router = useRouter();
   const { isOffline, isSearchDegraded } = useSiteStatus();
-  const signedIn = useSyncExternalStore(emptySubscribe, readSignedInHint, () => false);
+  const { signedIn, headerProfile } = useHeaderProfile();
   const [query, setQuery] = useState(initialQuery);
   const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
 
@@ -159,10 +154,22 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
               </Link>
               <Link
                 href="/me"
-                aria-label="บัญชีของฉัน"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-info-soft text-info hover:bg-primary-soft hover:text-primary transition-colors"
+                aria-label={
+                  headerProfile?.displayName
+                    ? `บัญชีของฉัน (${headerProfile.displayName})`
+                    : "บัญชีของฉัน"
+                }
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-info-soft text-info ring-1 ring-border/60 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <User className="h-5 w-5" aria-hidden="true" />
+                {headerProfile ? (
+                  <Avatar
+                    src={headerProfile.avatarUrl}
+                    name={headerProfile.displayName}
+                    size={36}
+                  />
+                ) : (
+                  <User className="h-5 w-5" aria-hidden="true" />
+                )}
               </Link>
             </div>
           ) : isOffline ? (

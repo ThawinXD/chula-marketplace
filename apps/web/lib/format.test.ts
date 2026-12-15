@@ -1,12 +1,20 @@
 import { codePointLength, LIMITS } from "@chula-marketplace/shared";
 import { describe, expect, it } from "vitest";
 import {
+  accountAgeDaysFromIso,
   clipThaiTitle,
+  formatAccountAgeDaysThai,
+  formatIctDateStamp,
   formatPriceThb,
   formatUpdatedAgoThai,
+  fromIctDateTimeInput,
   hoursFromRetryAfter,
+  ictDateRangeToIso,
   initialOfName,
+  maskEmail,
+  parseSessionDevice,
   sanitizeReturnTo,
+  toIctDateTimeInput,
 } from "./format";
 import { computeOgCardVersion } from "./og-version";
 
@@ -81,5 +89,57 @@ describe("format helpers", () => {
     expect(formatUpdatedAgoThai("2026-12-15T06:09:40.000Z", now)).toBe(
       "อัปเดตล่าสุดเมื่อสักครู่",
     );
+  });
+
+  it("masks email addresses keeping only first local char and domain", () => {
+    expect(maskEmail("nat.s@student.chula.ac.th")).toBe("n•••••@student.chula.ac.th");
+    expect(maskEmail("a@chula.ac.th")).toBe("a•••••@chula.ac.th");
+    expect(maskEmail(null)).toBe("—");
+    expect(maskEmail("invalid")).toBe("—");
+  });
+
+  it("formats export date stamps in Asia/Bangkok timezone", () => {
+    expect(formatIctDateStamp(new Date("2026-12-15T18:00:00.000Z"))).toBe("2026-12-16");
+    expect(formatIctDateStamp(new Date("2026-12-15T10:00:00.000Z"))).toBe("2026-12-15");
+  });
+
+  it("parses session user-agents into device label and category", () => {
+    expect(
+      parseSessionDevice(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+      ),
+    ).toEqual({ label: "iPhone · Safari", kind: "mobile" });
+    expect(
+      parseSessionDevice(
+        "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toEqual({ label: "Android · Chrome", kind: "mobile" });
+    expect(
+      parseSessionDevice(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+      ),
+    ).toEqual({ label: "Windows · Edge", kind: "desktop" });
+    expect(parseSessionDevice(null)).toEqual({
+      label: "อุปกรณ์ไม่ทราบชนิด",
+      kind: "desktop",
+    });
+  });
+
+  it("converts between UTC ISO strings and Asia/Bangkok datetime inputs", () => {
+    expect(toIctDateTimeInput("2026-12-15T02:12:00.000Z")).toBe("2026-12-15T09:12");
+    expect(fromIctDateTimeInput("2026-12-15T09:12")).toBe("2026-12-15T02:12:00.000Z");
+    expect(fromIctDateTimeInput("invalid")).toBeNull();
+    expect(ictDateRangeToIso("2026-12-01", "2026-12-05")).toEqual({
+      from: "2026-11-30T17:00:00.000Z",
+      to: "2026-12-05T16:59:59.000Z",
+    });
+  });
+
+  it("formats account age labels from days and timestamps", () => {
+    const now = new Date("2026-12-15T00:00:00.000Z");
+    expect(formatAccountAgeDaysThai(3)).toBe("บัญชีอายุ 3 วัน");
+    expect(formatAccountAgeDaysThai(240)).toBe("บัญชีอายุ 8 เดือน");
+    expect(formatAccountAgeDaysThai(400)).toBe("บัญชีอายุ 1 ปี");
+    expect(accountAgeDaysFromIso("2026-12-10T00:00:00.000Z", now)).toBe(5);
   });
 });

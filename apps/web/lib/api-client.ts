@@ -3,13 +3,36 @@ import { randomUUID } from "node:crypto";
 import { io } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import type {
+  AdminAccessLogEntry,
+  AdminAccessLogsQuery,
+  AdminAnnouncement,
+  AdminAnnouncementsQuery,
+  AdminBanRequest,
+  AdminDecidedReportItem,
+  AdminItemDetail,
+  AdminItemSummary,
+  AdminItemsQuery,
+  AdminLegalHoldRequest,
+  AdminOpenReportGroup,
+  AdminRemoveRequest,
+  AdminResetProfileRequest,
+  AdminUser,
+  AdminUserDetail,
+  AdminUsersQuery,
   Announcement,
+  AnnouncementPatchRequest,
+  AnnouncementRequest,
   ApiErrorBody,
   AuthLoginResponse,
+  AvatarRequest,
   BrowseQuery,
   BrowseResponse,
   ContactReveal,
   ContactState,
+  CreateReportRequest,
+  DataExportResponse,
+  DeleteAccountRequest,
+  DeleteAccountResponse,
   EditRequest,
   EndItemRequest,
   ErrorCode,
@@ -19,10 +42,17 @@ import type {
   MeResponse,
   MetaResponse,
   PolicyAckResponse,
+  ProfileMutationResponse,
+  ProfileUpdateRequest,
   PublishRequest,
   Quota,
+  ReportCreatedResponse,
   SellerItem,
   SellerTab,
+  SessionInfo,
+  TakedownCreateRequest,
+  TakedownDecisionRequest,
+  TakedownRequestItem,
   UploadSlotsRequest,
   UploadSlotsResponse,
 } from "@chula-marketplace/shared";
@@ -450,6 +480,387 @@ export function fetchContactReveal(
   clientContext: ClientContext,
 ): Promise<ContactReveal> {
   return apiRequest<ContactReveal>(`/items/${encodeURIComponent(id)}/contact`, {
+    sessionToken,
+    clientContext,
+    retries: 0,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Reports
+// ---------------------------------------------------------------------------
+
+export function postItemReport(
+  sessionToken: string,
+  itemId: string,
+  body: CreateReportRequest,
+  clientContext: ClientContext,
+): Promise<ReportCreatedResponse> {
+  return apiRequest<ReportCreatedResponse>(`/items/${encodeURIComponent(itemId)}/reports`, {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Account, Profile, Sessions, Export & Erasure
+// ---------------------------------------------------------------------------
+
+export function patchMyProfile(
+  sessionToken: string,
+  body: ProfileUpdateRequest,
+  clientContext: ClientContext,
+): Promise<ProfileMutationResponse> {
+  return apiRequest<ProfileMutationResponse>("/me/profile", {
+    method: "PATCH",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function putMyAvatar(
+  sessionToken: string,
+  body: AvatarRequest,
+  clientContext: ClientContext,
+): Promise<ProfileMutationResponse> {
+  return apiRequest<ProfileMutationResponse>("/me/avatar", {
+    method: "PUT",
+    body,
+    sessionToken,
+    clientContext,
+    timeoutMs: 15_000,
+  });
+}
+
+export function deleteMyAvatar(
+  sessionToken: string,
+  clientContext: ClientContext,
+): Promise<ProfileMutationResponse> {
+  return apiRequest<ProfileMutationResponse>("/me/avatar", {
+    method: "DELETE",
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function fetchMySessions(
+  sessionToken: string,
+  clientContext: ClientContext,
+): Promise<{ sessions: SessionInfo[] }> {
+  return apiRequest<{ sessions: SessionInfo[] }>("/me/sessions", {
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function deleteOtherSessions(
+  sessionToken: string,
+  clientContext: ClientContext,
+): Promise<void> {
+  return apiRequest<void>("/me/sessions", {
+    method: "DELETE",
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function deleteMySession(
+  sessionToken: string,
+  sessionId: string,
+  clientContext: ClientContext,
+): Promise<void> {
+  return apiRequest<void>(`/me/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function fetchMyDataExport(
+  sessionToken: string,
+  clientContext: ClientContext,
+): Promise<DataExportResponse> {
+  return apiRequest<DataExportResponse>("/me/export", {
+    sessionToken,
+    clientContext,
+    timeoutMs: 15_000,
+    retries: 0,
+  });
+}
+
+export function deleteMyAccount(
+  sessionToken: string,
+  body: DeleteAccountRequest,
+  clientContext: ClientContext,
+): Promise<DeleteAccountResponse> {
+  return apiRequest<DeleteAccountResponse>("/me", {
+    method: "DELETE",
+    body,
+    sessionToken,
+    clientContext,
+    timeoutMs: 15_000,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Admin Console
+// ---------------------------------------------------------------------------
+
+export function fetchAdminReports(
+  sessionToken: string,
+  status: "OPEN" | "DECIDED",
+  clientContext: ClientContext,
+): Promise<{ open?: AdminOpenReportGroup[]; decided?: AdminDecidedReportItem[] }> {
+  return apiRequest<{ open?: AdminOpenReportGroup[]; decided?: AdminDecidedReportItem[] }>(
+    "/admin/reports",
+    {
+      query: { status },
+      sessionToken,
+      clientContext,
+    },
+  );
+}
+
+export function fetchAdminItems(
+  sessionToken: string,
+  query: Partial<AdminItemsQuery>,
+  clientContext: ClientContext,
+): Promise<{ items: AdminItemSummary[] }> {
+  return apiRequest<{ items: AdminItemSummary[] }>("/admin/items", {
+    query: {
+      q: query.q,
+      phase: query.phase,
+      held: query.held,
+    },
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function fetchAdminItem(
+  sessionToken: string,
+  id: string,
+  clientContext: ClientContext,
+): Promise<AdminItemDetail> {
+  return apiRequest<AdminItemDetail>(`/admin/items/${encodeURIComponent(id)}`, {
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postAdminRestoreItem(
+  sessionToken: string,
+  id: string,
+  clientContext: ClientContext,
+): Promise<{ ok: true }> {
+  return apiRequest<{ ok: true }>(`/admin/items/${encodeURIComponent(id)}/restore`, {
+    method: "POST",
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postAdminRemoveItem(
+  sessionToken: string,
+  id: string,
+  body: AdminRemoveRequest,
+  clientContext: ClientContext,
+): Promise<{ ok: true }> {
+  return apiRequest<{ ok: true }>(`/admin/items/${encodeURIComponent(id)}/remove`, {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+    timeoutMs: 15_000,
+  });
+}
+
+export function postAdminLegalHold(
+  sessionToken: string,
+  id: string,
+  body: AdminLegalHoldRequest,
+  clientContext: ClientContext,
+): Promise<{ ok: true }> {
+  return apiRequest<{ ok: true }>(`/admin/items/${encodeURIComponent(id)}/legal-hold`, {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+    timeoutMs: 15_000,
+  });
+}
+
+export function fetchAdminUsers(
+  sessionToken: string,
+  query: Partial<AdminUsersQuery>,
+  clientContext: ClientContext,
+): Promise<{ users: AdminUser[] }> {
+  return apiRequest<{ users: AdminUser[] }>("/admin/users", {
+    query: {
+      q: query.q,
+      status: query.status,
+    },
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function fetchAdminUser(
+  sessionToken: string,
+  id: string,
+  clientContext: ClientContext,
+): Promise<AdminUserDetail> {
+  return apiRequest<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`, {
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postAdminBanUser(
+  sessionToken: string,
+  id: string,
+  body: AdminBanRequest,
+  clientContext: ClientContext,
+): Promise<{ ok: true; removedItemIds: string[] }> {
+  return apiRequest<{ ok: true; removedItemIds: string[] }>(
+    `/admin/users/${encodeURIComponent(id)}/ban`,
+    {
+      method: "POST",
+      body,
+      sessionToken,
+      clientContext,
+      timeoutMs: 15_000,
+    },
+  );
+}
+
+export function postAdminResetUserProfile(
+  sessionToken: string,
+  id: string,
+  body: AdminResetProfileRequest,
+  clientContext: ClientContext,
+): Promise<{ ok: true; liveItemIds: string[] }> {
+  return apiRequest<{ ok: true; liveItemIds: string[] }>(
+    `/admin/users/${encodeURIComponent(id)}/reset-profile`,
+    {
+      method: "POST",
+      body,
+      sessionToken,
+      clientContext,
+      timeoutMs: 15_000,
+    },
+  );
+}
+
+export function fetchAdminTakedowns(
+  sessionToken: string,
+  status: "PENDING" | "DECIDED",
+  clientContext: ClientContext,
+): Promise<{ takedowns: TakedownRequestItem[] }> {
+  return apiRequest<{ takedowns: TakedownRequestItem[] }>("/admin/takedowns", {
+    query: { status },
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postAdminTakedown(
+  sessionToken: string,
+  body: TakedownCreateRequest,
+  clientContext: ClientContext,
+): Promise<TakedownRequestItem> {
+  return apiRequest<TakedownRequestItem>("/admin/takedowns", {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postAdminTakedownDecision(
+  sessionToken: string,
+  id: string,
+  body: TakedownDecisionRequest,
+  clientContext: ClientContext,
+): Promise<TakedownRequestItem> {
+  return apiRequest<TakedownRequestItem>(`/admin/takedowns/${encodeURIComponent(id)}/decision`, {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+    timeoutMs: 15_000,
+  });
+}
+
+export function fetchAdminAnnouncements(
+  sessionToken: string,
+  tab: AdminAnnouncementsQuery["tab"],
+  clientContext: ClientContext,
+): Promise<{ announcements: AdminAnnouncement[] }> {
+  return apiRequest<{ announcements: AdminAnnouncement[] }>("/admin/announcements", {
+    query: { tab },
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postAdminAnnouncement(
+  sessionToken: string,
+  body: AnnouncementRequest,
+  clientContext: ClientContext,
+): Promise<AdminAnnouncement> {
+  return apiRequest<AdminAnnouncement>("/admin/announcements", {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function patchAdminAnnouncement(
+  sessionToken: string,
+  id: string,
+  body: AnnouncementPatchRequest,
+  clientContext: ClientContext,
+): Promise<AdminAnnouncement> {
+  return apiRequest<AdminAnnouncement>(`/admin/announcements/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postAdminEndAnnouncement(
+  sessionToken: string,
+  id: string,
+  clientContext: ClientContext,
+): Promise<AdminAnnouncement> {
+  return apiRequest<AdminAnnouncement>(`/admin/announcements/${encodeURIComponent(id)}/end`, {
+    method: "POST",
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function fetchAdminAccessLogs(
+  sessionToken: string,
+  query: AdminAccessLogsQuery,
+  clientContext: ClientContext,
+): Promise<{ logs: AdminAccessLogEntry[] }> {
+  return apiRequest<{ logs: AdminAccessLogEntry[] }>("/admin/access-logs", {
+    query: {
+      actorId: query.actorId,
+      targetId: query.targetId,
+      eventType: query.eventType,
+      from: query.from,
+      to: query.to,
+      purpose: query.purpose,
+      limit: query.limit,
+    },
     sessionToken,
     clientContext,
     retries: 0,

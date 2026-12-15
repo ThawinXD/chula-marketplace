@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import { redirect, unstable_rethrow } from "next/navigation";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import type { MeResponse } from "@chula-marketplace/shared";
 import {
   extractClientContext,
@@ -75,6 +75,39 @@ export async function requireAuth(options?: {
 
   if (me.needsPolicyAck && !options?.allowPolicyUnacked) {
     redirect(`/welcome?next=${encodeURIComponent(next)}`);
+  }
+
+  return { token, me, client };
+}
+
+/**
+ * Guards the `/admin/*` console: guests, expired sessions, and non-admin users receive a
+ * standard HTTP 404 (`notFound()`) so admin routes are never advertised.
+ */
+export async function requireAdmin(nextPath = "/admin"): Promise<AuthSessionResult> {
+  const token = await getSessionToken();
+  if (!token) {
+    notFound();
+  }
+
+  const client = await getRequestClientContext();
+  let me: MeResponse;
+  try {
+    me = await fetchMe(token, client);
+  } catch (error) {
+    unstable_rethrow(error);
+    if (isApiError(error) && (error.status === 401 || error.status === 403)) {
+      notFound();
+    }
+    throw error;
+  }
+
+  if (me.role !== "ADMIN") {
+    notFound();
+  }
+
+  if (me.needsPolicyAck) {
+    redirect(`/welcome?next=${encodeURIComponent(sanitizeReturnTo(nextPath, "/admin"))}`);
   }
 
   return { token, me, client };

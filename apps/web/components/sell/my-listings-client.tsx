@@ -35,16 +35,25 @@ export interface MyListingsClientProps {
   activeTab: SellerTab;
   items: SellerItem[];
   quota: Quota;
+  tabCounts?: Partial<Record<SellerTab, number>>;
   nowIso: string;
+  embedded?: boolean;
 }
 
 const TAB_ITEMS: Array<{ key: SellerTab; label: string }> = [
-  { key: "live", label: "กำลังแสดง" },
+  { key: "live", label: "แสดงอยู่" },
   { key: "expired", label: "หมดอายุ" },
-  { key: "ended", label: "สิ้นสุดแล้ว" },
+  { key: "ended", label: "สิ้นสุด" },
 ];
 
-export function MyListingsClient({ activeTab, items, quota, nowIso }: MyListingsClientProps) {
+export function MyListingsClient({
+  activeTab,
+  items,
+  quota,
+  tabCounts,
+  nowIso,
+  embedded = false,
+}: MyListingsClientProps) {
   const nowDate = new Date(nowIso);
   const router = useRouter();
   const { showToast } = useToast();
@@ -109,7 +118,13 @@ export function MyListingsClient({ activeTab, items, quota, nowIso }: MyListings
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5 px-4 pt-5 md:px-6 md:pt-8">
+    <div
+      className={
+        embedded
+          ? "flex w-full max-w-[820px] flex-col gap-5"
+          : "mx-auto flex w-full max-w-[960px] flex-col gap-5 px-4 pt-5 md:px-6 md:pt-8"
+      }
+    >
       {/* Header + quota + sell CTA */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -118,7 +133,9 @@ export function MyListingsClient({ activeTab, items, quota, nowIso }: MyListings
           </h1>
           <div className="mt-1 flex items-center gap-2">
             <Badge tone={atOrOverLimit ? "amber" : "green"}>
-              กำลังแสดง {quota.live} / {quota.max} รายการ
+              {quota.live < quota.max
+                ? `${quota.live} / ${quota.max} · ลงขายเพิ่มได้อีก ${quota.max - quota.live} รายการ`
+                : `กำลังแสดง ${quota.live} / ${quota.max} รายการ`}
             </Badge>
           </div>
         </div>
@@ -156,6 +173,7 @@ export function MyListingsClient({ activeTab, items, quota, nowIso }: MyListings
       >
         {TAB_ITEMS.map((tab) => {
           const selected = tab.key === activeTab;
+          const count = tabCounts?.[tab.key] ?? (selected ? items.length : undefined);
           return (
             <Link
               key={tab.key}
@@ -167,7 +185,7 @@ export function MyListingsClient({ activeTab, items, quota, nowIso }: MyListings
                 selected ? "text-primary" : "text-text-muted hover:text-text",
               ].join(" ")}
             >
-              {tab.label}
+              {count !== undefined ? `${tab.label} (${count})` : tab.label}
               {selected ? (
                 <span className="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
               ) : null}
@@ -239,13 +257,17 @@ export function MyListingsClient({ activeTab, items, quota, nowIso }: MyListings
                       {item.phase === "LIVE" ? (
                         <Badge tone="green">{PHASE_LABELS.LIVE}</Badge>
                       ) : item.phase === "UNDER_REVIEW" ? (
-                        <Badge tone="amber">{PHASE_LABELS.UNDER_REVIEW}</Badge>
+                        <Badge tone="amber">ซ่อนเพื่อรอตรวจสอบ</Badge>
                       ) : item.phase === "GRACE" ? (
                         <Badge tone="amber">{PHASE_LABELS.GRACE}</Badge>
                       ) : item.status === "SOLD" ? (
-                        <Badge tone="blue">ขายแล้ว</Badge>
+                        <Badge tone="green">ขายแล้ว</Badge>
+                      ) : item.status === "REMOVED" ? (
+                        <Badge tone="gray">คุณลบประกาศนี้</Badge>
+                      ) : item.status === "PURGED" ? (
+                        <Badge tone="gray">หมดอายุ ไม่ได้ต่ออายุ</Badge>
                       ) : item.status === "REMOVED_BY_ADMIN" ? (
-                        <Badge tone="red">ถูกลบโดยผู้ดูแล</Badge>
+                        <Badge tone="red">ลบโดยผู้ดูแล</Badge>
                       ) : (
                         <Badge tone="gray">ปิดแล้ว</Badge>
                       )}
@@ -272,20 +294,24 @@ export function MyListingsClient({ activeTab, items, quota, nowIso }: MyListings
                       {item.phase === "LIVE" ? (
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                          แสดงถึง {formatThaiShortDate(item.expiresAt)}
+                          หมดอายุใน {formatTimeRemainingThai(item.expiresAt, nowDate)} · แสดงถึง{" "}
+                          {formatThaiShortDate(item.expiresAt)}
                         </span>
                       ) : null}
                       {item.phase === "GRACE" && item.graceEndsAt ? (
                         <span className="inline-flex items-center gap-1 text-warning">
                           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                          ต่ออายุได้อีก ({formatTimeRemainingThai(item.graceEndsAt, nowDate)})
+                          รูปจะถูกลบใน {formatTimeRemainingThai(item.graceEndsAt, nowDate)}
                         </span>
                       ) : null}
                       {item.phase === "DUE_FOR_PURGE" ? (
-                        <span>เลยเวลาต่ออายุแล้ว ระบบกำลังลบรูปภาพ</span>
+                        <span>กำลังลบรูปภาพ</span>
                       ) : null}
                       {item.phase === "ENDED" && item.endedAt ? (
-                        <span>สิ้นสุดเมื่อ {formatThaiShortDate(item.endedAt)}</span>
+                        <span>
+                          {item.status === "SOLD" ? "ขายเมื่อ " : "สิ้นสุดเมื่อ "}
+                          {formatThaiShortDate(item.endedAt)}
+                        </span>
                       ) : null}
                     </div>
 

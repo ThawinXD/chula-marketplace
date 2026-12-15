@@ -1,0 +1,143 @@
+"use client";
+
+import { Flag } from "lucide-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { ReportFlow } from "./report-flow";
+
+interface ItemViewerContextValue {
+  isOwner: boolean;
+  reported: boolean;
+  openReportFlow: () => void;
+  setViewerRole: (info: { contactLoaded: boolean; isOwner: boolean }) => void;
+}
+
+const ItemViewerContext = createContext<ItemViewerContextValue | null>(null);
+
+const emptySubscribe = () => () => {};
+
+function hasSignedInHint(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie.split(";").some((entry) => entry.trim().startsWith("__Host-signed-in=1"));
+}
+
+export function ItemViewerProvider({
+  itemId,
+  children,
+}: {
+  itemId: string;
+  children: ReactNode;
+}) {
+  const signedInHint = useSyncExternalStore(emptySubscribe, hasSignedInHint, () => false);
+  const [viewerInfo, setViewerInfo] = useState<{ contactLoaded: boolean; isOwner: boolean }>({
+    contactLoaded: !signedInHint,
+    isOwner: false,
+  });
+  const [reported, setReported] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+
+  const setViewerRole = useCallback((info: { contactLoaded: boolean; isOwner: boolean }) => {
+    setViewerInfo(info);
+  }, []);
+
+  const openReportFlow = useCallback(() => {
+    if (viewerInfo.isOwner) return;
+    setReportModalOpen(true);
+  }, [viewerInfo.isOwner]);
+
+  // Auto-open the report modal after returning from login (?report=1)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("report") !== "1") return;
+    if (signedInHint && !viewerInfo.contactLoaded) return;
+
+    params.delete("report");
+    const nextSearch = params.toString();
+    const cleanedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", cleanedUrl);
+
+    if (signedInHint && !viewerInfo.isOwner) {
+      const frame = window.requestAnimationFrame(() => setReportModalOpen(true));
+      return () => window.cancelAnimationFrame(frame);
+    }
+  }, [signedInHint, viewerInfo.contactLoaded, viewerInfo.isOwner]);
+
+  return (
+    <ItemViewerContext.Provider
+      value={{
+        isOwner: viewerInfo.isOwner,
+        reported,
+        openReportFlow,
+        setViewerRole,
+      }}
+    >
+      {children}
+      <ReportFlow
+        itemId={itemId}
+        open={reportModalOpen}
+        signedInHint={signedInHint}
+        alreadyReported={reported}
+        onClose={() => setReportModalOpen(false)}
+        onMarkedReported={() => setReported(true)}
+      />
+    </ItemViewerContext.Provider>
+  );
+}
+
+export function useOptionalItemViewer(): ItemViewerContextValue | null {
+  return useContext(ItemViewerContext);
+}
+
+export function useItemViewer(): ItemViewerContextValue {
+  const ctx = useContext(ItemViewerContext);
+  if (!ctx) {
+    throw new Error("useItemViewer must be used within ItemViewerProvider");
+  }
+  return ctx;
+}
+
+export function ReportDesktopButton() {
+  const { isOwner, reported, openReportFlow } = useItemViewer();
+  if (isOwner) return null;
+
+  return (
+    <Button variant="ghost" size="sm" onClick={openReportFlow}>
+      <Flag className="h-4 w-4" aria-hidden="true" />
+      <span>{reported ? "รายงานแล้ว" : "รายงาน"}</span>
+    </Button>
+  );
+}
+
+export function ReportMobileFooter() {
+  const { isOwner, reported, openReportFlow } = useItemViewer();
+  if (isOwner) return null;
+
+  return (
+    <div className="flex justify-center pt-1 md:hidden">
+      {reported ? (
+        <p className="inline-flex items-center gap-1.5 text-[13px] leading-[20px] text-text-muted">
+          <Flag className="h-3.5 w-3.5 shrink-0 text-text-subtle" aria-hidden="true" />
+          <span>คุณรายงานประกาศนี้แล้ว · ผู้ดูแลกำลังตรวจสอบ</span>
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={openReportFlow}
+          className="inline-flex items-center gap-1.5 text-[13px] leading-[20px] font-medium text-text-muted hover:text-danger transition-colors cursor-pointer"
+        >
+          <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>รายงานประกาศนี้</span>
+        </button>
+      )}
+    </div>
+  );
+}

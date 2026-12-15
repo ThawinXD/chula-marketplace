@@ -1,0 +1,172 @@
+"use client";
+
+import {
+  ChevronRight,
+  LayoutGrid,
+  LogOut,
+  Monitor,
+  ShieldCheck,
+  User,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { Suspense, useState, type ReactNode } from "react";
+import { AppBar } from "@/components/layout/app-bar";
+import { MarketplaceShell } from "@/components/layout/marketplace-shell";
+import { clearHeaderProfile } from "@/lib/header-profile";
+
+interface AccountNavItem {
+  key: "profile" | "listings" | "sessions" | "privacy";
+  href: string;
+  label: string;
+  icon: typeof User;
+}
+
+const ACCOUNT_NAV_ITEMS: readonly AccountNavItem[] = [
+  { key: "profile", href: "/me/profile", label: "โปรไฟล์", icon: User },
+  { key: "listings", href: "/me/listings", label: "ประกาศของฉัน", icon: LayoutGrid },
+  { key: "sessions", href: "/me/sessions", label: "อุปกรณ์ที่เข้าสู่ระบบ", icon: Monitor },
+  {
+    key: "privacy",
+    href: "/me/privacy",
+    label: "ข้อมูลและความเป็นส่วนตัว",
+    icon: ShieldCheck,
+  },
+];
+
+function pageTitleForPath(pathname: string): string | null {
+  if (pathname.startsWith("/me/profile")) return "แก้ไขโปรไฟล์";
+  if (pathname.startsWith("/me/listings")) return "ประกาศของฉัน";
+  if (pathname.startsWith("/me/sessions")) return "อุปกรณ์ที่เข้าสู่ระบบ";
+  if (pathname.startsWith("/me/privacy")) return "ข้อมูลและความเป็นส่วนตัว";
+  return null;
+}
+
+function AccountNavInner() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      clearHeaderProfile();
+      router.push("/");
+      router.refresh();
+    }
+  }
+
+  return (
+    <nav aria-label="เมนูบัญชี" className="hidden w-[220px] shrink-0 flex-col gap-1 lg:w-[240px] md:flex">
+      {ACCOUNT_NAV_ITEMS.map((item) => {
+        const Icon = item.icon;
+        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        return (
+          <Link
+            key={item.key}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={[
+              "flex h-11 items-center gap-3 rounded-[12px] px-3.5 text-[15px] leading-[22px] transition-colors",
+              active
+                ? "bg-primary-soft font-semibold text-primary"
+                : "font-medium text-text-muted hover:bg-surface-muted hover:text-text",
+            ].join(" ")}
+          >
+            <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            <span className="truncate">{item.label}</span>
+          </Link>
+        );
+      })}
+
+      <button
+        type="button"
+        disabled={loggingOut}
+        onClick={() => void handleLogout()}
+        className="mt-1 flex h-11 items-center gap-3 rounded-[12px] px-3.5 text-left text-[15px] leading-[22px] font-medium text-text-muted hover:bg-surface-muted hover:text-text transition-colors disabled:opacity-60 cursor-pointer"
+      >
+        <LogOut className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+        <span>{loggingOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}</span>
+      </button>
+    </nav>
+  );
+}
+
+function AccountBreadcrumbInner({ className = "" }: { className?: string }) {
+  const pathname = usePathname();
+  const leafLabel = pageTitleForPath(pathname);
+
+  return (
+    <nav
+      aria-label="ตำแหน่งหน้า"
+      className={[
+        "hidden items-center gap-1.5 text-[14px] leading-[20px] text-text-muted md:flex",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {leafLabel ? (
+        <>
+          <Link href="/me" className="hover:text-primary transition-colors">
+            บัญชี
+          </Link>
+          <ChevronRight className="h-3.5 w-3.5 text-text-subtle" aria-hidden="true" />
+          <span className="font-medium text-text">{leafLabel}</span>
+        </>
+      ) : (
+        <span className="font-medium text-text">บัญชีของฉัน</span>
+      )}
+    </nav>
+  );
+}
+
+export interface AccountShellProps {
+  children: ReactNode;
+  appBarTitle?: string;
+  appBarBackHref?: string;
+  mobileTopTitle?: string;
+  hideMobileHeader?: boolean;
+  showBottomNav?: boolean;
+}
+
+export function AccountShell({
+  children,
+  appBarTitle,
+  appBarBackHref = "/me",
+  mobileTopTitle,
+  hideMobileHeader = true,
+  showBottomNav = false,
+}: AccountShellProps) {
+  return (
+    <MarketplaceShell hideMobileHeader={hideMobileHeader} showBottomNav={showBottomNav}>
+      {appBarTitle ? <AppBar title={appBarTitle} backHref={appBarBackHref} /> : null}
+      {!appBarTitle && mobileTopTitle ? (
+        <div className="sticky top-0 z-30 flex h-14 items-center border-b border-border bg-surface px-4 md:hidden">
+          <h1 className="text-[18px] leading-[26px] font-semibold text-text">
+            {mobileTopTitle}
+          </h1>
+        </div>
+      ) : null}
+
+      <div className="mx-auto w-full max-w-[1244px] px-4 pt-5 md:px-6 md:pt-7">
+        <Suspense fallback={<div className="mb-5 hidden h-5 md:block" />}>
+          <AccountBreadcrumbInner className="mb-5" />
+        </Suspense>
+
+        <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-10">
+          <Suspense
+            fallback={<div className="hidden h-64 w-[220px] shrink-0 lg:w-[240px] md:block" />}
+          >
+            <AccountNavInner />
+          </Suspense>
+
+          <div className="min-w-0 flex-1">{children}</div>
+        </div>
+      </div>
+    </MarketplaceShell>
+  );
+}

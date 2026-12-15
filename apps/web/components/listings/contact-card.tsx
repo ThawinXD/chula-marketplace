@@ -3,13 +3,16 @@
 import type { ContactLinks, ContactReveal, ContactState, ErrorCode } from "@chula-marketplace/shared";
 import {
   AlertTriangle,
+  Check,
   ExternalLink,
   Lock,
   Pencil,
   ShieldAlert,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { endListingAction } from "@/app/me/listings/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import {
   FacebookIcon,
@@ -17,9 +20,11 @@ import {
   LineIcon,
 } from "@/components/ui/brand-icons";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/dialog";
+import { ConfirmDialog, Sheet } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
-import { contactErrorCopy } from "@/lib/copy/errors";
+import { useToast } from "@/components/ui/toast";
+import { contactErrorCopy, myListingsErrorCopy } from "@/lib/copy/errors";
+import { useOptionalItemViewer } from "./item-viewer-context";
 
 type CardStatus =
   | { kind: "guest" }
@@ -89,12 +94,18 @@ function ContactLinksList({ links }: { links: ContactLinks }) {
 }
 
 export function ContactCard({ itemId }: { itemId: string }) {
+  const router = useRouter();
+  const { showToast } = useToast();
   const { isOffline } = useSiteStatus();
+  const viewer = useOptionalItemViewer();
   const signedInHint = useSyncExternalStore(emptySubscribe, hasSignedInHint, () => false);
   const [fetched, setFetched] = useState<{ itemId: string; status: CardStatus } | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
   const [limitSheetMessage, setLimitSheetMessage] = useState<string | null>(null);
+  const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
+  const [markingSold, setMarkingSold] = useState(false);
+  const [ownerActionError, setOwnerActionError] = useState<string | null>(null);
 
   const returnPath = `/items/${itemId}`;
   const googleStartHref = `/api/auth/google/start?next=${encodeURIComponent(returnPath)}`;
@@ -112,6 +123,7 @@ export function ContactCard({ itemId }: { itemId: string }) {
 
   useEffect(() => {
     if (!signedInHint) {
+      viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
       return;
     }
 
@@ -124,6 +136,7 @@ export function ContactCard({ itemId }: { itemId: string }) {
         if (!active) return;
         if (res.status === 401) {
           setFetched({ itemId, status: { kind: "guest" } });
+          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
           return;
         }
         const data = (await res.json().catch(() => null)) as
@@ -143,11 +156,13 @@ export function ContactCard({ itemId }: { itemId: string }) {
               retryAfterSec: data && "retryAfterSec" in data ? data.retryAfterSec : undefined,
             },
           });
+          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
           return;
         }
 
         if (data.state === "OWNER") {
           setFetched({ itemId, status: { kind: "owner", links: data.links } });
+          viewer?.setViewerRole({ contactLoaded: true, isOwner: true });
         } else if (data.state === "REVEALED") {
           setFetched({
             itemId,
@@ -157,22 +172,25 @@ export function ContactCard({ itemId }: { itemId: string }) {
               remainingToday: data.remainingToday,
             },
           });
+          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
         } else {
           setFetched({
             itemId,
             status: { kind: "ready", remainingToday: data.remainingToday },
           });
+          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
         }
       })
       .catch(() => {
         if (!active) return;
         setFetched({ itemId, status: { kind: "error", code: "OFFLINE" } });
+        viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
       });
 
     return () => {
       active = false;
     };
-  }, [itemId, signedInHint]);
+  }, [itemId, signedInHint, viewer]);
 
   async function handleReveal() {
     if (isOffline) {
@@ -228,6 +246,28 @@ export function ContactCard({ itemId }: { itemId: string }) {
     } finally {
       setRevealing(false);
     }
+  }
+
+  async function handleConfirmSold() {
+    if (markingSold || isOffline) return;
+    setMarkingSold(true);
+    setOwnerActionError(null);
+    const res = await endListingAction(itemId, "SOLD");
+    setMarkingSold(false);
+    setConfirmSoldOpen(false);
+
+    if (res.ok) {
+      showToast("ปิดประกาศแล้ว (ขายแล้ว)");
+      router.push("/me/listings?tab=ended");
+      router.refresh();
+      return;
+    }
+
+    if (res.code === "UNAUTHENTICATED") {
+      setLoginSheetOpen(true);
+      return;
+    }
+    setOwnerActionError(myListingsErrorCopy(res.code, { action: "end" }));
   }
 
   return (
@@ -303,23 +343,53 @@ export function ContactCard({ itemId }: { itemId: string }) {
         <div className="mt-3 flex flex-col gap-3">
           <ContactLinksList links={state.links} />
           <p className="text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
-            นี่คือประกาศของคุณเอง การดูหน้านี้ไม่นับสิทธิ์ดูช่องทางติดต่อ
+            นี่คือประกาศของคุณเอง ผู้ซื้อที่เข้าสู่ระบบจะเห็นช่องทางเหล่านี้เมื่อกดดู
           </p>
+          {ownerActionError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[20px] text-danger"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>{ownerActionError}</p>
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             <Link
               href={`/items/${itemId}/edit`}
-              className={buttonClasses({ variant: "secondary", size: "lg" })}
+              className={buttonClasses({
+                variant: "secondary",
+                size: "lg",
+                className: isOffline ? "opacity-45 pointer-events-none" : "",
+              })}
             >
               <Pencil className="h-4 w-4" aria-hidden="true" />
               <span>แก้ไข</span>
             </Link>
-            <Link
-              href="/me/listings"
-              className={buttonClasses({ variant: "primary", size: "lg" })}
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={isOffline}
+              onClick={() => {
+                setOwnerActionError(null);
+                setConfirmSoldOpen(true);
+              }}
             >
-              จัดการประกาศ
-            </Link>
+              <Check className="h-4 w-4" aria-hidden="true" />
+              <span>ขายแล้ว</span>
+            </Button>
           </div>
+
+          <ConfirmDialog
+            open={confirmSoldOpen}
+            onClose={() => setConfirmSoldOpen(false)}
+            onConfirm={() => void handleConfirmSold()}
+            title="ทำเครื่องหมายว่าขายแล้ว?"
+            description="ประกาศนี้จะถูกซ่อนจากตลาดทันที รูปภาพและช่องทางติดต่อจะถูกลบถาวร ย้อนกลับไม่ได้"
+            confirmLabel="ขายแล้ว"
+            variant="primary"
+            loading={markingSold}
+          />
         </div>
       ) : null}
 

@@ -37,6 +37,8 @@ export interface UpsertedUserRow {
 export interface UserProfileRow {
   id: string;
   role: UserRole;
+  email: string | null;
+  displayName: string | null;
   publicName: string | null;
   customName: string | null;
   avatarObjectKey: string | null;
@@ -150,6 +152,8 @@ export class UsersRepository {
       .select([
         'u.id',
         'u.role',
+        'u.email',
+        'u.display_name as displayName',
         'u.public_name as publicName',
         'u.custom_name as customName',
         'ua.object_key as avatarObjectKey',

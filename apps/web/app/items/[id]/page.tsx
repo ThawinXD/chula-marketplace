@@ -8,6 +8,11 @@ import { MarketplaceShell } from "@/components/layout/marketplace-shell";
 import { ContactCard } from "@/components/listings/contact-card";
 import { DetailMobileMenu } from "@/components/listings/detail-mobile-menu";
 import { ItemCard } from "@/components/listings/item-card";
+import {
+  ItemViewerProvider,
+  ReportDesktopButton,
+  ReportMobileFooter,
+} from "@/components/listings/item-viewer-context";
 import { PhotoGallery } from "@/components/listings/photo-gallery";
 import { ShareButton } from "@/components/listings/share-button";
 import { ViewBeacon } from "@/components/listings/view-beacon";
@@ -25,6 +30,7 @@ import {
   formatPriceThb,
   formatRelativeThaiTime,
   formatThaiShortDate,
+  formatTimeRemainingThai,
 } from "@/lib/format";
 import { computeOgCardVersion } from "@/lib/og-version";
 
@@ -107,7 +113,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
   const sellerDisplayName = item.sellerName ?? "ผู้ขาย";
 
   return (
-    <>
+    <ItemViewerProvider itemId={item.id}>
       <ViewBeacon itemId={item.id} />
 
       <AppBar
@@ -172,7 +178,8 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
                 ) : null}
                 <span className="inline-flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5 text-text-subtle" aria-hidden="true" />
-                  ลงเมื่อ {formatRelativeThaiTime(item.publishedAt, renderedDate)}
+                  ลงเมื่อ {formatRelativeThaiTime(item.publishedAt, renderedDate)} ·{" "}
+                  {formatTimeRemainingThai(item.expiresAt, renderedDate)}
                 </span>
               </div>
             </div>
@@ -221,9 +228,12 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
                 <p className="text-[24px] leading-[32px] font-bold text-primary">
                   {formatPriceThb(item.priceThb)}
                 </p>
-                <ShareButton
-                  item={{ id: item.id, title: item.title, priceThb: item.priceThb }}
-                />
+                <div className="flex items-center gap-1.5">
+                  <ReportDesktopButton />
+                  <ShareButton
+                    item={{ id: item.id, title: item.title, priceThb: item.priceThb }}
+                  />
+                </div>
               </div>
               <h1 className="text-[20px] leading-[30px] font-semibold text-text">
                 {item.title}
@@ -242,7 +252,8 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
                 ) : null}
                 <span className="inline-flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5 text-text-subtle" aria-hidden="true" />
-                  {formatRelativeThaiTime(item.publishedAt, renderedDate)}
+                  {formatRelativeThaiTime(item.publishedAt, renderedDate)} ·{" "}
+                  {formatTimeRemainingThai(item.expiresAt, renderedDate)}
                 </span>
               </div>
             </div>
@@ -269,6 +280,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
 
             {/* Login-gated Contact Card */}
             <ContactCard itemId={item.id} />
+            <ReportMobileFooter />
           </div>
         </div>
 
@@ -299,7 +311,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
           </section>
         ) : null}
       </div>
-    </>
+    </ItemViewerProvider>
   );
 }
 

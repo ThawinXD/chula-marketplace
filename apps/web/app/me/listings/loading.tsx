@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function MyListingsLoading() {
   return (
-    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5 px-4 pt-5 md:px-6 md:pt-8">
+    <div className="flex w-full max-w-[820px] flex-col gap-5">
       <div className="flex items-center justify-between">
         <Skeleton className="h-8 w-40" />
         <Skeleton className="h-9 w-24 rounded-[10px]" />

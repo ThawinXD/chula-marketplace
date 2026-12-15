@@ -89,6 +89,7 @@ export interface SheetProps {
   headerDivider?: boolean;
   footerDivider?: boolean;
   titleSize?: "md" | "lg";
+  panelMaxHeightClass?: string;
   children: ReactNode;
   footer?: ReactNode;
 }
@@ -105,6 +106,7 @@ export function Sheet({
   headerDivider = true,
   footerDivider = true,
   titleSize = "md",
+  panelMaxHeightClass = "max-h-[88vh]",
   children,
   footer,
 }: SheetProps) {
@@ -121,7 +123,12 @@ export function Sheet({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[88vh] w-full flex-col rounded-t-[20px] bg-surface shadow-xl md:max-w-[460px] md:rounded-[20px] md:border md:border-border">
+      <div
+        className={[
+          "flex w-full flex-col rounded-t-[20px] bg-surface shadow-xl md:max-w-[460px] md:rounded-[20px] md:border md:border-border",
+          panelMaxHeightClass,
+        ].join(" ")}
+      >
         <div className="flex flex-col items-center pt-2.5 md:hidden" aria-hidden="true">
           <span className="h-1 w-9 rounded-full bg-border" />
         </div>

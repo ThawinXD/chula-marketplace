@@ -240,6 +240,8 @@ export class AuthService {
     return {
       id: profileRow.id,
       role: profileRow.role,
+      email: profileRow.email,
+      displayName: profileRow.displayName,
       profile: {
         publicName: profileRow.publicName,
         customName: profileRow.customName,

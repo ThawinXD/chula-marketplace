@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
+import { clearHeaderProfile } from "@/lib/header-profile";
 
 export function LogoutButton({
   variant = "ghost",
@@ -24,6 +25,7 @@ export function LogoutButton({
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
+      clearHeaderProfile();
       router.push("/");
       router.refresh();
     }

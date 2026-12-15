@@ -16,6 +16,15 @@ const fullDateFormatter = new Intl.DateTimeFormat("th-TH", {
   year: "numeric",
 });
 
+const shortDateTimeFormatter = new Intl.DateTimeFormat("th-TH", {
+  timeZone: BANGKOK_TZ,
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
 const dateTimeFormatter = new Intl.DateTimeFormat("th-TH", {
   timeZone: BANGKOK_TZ,
   day: "numeric",
@@ -46,6 +55,25 @@ export function formatThaiDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return dateTimeFormatter.format(d);
+}
+
+export function formatThaiShortDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return shortDateTimeFormatter.format(d);
+}
+
+export function formatAccountAgeDaysThai(days: number): string {
+  const safeDays = Math.max(0, Math.floor(days));
+  if (safeDays < 30) return `บัญชีอายุ ${safeDays} วัน`;
+  if (safeDays < 365) return `บัญชีอายุ ${Math.floor(safeDays / 30)} เดือน`;
+  return `บัญชีอายุ ${Math.floor(safeDays / 365)} ปี`;
+}
+
+export function accountAgeDaysFromIso(createdAtIso: string, now: Date = new Date()): number {
+  const createdMs = Date.parse(createdAtIso);
+  if (Number.isNaN(createdMs)) return 0;
+  return Math.max(0, Math.floor((now.getTime() - createdMs) / 86_400_000));
 }
 
 export function formatRelativeThaiTime(iso: string, now: Date = new Date()): string {
@@ -145,4 +173,98 @@ export function initialOfName(name: string | null | undefined): string {
   const chars = [...trimmed];
   const primary = chars.find((ch) => /\p{L}/u.test(ch) && !/[เ-ไ]/.test(ch)) ?? chars[0];
   return (primary ?? "ผ").toUpperCase();
+}
+
+/**
+ * Masks the local-part of an email address (`n•••••@student.chula.ac.th`)
+ * so only the first character and domain remain visible.
+ */
+export function maskEmail(email: string | null | undefined): string {
+  const trimmed = email?.trim() ?? "";
+  if (!trimmed) return "—";
+  const atIndex = trimmed.indexOf("@");
+  if (atIndex <= 0 || atIndex === trimmed.length - 1) return "—";
+  const local = trimmed.slice(0, atIndex);
+  const domain = trimmed.slice(atIndex + 1);
+  const firstChar = [...local][0] ?? "";
+  return `${firstChar}•••••@${domain}`;
+}
+
+/** Formats YYYY-MM-DD in Asia/Bangkok timezone (matches API data export filename). */
+export function formatIctDateStamp(now: Date = new Date()): string {
+  const ict = new Date(now.getTime() + 7 * 3_600_000);
+  return ict.toISOString().slice(0, 10);
+}
+
+/** Converts an ISO timestamp into a `YYYY-MM-DDTHH:mm` string in Asia/Bangkok (UTC+7). */
+export function toIctDateTimeInput(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  return new Date(ms + 7 * 3_600_000).toISOString().slice(0, 16);
+}
+
+/** Parses an ICT `YYYY-MM-DDTHH:mm` input string into a UTC ISO-8601 string. */
+export function fromIctDateTimeInput(value: string): string | null {
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return null;
+  const parsed = new Date(`${trimmed}:00+07:00`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
+
+/** Converts an inclusive ICT `YYYY-MM-DD` date range into UTC ISO-8601 bounds. */
+export function ictDateRangeToIso(
+  fromDate: string,
+  toDate: string,
+): { from: string; to: string } | null {
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!dateRe.test(fromDate.trim()) || !dateRe.test(toDate.trim())) return null;
+  const from = new Date(`${fromDate.trim()}T00:00:00+07:00`);
+  const to = new Date(`${toDate.trim()}T23:59:59+07:00`);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null;
+  return { from: from.toISOString(), to: to.toISOString() };
+}
+
+/** Formats user-agent strings consistently for the signed-in devices list. */
+export function parseSessionDevice(ua: string | null | undefined): {
+  label: string;
+  kind: "mobile" | "desktop";
+} {
+  if (!ua) {
+    return { label: "อุปกรณ์ไม่ทราบชนิด", kind: "desktop" };
+  }
+
+  let os = "";
+  let kind: "mobile" | "desktop" = "desktop";
+  if (/iPhone/i.test(ua)) {
+    os = "iPhone";
+    kind = "mobile";
+  } else if (/iPad/i.test(ua)) {
+    os = "iPad";
+    kind = "mobile";
+  } else if (/Android/i.test(ua)) {
+    os = "Android";
+    kind = "mobile";
+  } else if (/Macintosh|Mac OS X/i.test(ua)) {
+    os = "Mac";
+  } else if (/Windows/i.test(ua)) {
+    os = "Windows";
+  } else if (/Linux/i.test(ua)) {
+    os = "Linux";
+  }
+
+  let browser = "";
+  if (/Edg\//i.test(ua)) {
+    browser = "Edge";
+  } else if (/Chrome\/|CriOS\//i.test(ua)) {
+    browser = "Chrome";
+  } else if (/Firefox\/|FxiOS\//i.test(ua)) {
+    browser = "Firefox";
+  } else if (/Safari\//i.test(ua)) {
+    browser = "Safari";
+  }
+
+  if (os && browser) return { label: `${os} · ${browser}`, kind };
+  if (os || browser) return { label: os || browser, kind };
+  return { label: "เบราว์เซอร์อื่น", kind: "desktop" };
 }

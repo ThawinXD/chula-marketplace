@@ -1,0 +1,750 @@
+"use client";
+
+import {
+  cleanSingleLine,
+  codePointLength,
+  customNameOf,
+  LIMITS,
+  normalizeContactLinks,
+  type MeResponse,
+  type MetaResponse,
+  type Profile,
+  type ProfileUpdateRequest,
+} from "@chula-marketplace/shared";
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Camera,
+  Info,
+  RefreshCw,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  removeAvatarAction,
+  setAvatarAction,
+  updateProfileAction,
+} from "@/app/me/profile/actions";
+import { requestUploadSlotsAction } from "@/app/sell/actions";
+import { useSiteStatus } from "@/components/layout/status-provider";
+import { Avatar } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { Select, type SelectOption } from "@/components/ui/select";
+import { TextField } from "@/components/ui/text-field";
+import { useToast } from "@/components/ui/toast";
+import {
+  customNameErrorCopy,
+  PHOTO_UPLOAD_COPY,
+  profileErrorCopy,
+  SELL_FIELD_COPY,
+} from "@/lib/copy/errors";
+import { maskEmail } from "@/lib/format";
+import { setHeaderProfile } from "@/lib/header-profile";
+import { uploadBlobToPresignedPost } from "@/lib/prepare-image";
+import { AvatarCropper } from "./avatar-cropper";
+
+type PendingAvatarState =
+  | { kind: "set"; blob: Blob; contentType: "image/webp" | "image/jpeg"; previewUrl: string }
+  | { kind: "remove" }
+  | null;
+
+type ProfileFieldErrors = Partial<
+  Record<"customName" | "line" | "instagram" | "facebook", string>
+>;
+
+function SellerPreviewCard({
+  avatarUrl,
+  displayName,
+  isChulaVerified,
+  compact = false,
+}: {
+  avatarUrl: string | null;
+  displayName: string;
+  isChulaVerified: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={[
+        "rounded-[14px] border border-border bg-surface-muted/60 p-3.5",
+        compact ? "" : "mt-3",
+      ].join(" ")}
+    >
+      <p className="text-[12px] leading-[18px] text-text-muted">ผู้ซื้อจะเห็นในหน้าประกาศ</p>
+      <div className="mt-2.5 flex items-center gap-3 rounded-[12px] border border-border bg-surface p-3">
+        <Avatar src={avatarUrl} name={displayName} size={44} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] leading-[22px] font-semibold text-text">
+            {displayName}
+          </p>
+          {isChulaVerified ? (
+            <p className="mt-0.5 inline-flex items-center gap-1 text-[12px] leading-[18px] font-medium text-primary">
+              <BadgeCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>นิสิตจุฬาฯ ยืนยันแล้ว</span>
+            </p>
+          ) : (
+            <p className="mt-0.5 text-[12px] leading-[18px] text-text-muted">สมาชิกตลาดหอ</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ProfileForm({
+  me,
+  meta,
+}: {
+  me: MeResponse;
+  meta: MetaResponse;
+}) {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const { isOffline } = useSiteStatus();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const customNameId = useId();
+  const dormSelectId = useId();
+  const lineId = useId();
+  const instagramId = useId();
+  const facebookId = useId();
+
+  const [serverProfile, setServerProfile] = useState<Profile>(me.profile);
+  const [customName, setCustomName] = useState(me.profile.customName ?? "");
+  const [defaultDormId, setDefaultDormId] = useState(
+    me.profile.defaultDormBuildingId ? String(me.profile.defaultDormBuildingId) : "",
+  );
+  const [line, setLine] = useState(me.profile.defaultContactLinks?.line ?? "");
+  const [instagram, setInstagram] = useState(me.profile.defaultContactLinks?.instagram ?? "");
+  const [facebook, setFacebook] = useState(me.profile.defaultContactLinks?.facebook ?? "");
+
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [pendingAvatar, setPendingAvatar] = useState<PendingAvatarState>(null);
+  const [fieldErrors, setFieldErrors] = useState<ProfileFieldErrors>({});
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [clearContactsOpen, setClearContactsOpen] = useState(false);
+  const [clearingContacts, setClearingContacts] = useState(false);
+
+  // Clean up object URLs on replacement or unmount
+  const pendingPreviewUrl = pendingAvatar?.kind === "set" ? pendingAvatar.previewUrl : null;
+  useEffect(() => {
+    return () => {
+      if (pendingPreviewUrl) {
+        URL.revokeObjectURL(pendingPreviewUrl);
+      }
+    };
+  }, [pendingPreviewUrl]);
+
+  const dormOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "", label: "ไม่ระบุตึก" },
+      ...meta.dormBuildings.map((d) => ({ value: String(d.id), label: d.nameTh })),
+    ],
+    [meta.dormBuildings],
+  );
+
+  const displayedAvatarUrl =
+    pendingAvatar?.kind === "set"
+      ? pendingAvatar.previewUrl
+      : pendingAvatar?.kind === "remove"
+        ? null
+        : serverProfile.avatarUrl;
+
+  const customNameCheck = customNameOf(customName);
+  const customNameError = !customNameCheck.ok
+    ? customNameErrorCopy(customNameCheck.reason)
+    : fieldErrors.customName;
+
+  const customNameCount = codePointLength(customName.normalize("NFC").trim());
+  const previewName =
+    (customNameCheck.ok && customNameCheck.value) ||
+    serverProfile.publicName ||
+    "สมาชิกตลาดหอ";
+
+  const hasSavedOrTypedContacts = Boolean(
+    line.trim() ||
+      instagram.trim() ||
+      facebook.trim() ||
+      serverProfile.defaultContactLinks?.line ||
+      serverProfile.defaultContactLinks?.instagram ||
+      serverProfile.defaultContactLinks?.facebook,
+  );
+
+  const isDirty = useMemo(() => {
+    if (pendingAvatar !== null) return true;
+    const normName = customNameCheck.ok ? customNameCheck.value : customName;
+    if ((normName ?? null) !== (serverProfile.customName ?? null)) return true;
+    const normDorm = defaultDormId ? Number.parseInt(defaultDormId, 10) : null;
+    if (normDorm !== (serverProfile.defaultDormBuildingId ?? null)) return true;
+    if (cleanSingleLine(line) !== (serverProfile.defaultContactLinks?.line ?? "")) return true;
+    if (cleanSingleLine(instagram) !== (serverProfile.defaultContactLinks?.instagram ?? ""))
+      return true;
+    if (cleanSingleLine(facebook) !== (serverProfile.defaultContactLinks?.facebook ?? ""))
+      return true;
+    return false;
+  }, [
+    pendingAvatar,
+    customNameCheck,
+    customName,
+    serverProfile,
+    defaultDormId,
+    line,
+    instagram,
+    facebook,
+  ]);
+
+  function handleFilePicked(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.type && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setBannerError(PHOTO_UPLOAD_COPY.unsupportedFormat);
+      return;
+    }
+    setBannerError(null);
+    setCropFile(file);
+  }
+
+  function handleCancel() {
+    if (isDirty) {
+      setCustomName(serverProfile.customName ?? "");
+      setDefaultDormId(
+        serverProfile.defaultDormBuildingId ? String(serverProfile.defaultDormBuildingId) : "",
+      );
+      setLine(serverProfile.defaultContactLinks?.line ?? "");
+      setInstagram(serverProfile.defaultContactLinks?.instagram ?? "");
+      setFacebook(serverProfile.defaultContactLinks?.facebook ?? "");
+      setPendingAvatar(null);
+      setFieldErrors({});
+      setBannerError(null);
+      return;
+    }
+    router.push("/me");
+  }
+
+  async function handleConfirmClearContacts() {
+    setLine("");
+    setInstagram("");
+    setFacebook("");
+    setFieldErrors((prev) => ({
+      ...prev,
+      line: undefined,
+      instagram: undefined,
+      facebook: undefined,
+    }));
+
+    const hadServerContacts = Boolean(
+      serverProfile.defaultContactLinks?.line ||
+        serverProfile.defaultContactLinks?.instagram ||
+        serverProfile.defaultContactLinks?.facebook,
+    );
+
+    if (!hadServerContacts) {
+      setClearContactsOpen(false);
+      return;
+    }
+
+    if (isOffline) {
+      setClearContactsOpen(false);
+      setBannerError(profileErrorCopy("OFFLINE"));
+      return;
+    }
+
+    setClearingContacts(true);
+    const res = await updateProfileAction({ defaultContactLinks: null });
+    setClearingContacts(false);
+    setClearContactsOpen(false);
+
+    if (res.ok) {
+      setServerProfile(res.data.profile);
+      showToast("ลบช่องทางติดต่อที่บันทึกไว้แล้ว");
+      router.refresh();
+    } else if (res.code === "UNAUTHENTICATED") {
+      router.push("/login?next=/me/profile");
+    } else {
+      setBannerError(profileErrorCopy(res.code, res.retryAfterSec));
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+
+    if (isOffline) {
+      setBannerError(profileErrorCopy("OFFLINE"));
+      return;
+    }
+
+    setBannerError(null);
+    const nextErrors: ProfileFieldErrors = {};
+
+    const nameResult = customNameOf(customName);
+    if (!nameResult.ok) {
+      nextErrors.customName = customNameErrorCopy(nameResult.reason);
+    }
+
+    const anyContact =
+      cleanSingleLine(line) !== "" ||
+      cleanSingleLine(instagram) !== "" ||
+      cleanSingleLine(facebook) !== "";
+
+    let nextContactLinks: ProfileUpdateRequest["defaultContactLinks"] = null;
+    if (anyContact) {
+      const check = normalizeContactLinks({ line, instagram, facebook });
+      if (!check.ok) {
+        if (check.fields["contactLinks.line"]) nextErrors.line = SELL_FIELD_COPY.line;
+        if (check.fields["contactLinks.instagram"])
+          nextErrors.instagram = SELL_FIELD_COPY.instagram;
+        if (check.fields["contactLinks.facebook"]) nextErrors.facebook = SELL_FIELD_COPY.facebook;
+      } else {
+        nextContactLinks = check.value;
+      }
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
+    setSaving(true);
+
+    try {
+      let currentProfile = serverProfile;
+
+      // 1. Apply pending avatar mutation first
+      if (pendingAvatar?.kind === "set") {
+        const slotRes = await requestUploadSlotsAction({
+          files: [{ contentType: pendingAvatar.contentType, size: pendingAvatar.blob.size }],
+        });
+        if (!slotRes.ok) {
+          if (slotRes.code === "UNAUTHENTICATED") {
+            router.push("/login?next=/me/profile");
+            return;
+          }
+          setBannerError(profileErrorCopy(slotRes.code, slotRes.retryAfterSec));
+          return;
+        }
+        const slot = slotRes.slots[0]!;
+        try {
+          await uploadBlobToPresignedPost(slot, pendingAvatar.blob, pendingAvatar.contentType);
+        } catch {
+          setBannerError(profileErrorCopy("OFFLINE"));
+          return;
+        }
+        const avatarRes = await setAvatarAction(slot.uploadId);
+        if (!avatarRes.ok) {
+          if (avatarRes.code === "UNAUTHENTICATED") {
+            router.push("/login?next=/me/profile");
+            return;
+          }
+          setBannerError(profileErrorCopy(avatarRes.code, avatarRes.retryAfterSec));
+          return;
+        }
+        currentProfile = avatarRes.data.profile;
+        setServerProfile(currentProfile);
+        setPendingAvatar(null);
+      } else if (pendingAvatar?.kind === "remove") {
+        const removeRes = await removeAvatarAction();
+        if (!removeRes.ok) {
+          if (removeRes.code === "UNAUTHENTICATED") {
+            router.push("/login?next=/me/profile");
+            return;
+          }
+          setBannerError(profileErrorCopy(removeRes.code, removeRes.retryAfterSec));
+          return;
+        }
+        currentProfile = removeRes.data.profile;
+        setServerProfile(currentProfile);
+        setPendingAvatar(null);
+      }
+
+      // 2. Patch changed profile fields
+      const patch: ProfileUpdateRequest = {};
+      const parsedDorm = defaultDormId ? Number.parseInt(defaultDormId, 10) : null;
+      const targetCustomName = nameResult.ok ? nameResult.value : null;
+
+      if (targetCustomName !== (currentProfile.customName ?? null)) {
+        patch.customName = targetCustomName;
+      }
+      if (parsedDorm !== (currentProfile.defaultDormBuildingId ?? null)) {
+        patch.defaultDormBuildingId = parsedDorm;
+      }
+
+      const contactsChanged =
+        (nextContactLinks?.line ?? undefined) !== (currentProfile.defaultContactLinks?.line ?? undefined) ||
+        (nextContactLinks?.instagram ?? undefined) !==
+          (currentProfile.defaultContactLinks?.instagram ?? undefined) ||
+        (nextContactLinks?.facebook ?? undefined) !==
+          (currentProfile.defaultContactLinks?.facebook ?? undefined) ||
+        (nextContactLinks === null && currentProfile.defaultContactLinks !== null);
+
+      if (contactsChanged) {
+        patch.defaultContactLinks = nextContactLinks;
+      }
+
+      if (Object.keys(patch).length > 0) {
+        const updateRes = await updateProfileAction(patch);
+        if (!updateRes.ok) {
+          if (updateRes.code === "UNAUTHENTICATED") {
+            router.push("/login?next=/me/profile");
+            return;
+          }
+          if (updateRes.fields) {
+            const mapped: ProfileFieldErrors = {};
+            if (updateRes.fields.customName) mapped.customName = customNameErrorCopy("CONTACT_INFO");
+            if (updateRes.fields["defaultContactLinks.line"]) mapped.line = SELL_FIELD_COPY.line;
+            if (updateRes.fields["defaultContactLinks.instagram"])
+              mapped.instagram = SELL_FIELD_COPY.instagram;
+            if (updateRes.fields["defaultContactLinks.facebook"])
+              mapped.facebook = SELL_FIELD_COPY.facebook;
+            setFieldErrors(mapped);
+          }
+          setBannerError(profileErrorCopy(updateRes.code, updateRes.retryAfterSec));
+          return;
+        }
+        currentProfile = updateRes.data.profile;
+        setServerProfile(currentProfile);
+        setCustomName(currentProfile.customName ?? "");
+        setDefaultDormId(
+          currentProfile.defaultDormBuildingId
+            ? String(currentProfile.defaultDormBuildingId)
+            : "",
+        );
+        setLine(currentProfile.defaultContactLinks?.line ?? "");
+        setInstagram(currentProfile.defaultContactLinks?.instagram ?? "");
+        setFacebook(currentProfile.defaultContactLinks?.facebook ?? "");
+      }
+
+      setHeaderProfile({
+        avatarUrl: currentProfile.avatarUrl,
+        displayName: currentProfile.customName ?? currentProfile.publicName ?? null,
+      });
+      showToast("บันทึกโปรไฟล์แล้ว");
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-5" noValidate>
+        <div>
+          <h1 className="hidden text-[26px] leading-[36px] font-bold text-text md:block">
+            แก้ไขโปรไฟล์
+          </h1>
+          <p className="text-[14px] leading-[22px] text-text-muted md:mt-1 md:text-[15px]">
+            รูปโปรไฟล์ ชื่อที่แสดงในประกาศ และหอที่เลือกไว้ตอนลงขาย
+          </p>
+        </div>
+
+        {bannerError ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-[14px] bg-danger-soft px-4 py-3 text-[14px] leading-[20px] text-danger"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p>{bannerError}</p>
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+          {/* Left column: form sections */}
+          <div className="flex flex-col gap-5">
+            {/* 1. Public seller profile */}
+            <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
+              <div>
+                <h2 className="text-[17px] leading-[26px] font-semibold text-text">
+                  โปรไฟล์ที่ผู้ซื้อเห็น
+                </h2>
+                <p className="mt-0.5 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
+                  แสดงในหน้าประกาศของคุณ ไม่แสดงในผลการค้นหา
+                </p>
+              </div>
+
+              {/* Avatar editor row */}
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="relative shrink-0">
+                  <Avatar src={displayedAvatarUrl} name={previewName} size={80} />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="เลือกรูปโปรไฟล์ใหม่"
+                    className="absolute -bottom-0.5 -right-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-surface bg-primary text-white shadow-sm hover:bg-primary-hover cursor-pointer"
+                  >
+                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={saving}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      เปลี่ยนรูป
+                    </Button>
+                    {displayedAvatarUrl ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={saving}
+                        className="text-danger hover:bg-danger-soft/55"
+                        onClick={() => setPendingAvatar({ kind: "remove" })}
+                      >
+                        ลบรูป
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-[12px] leading-[18px] text-text-subtle md:text-[13px]">
+                    JPG, PNG หรือ WebP · รูปใหญ่ระบบย่อให้เอง
+                  </p>
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleFilePicked}
+                  className="hidden"
+                />
+              </div>
+
+              {/* Custom display name */}
+              <div className="flex flex-col gap-1.5">
+                <TextField
+                  id={customNameId}
+                  label="ชื่อที่แสดง"
+                  placeholder={serverProfile.publicName ?? "ตั้งชื่อที่แสดงในประกาศ"}
+                  value={customName}
+                  onChange={(e) => {
+                    setCustomName(e.target.value);
+                    setFieldErrors((prev) => ({ ...prev, customName: undefined }));
+                  }}
+                  helperText="ห้ามใส่เบอร์โทร ไอดีไลน์ หรือลิงก์ ช่องทางติดต่อให้ใส่ในประกาศ"
+                  error={customNameError}
+                  counter={`${customNameCount}/${LIMITS.customNameMaxChars}`}
+                />
+
+                {serverProfile.publicName ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomName("");
+                      setFieldErrors((prev) => ({ ...prev, customName: undefined }));
+                    }}
+                    className="mt-1 inline-flex w-fit items-center gap-1.5 text-[13px] leading-[20px] font-medium text-primary hover:underline cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>ใช้ชื่อจาก Google: {serverProfile.publicName}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {/* Anti-PII profile rule warning */}
+              <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft/80 px-3.5 py-2.5 text-[13px] leading-[20px] text-warning">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p>
+                  ห้ามใช้ชื่อหรือรูปที่มี QR code เบอร์โทร หรือช่องทางติดต่อ
+                  ผู้ดูแลอาจรีเซ็ตโปรไฟล์ที่ผิดข้อกำหนด
+                </p>
+              </div>
+
+              {/* Inline preview for mobile (< lg) */}
+              <div className="lg:hidden">
+                <SellerPreviewCard
+                  compact
+                  avatarUrl={displayedAvatarUrl}
+                  displayName={previewName}
+                  isChulaVerified={serverProfile.isChulaVerified}
+                />
+              </div>
+            </section>
+
+            {/* 2. Default dorm */}
+            <section className="flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-5">
+              <h2 className="text-[17px] leading-[26px] font-semibold text-text">
+                ค่าเริ่มต้นตอนลงขาย
+              </h2>
+              <Select
+                id={dormSelectId}
+                label="หอพักของฉัน (ไม่บังคับ)"
+                placeholder="ไม่ระบุตึก"
+                value={defaultDormId}
+                onChange={setDefaultDormId}
+                options={dormOptions}
+                helperText="เลือกหอให้อัตโนมัติตอนลงขาย เปลี่ยนได้ในแต่ละประกาศ"
+                sheetTitle="เลือกหอพักเริ่มต้น"
+              />
+            </section>
+
+            {/* 3. Saved contacts */}
+            <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
+              <div>
+                <h2 className="text-[17px] leading-[26px] font-semibold text-text">
+                  ช่องทางติดต่อที่บันทึกไว้
+                </h2>
+                <p className="mt-0.5 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
+                  ใช้กรอกฟอร์มลงขายให้อัตโนมัติ ไม่แสดงต่อผู้อื่น
+                </p>
+              </div>
+
+              <TextField
+                id={lineId}
+                label="LINE ID"
+                placeholder="เช่น nat.champa หรือ https://line.me/ti/p/~nat.champa"
+                value={line}
+                onChange={(e) => {
+                  setLine(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, line: undefined }));
+                }}
+                error={fieldErrors.line}
+              />
+
+              <TextField
+                id={instagramId}
+                label="Instagram"
+                placeholder="เช่น @nat.sells หรือ https://www.instagram.com/nat.sells/"
+                value={instagram}
+                onChange={(e) => {
+                  setInstagram(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, instagram: undefined }));
+                }}
+                error={fieldErrors.instagram}
+              />
+
+              <TextField
+                id={facebookId}
+                label="Facebook (ลิงก์โปรไฟล์)"
+                placeholder="https://facebook.com/..."
+                value={facebook}
+                onChange={(e) => {
+                  setFacebook(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, facebook: undefined }));
+                }}
+                error={fieldErrors.facebook}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[13px] leading-[18px]">
+                <span className="text-text-muted">การเปลี่ยนแปลงไม่กระทบประกาศที่ลงไปแล้ว</span>
+                {hasSavedOrTypedContacts ? (
+                  <button
+                    type="button"
+                    onClick={() => setClearContactsOpen(true)}
+                    className="font-medium text-danger hover:underline cursor-pointer"
+                  >
+                    ลบช่องทางที่บันทึกไว้
+                  </button>
+                ) : null}
+              </div>
+            </section>
+
+            {/* 4. Read-only Google account card */}
+            <section className="flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-5">
+              <div>
+                <h2 className="text-[17px] leading-[26px] font-semibold text-text">
+                  ข้อมูลจากบัญชี Google
+                </h2>
+                <p className="mt-0.5 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
+                  เห็นเฉพาะคุณ
+                </p>
+              </div>
+
+              <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-2.5 text-[14px] leading-[20px] md:text-[15px]">
+                <dt className="text-text-muted">ชื่อ-นามสกุล</dt>
+                <dd className="font-medium text-text">
+                  {me.displayName ?? serverProfile.publicName ?? "—"}
+                </dd>
+
+                <dt className="text-text-muted">อีเมล</dt>
+                <dd className="font-medium text-text">{maskEmail(me.email)}</dd>
+
+                <dt className="text-text-muted">สถานะ</dt>
+                <dd>
+                  {serverProfile.isChulaVerified ? (
+                    <span className="inline-flex items-center gap-1 font-medium text-primary">
+                      <BadgeCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>นิสิตจุฬาฯ ยืนยันแล้ว</span>
+                    </span>
+                  ) : (
+                    <span className="text-text-muted">สมาชิกตลาดหอ</span>
+                  )}
+                </dd>
+              </dl>
+
+              <p className="text-[12px] leading-[18px] text-text-subtle md:text-[13px]">
+                เปลี่ยนชื่อจริงได้ที่บัญชี Google ระบบจะอัปเดตเมื่อเข้าสู่ระบบครั้งถัดไป
+              </p>
+            </section>
+
+            {/* Submit bar */}
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <Button variant="ghost" size="lg" disabled={saving} onClick={handleCancel}>
+                ยกเลิก
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                loading={saving}
+                disabled={isOffline || !customNameCheck.ok || !isDirty}
+              >
+                บันทึก
+              </Button>
+            </div>
+          </div>
+
+          {/* Right sticky preview column (desktop >= lg) */}
+          <aside className="hidden lg:flex lg:flex-col lg:gap-4 lg:sticky lg:top-24">
+            <div className="rounded-[16px] border border-border bg-surface p-5">
+              <h2 className="text-[16px] leading-[24px] font-semibold text-text">ตัวอย่าง</h2>
+              <p className="mt-0.5 text-[13px] leading-[18px] text-text-muted">
+                {isDirty ? "อัปเดตตามที่แก้ ยังไม่บันทึก" : "ข้อมูลที่ผู้ซื้อเห็นในขณะนี้"}
+              </p>
+              <SellerPreviewCard
+                avatarUrl={displayedAvatarUrl}
+                displayName={previewName}
+                isChulaVerified={serverProfile.isChulaVerified}
+              />
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-[14px] bg-info-soft px-4 py-3 text-[13px] leading-[20px] text-info">
+              <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>บันทึกแล้ว ประกาศที่เปิดอยู่ทุกรายการ จะแสดงชื่อและรูปใหม่ทันที</p>
+            </div>
+          </aside>
+        </div>
+      </form>
+
+      <AvatarCropper
+        file={cropFile}
+        onCancel={() => setCropFile(null)}
+        onPickAnother={(next) => setCropFile(next)}
+        onConfirm={(cropped) => {
+          setPendingAvatar({
+            kind: "set",
+            blob: cropped.blob,
+            contentType: cropped.contentType,
+            previewUrl: cropped.previewUrl,
+          });
+          setCropFile(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={clearContactsOpen}
+        onClose={() => setClearContactsOpen(false)}
+        onConfirm={() => void handleConfirmClearContacts()}
+        title="ลบช่องทางติดต่อที่บันทึกไว้?"
+        description="ประกาศที่ลงไปแล้วไม่เปลี่ยน คุณยังกรอกช่องทางใหม่ได้ทุกครั้งที่ลงขาย"
+        confirmLabel="ลบช่องทาง"
+        loading={clearingContacts}
+      />
+    </>
+  );
+}

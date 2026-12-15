@@ -43,6 +43,18 @@ function makeAuthHarness(opts: {
 
   const usersRepo = {
     findByGoogleIdForUpdate: vi.fn(async () => opts.existing),
+    getProfile: vi.fn(async () => ({
+      id: 'user-1',
+      role: 'USER' as const,
+      email: 'nat.s@student.chula.ac.th',
+      displayName: 'ณัฐ สมใจ',
+      publicName: 'ณัฐ ส.',
+      customName: null,
+      avatarObjectKey: null,
+      defaultDormBuildingId: 1,
+      defaultContactLinks: null,
+      isChulaVerified: true,
+    })),
     upsertFromGoogle: vi.fn(async (_txArg: unknown, input: { isChulaVerified: boolean }) => ({
       id: opts.existing?.id ?? 'user-new',
       role: 'USER' as const,
@@ -65,7 +77,10 @@ function makeAuthHarness(opts: {
     insert: vi.fn(async () => undefined),
   } as unknown as AccessLogsRepository;
 
-  const itemsRepo = { touchLiveBySeller } as unknown as ItemsRepository;
+  const itemsRepo = {
+    touchLiveBySeller,
+    countLiveBySeller: vi.fn(async () => 2),
+  } as unknown as ItemsRepository;
   const outboxRepo = { enqueue } as unknown as OutboxRepository;
 
   const service = new AuthService(
@@ -74,6 +89,8 @@ function makeAuthHarness(opts: {
       CHULA_HD: 'student.chula.ac.th',
       AUTH_REQUIRE_CHULA: false,
       SESSION_MAX_DAYS: 30,
+      MAX_ACTIVE_LISTINGS: 5,
+      IMG_PUBLIC_BASE: 'http://img.localhost:3902',
       POLICY_TOS_VERSION: '1',
       POLICY_PRIVACY_VERSION: '1',
     } as Config,
@@ -151,5 +168,35 @@ describe('AuthService.loginWithGoogle seller verification search sync', () => {
     await created.service.loginWithGoogle(created.ctx, { idToken: 'tok', nonce: 'nonce-1' });
     expect(created.touchLiveBySeller).not.toHaveBeenCalled();
     expect(created.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthService.getMe', () => {
+  it('returns owner-only email and displayName outside profile', async () => {
+    const { service, ctx } = makeAuthHarness({ existing: { id: 'user-1', isChulaVerified: true } });
+    const me = await service.getMe({
+      ...ctx,
+      actor: {
+        userId: 'user-1',
+        role: 'USER',
+        sessionId: 'sess-1',
+        sessionCreatedAt: new Date(),
+        isChulaVerified: true,
+        userCreatedAt: new Date(),
+      },
+    });
+
+    expect(me.email).toBe('nat.s@student.chula.ac.th');
+    expect(me.displayName).toBe('ณัฐ สมใจ');
+    expect(me.profile).toEqual({
+      publicName: 'ณัฐ ส.',
+      customName: null,
+      avatarUrl: null,
+      defaultDormBuildingId: 1,
+      defaultContactLinks: null,
+      isChulaVerified: true,
+    });
+    expect(me.quota).toEqual({ live: 2, max: 5 });
+    expect(me.needsPolicyAck).toBe(false);
   });
 });

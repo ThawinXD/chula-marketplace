@@ -127,6 +127,9 @@ export interface AckedPolicyVersions {
 export interface MeResponse {
   id: string;
   role: UserRole;
+  /** Owner-only Google email & full name; never exposed on public or admin responses. */
+  email: string | null;
+  displayName: string | null;
   profile: Profile;
   quota: Quota;
   needsPolicyAck: boolean;

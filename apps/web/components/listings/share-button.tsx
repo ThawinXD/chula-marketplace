@@ -17,20 +17,10 @@ export interface ShareButtonProps {
   onAfterTrigger?: () => void;
 }
 
-/**
- * Browser-only listing share control:
- * 1. Uses navigator.share when available (OS share sheet)
- * 2. Falls back to navigator.clipboard.writeText + 3s toast
- * 3. Falls back to a selectable URL dialog when clipboard access is blocked
- */
-export function ShareButton({
-  item,
-  label = "แชร์",
-  variant = "secondary",
-  size = "sm",
-  fullWidth = false,
-  onAfterTrigger,
-}: ShareButtonProps) {
+export function useShareListing(
+  item: { id: string; title: string; priceThb: number },
+  onAfterTrigger?: () => void,
+) {
   const { showToast } = useToast();
   const [fallbackOpen, setFallbackOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -80,6 +70,50 @@ export function ShareButton({
     }
   }
 
+  const shareFallbackDialog = (
+    <Dialog
+      open={fallbackOpen}
+      onClose={() => setFallbackOpen(false)}
+      title="คัดลอกลิงก์ประกาศ"
+    >
+      <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[22px]">
+        คัดลอกลิงก์ด้านล่างเพื่อแชร์ประกาศนี้
+      </p>
+      <div className="mt-3 flex gap-2">
+        <input
+          ref={inputRef}
+          type="text"
+          readOnly
+          value={canonicalUrl}
+          onFocus={(e) => e.currentTarget.select()}
+          className="h-11 flex-1 rounded-[12px] border border-border bg-surface-muted px-3 text-[13px] text-text focus:outline-none md:text-[15px]"
+        />
+        <Button variant="primary" size="sm" onClick={() => void handleDialogCopy()}>
+          คัดลอก
+        </Button>
+      </div>
+    </Dialog>
+  );
+
+  return { handleShare, shareFallbackDialog };
+}
+
+/**
+ * Browser-only listing share control:
+ * 1. Uses navigator.share when available (OS share sheet)
+ * 2. Falls back to navigator.clipboard.writeText + 3s toast
+ * 3. Falls back to a selectable URL dialog when clipboard access is blocked
+ */
+export function ShareButton({
+  item,
+  label = "แชร์",
+  variant = "secondary",
+  size = "sm",
+  fullWidth = false,
+  onAfterTrigger,
+}: ShareButtonProps) {
+  const { handleShare, shareFallbackDialog } = useShareListing(item, onAfterTrigger);
+
   return (
     <>
       <Button
@@ -91,29 +125,7 @@ export function ShareButton({
         <Share2 className="h-4 w-4" aria-hidden="true" />
         <span>{label}</span>
       </Button>
-
-      <Dialog
-        open={fallbackOpen}
-        onClose={() => setFallbackOpen(false)}
-        title="คัดลอกลิงก์ประกาศ"
-      >
-        <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[22px]">
-          คัดลอกลิงก์ด้านล่างเพื่อแชร์ประกาศนี้
-        </p>
-        <div className="mt-3 flex gap-2">
-          <input
-            ref={inputRef}
-            type="text"
-            readOnly
-            value={canonicalUrl}
-            onFocus={(e) => e.currentTarget.select()}
-            className="h-11 flex-1 rounded-[12px] border border-border bg-surface-muted px-3 text-[13px] text-text focus:outline-none md:text-[15px]"
-          />
-          <Button variant="primary" size="sm" onClick={() => void handleDialogCopy()}>
-            คัดลอก
-          </Button>
-        </div>
-      </Dialog>
+      {shareFallbackDialog}
     </>
   );
 }

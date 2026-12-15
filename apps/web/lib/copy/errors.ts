@@ -163,3 +163,139 @@ export const OFFLINE_BANNER_COPY =
 
 export const DEGRADED_SEARCH_COPY =
   "ค้นหาไม่ได้ชั่วคราว ยังเลือกดูตามหมวดหมู่และตัวกรองได้ตามปกติ";
+
+export interface ReportReasonMeta {
+  value: ReportReason;
+  label: string;
+  subtitle: string;
+  noticeTone: "danger" | "warning";
+  noticeTitle: string;
+  noticeBody: string;
+}
+
+export const REPORT_REASONS_UI: readonly ReportReasonMeta[] = [
+  {
+    value: "SCAM",
+    label: REPORT_REASON_LABELS.SCAM,
+    subtitle: "ขอโอนมัดจำ สินค้าปลอม หรือไม่ส่งของ",
+    noticeTone: "danger",
+    noticeTitle: "อย่าเพิ่งโอนเงินหากสงสัยว่าหลอกลวง",
+    noticeBody:
+      "ตลาดหอไม่รองรับการชำระเงิน หากถูกโกงแล้วเก็บหลักฐานการแชทและสลิปไว้แจ้งความ",
+  },
+  {
+    value: "PROHIBITED_ITEM",
+    label: REPORT_REASON_LABELS.PROHIBITED_ITEM,
+    subtitle: "บุหรี่ไฟฟ้า แอลกอฮอล์ ยา อาวุธ ฯลฯ",
+    noticeTone: "danger",
+    noticeTitle: "สินค้าต้องห้ามจะถูกนำออกทันทีหลังตรวจสอบ",
+    noticeBody:
+      "สินค้าต้องห้ามตามกฎหมายหรือนโยบายหอพักไม่สามารถลงขายในตลาดหอได้",
+  },
+  {
+    value: "FAKE_CONTACT",
+    label: REPORT_REASON_LABELS.FAKE_CONTACT,
+    subtitle: "ติดต่อไม่ได้ เป็นบัญชีปลอม หรือสวมรอย",
+    noticeTone: "warning",
+    noticeTitle: "ช่องทางติดต่อไม่ถูกต้องหรือสวมรอย",
+    noticeBody:
+      "ระบุว่าพบปัญหาที่ LINE, Instagram หรือ Facebook เพื่อให้ผู้ดูแลตรวจสอบได้เร็วขึ้น",
+  },
+  {
+    value: "SPAM",
+    label: REPORT_REASON_LABELS.SPAM,
+    subtitle: "ลงซ้ำหลายครั้ง โฆษณา หรือขายเชิงพาณิชย์",
+    noticeTone: "warning",
+    noticeTitle: "ประกาศซ้ำหรือสแปมจะถูกจัดการโดยผู้ดูแล",
+    noticeBody:
+      "หากพบว่าลงประกาศซ้ำหลายรายการหรือใช้เพื่อโฆษณาเชิงพาณิชย์ ระบุเพิ่มเติมด้านล่างได้",
+  },
+  {
+    value: "OTHER",
+    label: REPORT_REASON_LABELS.OTHER,
+    subtitle: "ปัญหาอื่น ๆ ที่ผิดข้อกำหนด",
+    noticeTone: "warning",
+    noticeTitle: "ผู้ดูแลจะตรวจสอบตามข้อกำหนดการใช้งาน",
+    noticeBody:
+      "ระบุรายละเอียดที่ช่วยให้ผู้ดูแลตรวจสอบได้ชัดเจนขึ้น เช่น จุดที่ผิดปกติในประกาศ",
+  },
+] as const;
+
+export function reportErrorCopy(
+  code: ErrorCode | "OFFLINE" | "UNKNOWN",
+  retryAfterSec?: number,
+): string {
+  switch (code) {
+    case "ALREADY_REPORTED":
+      return "คุณรายงานประกาศนี้แล้ว ผู้ดูแลกำลังตรวจสอบ";
+    case "RATE_LIMITED": {
+      const hours = hoursFromRetryAfter(retryAfterSec);
+      return `วันนี้ส่งรายงานครบ ${RATE_LIMITS.reports.points} ครั้งแล้ว ลองใหม่ได้ในอีก ${hours} ชั่วโมง`;
+    }
+    case "INVALID_STATE":
+    case "NOT_FOUND":
+      return "ประกาศนี้ถูกปิดหรือลบไปแล้ว";
+    case "VALIDATION_FAILED":
+      return `รายละเอียดยาวได้ไม่เกิน ${LIMITS.reportDetailsMaxChars} ตัวอักษร`;
+    case "FORBIDDEN":
+      return "ไม่สามารถรายงานประกาศของตัวเองได้";
+    case "UNAUTHENTICATED":
+      return "เซสชันหมดอายุ เข้าสู่ระบบอีกครั้งเพื่อส่งรายงาน";
+    case "OFFLINE":
+      return "ส่งรายงานไม่ได้ชั่วคราว ลองใหม่ภายหลัง";
+    default:
+      return "ไม่สามารถส่งรายงานได้ในขณะนี้ ลองใหม่อีกครั้ง";
+  }
+}
+
+export function customNameErrorCopy(reason: "LENGTH" | "CONTACT_INFO"): string {
+  return reason === "LENGTH"
+    ? `ชื่อที่แสดงยาวได้ไม่เกิน ${LIMITS.customNameMaxChars} ตัวอักษร`
+    : "ชื่อที่แสดงห้ามใส่เบอร์โทร ไอดีไลน์ หรือลิงก์";
+}
+
+export function profileErrorCopy(
+  code: ErrorCode | "OFFLINE" | "UNKNOWN",
+  retryAfterSec?: number,
+): string {
+  switch (code) {
+    case "VALIDATION_FAILED":
+      return "ข้อมูลบางช่องไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง";
+    case "IMAGE_INVALID":
+      return "รูปโปรไฟล์ใช้ไม่ได้ เลือกไฟล์ JPEG หรือ PNG ขนาดไม่เกิน 3 MB";
+    case "UPLOAD_LIMIT_REACHED":
+      return PHOTO_UPLOAD_COPY.uploadLimitReached;
+    case "RATE_LIMITED": {
+      const hours = hoursFromRetryAfter(retryAfterSec);
+      return `แก้ไขโปรไฟล์บ่อยเกินไป ลองใหม่ได้ในอีก ${hours} ชั่วโมง`;
+    }
+    case "UNAUTHENTICATED":
+      return "เซสชันหมดอายุ เข้าสู่ระบบอีกครั้งเพื่อบันทึกโปรไฟล์";
+    case "OFFLINE":
+      return "บันทึกโปรไฟล์ไม่ได้ชั่วคราว ลองใหม่ภายหลัง";
+    default:
+      return "บันทึกโปรไฟล์ไม่สำเร็จในขณะนี้ ลองใหม่อีกครั้ง";
+  }
+}
+
+export function accountErrorCopy(
+  code: ErrorCode | "OFFLINE" | "UNKNOWN" | "EXPORT_RATE_LIMITED",
+  options?: { retryAfterSec?: number; maskedEmail?: string | null },
+): string {
+  switch (code) {
+    case "EXPORT_RATE_LIMITED": {
+      const hours = hoursFromRetryAfter(options?.retryAfterSec);
+      return `ดาวน์โหลดข้อมูลครบ ${RATE_LIMITS.export.points} ครั้งต่อวันแล้ว ดาวน์โหลดได้อีกใน ${hours} ชั่วโมง`;
+    }
+    case "REAUTH_REQUIRED":
+      return `เพื่อความปลอดภัย ต้องเข้าสู่ระบบใหม่ภายใน ${LIMITS.recentLoginForErasureMinutes} นาทีก่อนลบบัญชี`;
+    case "REAUTH_ACCOUNT_MISMATCH":
+      return options?.maskedEmail
+        ? `เข้าสู่ระบบด้วยคนละบัญชี ต้องใช้บัญชีเดิม (${options.maskedEmail}) จึงจะลบบัญชีนี้ได้`
+        : "เข้าสู่ระบบด้วยคนละบัญชี ต้องใช้บัญชีเดิมกับที่กำลังใช้งานอยู่";
+    case "OFFLINE":
+      return "ระบบปิดปรับปรุงชั่วคราว ทำรายการไม่ได้ในขณะนี้";
+    default:
+      return "ไม่สามารถทำรายการได้ในขณะนี้ ลองใหม่อีกครั้ง";
+  }
+}
