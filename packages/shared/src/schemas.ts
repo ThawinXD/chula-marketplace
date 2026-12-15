@@ -635,6 +635,7 @@ export interface AdminUser {
   id: string;
   name: string | null;
   googleShortName: string | null;
+  role: UserRole;
   status: UserStatus;
   isChulaVerified: boolean;
   createdAt: string;

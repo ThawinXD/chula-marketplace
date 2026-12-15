@@ -1,11 +1,17 @@
 import { AdminUsersQuerySchema, UuidSchema } from "@chula-marketplace/shared";
 import { io } from "next/cache";
+import { Suspense } from "react";
+import { AdminPageSkeleton } from "@/components/admin/admin-shell";
 import { AdminUsersClient } from "@/components/admin/admin-users-client";
 import { fetchAdminUser, fetchAdminUsers } from "@/lib/api-client";
 import { requireAdmin } from "@/lib/auth";
 
-export default async function AdminUsersPage(props: PageProps<"/admin/users">) {
-  const raw = await props.searchParams;
+export const instant = false;
+
+async function AdminUsersContent({
+  searchParams,
+}: Pick<PageProps<"/admin/users">, "searchParams">) {
+  const raw = await searchParams;
   const rawQ = Array.isArray(raw.q) ? raw.q[0] : raw.q;
   const rawStatus = Array.isArray(raw.status) ? raw.status[0] : raw.status;
   const rawUser = Array.isArray(raw.user) ? raw.user[0] : raw.user;
@@ -16,7 +22,7 @@ export default async function AdminUsersPage(props: PageProps<"/admin/users">) {
   });
   const query = parsed.success ? parsed.data : {};
 
-  const { token, client } = await requireAdmin("/admin/users");
+  const { token, client, me } = await requireAdmin("/admin/users");
   await io();
 
   const usersRes = await fetchAdminUsers(token, query, client);
@@ -29,10 +35,19 @@ export default async function AdminUsersPage(props: PageProps<"/admin/users">) {
 
   return (
     <AdminUsersClient
+      currentAdminId={me.id}
       initialUsers={usersRes.users}
       initialDetail={initialDetail}
       initialQuery={{ q: query.q ?? "", status: query.status }}
       nowIso={new Date().toISOString()}
     />
+  );
+}
+
+export default function AdminUsersPage(props: PageProps<"/admin/users">) {
+  return (
+    <Suspense fallback={<AdminPageSkeleton />}>
+      <AdminUsersContent searchParams={props.searchParams} />
+    </Suspense>
   );
 }

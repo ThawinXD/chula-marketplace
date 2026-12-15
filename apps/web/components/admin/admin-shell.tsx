@@ -12,9 +12,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export interface AdminShellProps {
   openReportsCount: number;
@@ -30,15 +31,11 @@ interface AdminNavItem {
   badgeCount?: number;
 }
 
-export function AdminShell({
-  openReportsCount,
-  pendingTakedownsCount,
-  adminShortId,
-  children,
-}: AdminShellProps) {
-  const pathname = usePathname();
-
-  const navItems: readonly AdminNavItem[] = [
+function buildAdminNavItems(
+  openReportsCount: number,
+  pendingTakedownsCount: number,
+): readonly AdminNavItem[] {
+  return [
     {
       href: "/admin/reports",
       label: "รายงานที่รอตรวจ",
@@ -72,6 +69,86 @@ export function AdminShell({
       icon: Eye,
     },
   ];
+}
+
+function AdminSidebarNavList({
+  navItems,
+  pathname,
+}: {
+  navItems: readonly AdminNavItem[];
+  pathname: string | null;
+}) {
+  return (
+    <nav aria-label="เมนูผู้ดูแลระบบ" className="flex flex-col gap-1">
+      {navItems.map((item) => {
+        const Icon = item.icon;
+        const active =
+          pathname !== null &&
+          (pathname === item.href || pathname.startsWith(`${item.href}/`));
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={[
+              "flex h-11 items-center justify-between gap-2 rounded-[12px] px-3 text-[15px] leading-[22px] transition-colors",
+              active
+                ? "bg-primary-soft font-semibold text-primary"
+                : "font-medium text-text-muted hover:bg-surface-muted hover:text-text",
+            ].join(" ")}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
+            </span>
+            {item.badgeCount && item.badgeCount > 0 ? (
+              <span
+                className={[
+                  "inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[12px] leading-[16px] font-semibold",
+                  active
+                    ? "bg-primary/15 text-primary"
+                    : "bg-surface-muted text-text-muted",
+                ].join(" ")}
+              >
+                {item.badgeCount}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function AdminSidebarNav({ navItems }: { navItems: readonly AdminNavItem[] }) {
+  const pathname = usePathname();
+  return <AdminSidebarNavList navItems={navItems} pathname={pathname} />;
+}
+
+export function AdminPageSkeleton() {
+  return (
+    <div className="flex flex-col gap-5" aria-busy="true" aria-label="กำลังโหลดข้อมูลผู้ดูแล">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-8 w-52" />
+        <Skeleton className="h-10 w-32 rounded-[10px]" />
+      </div>
+      <Skeleton className="h-11 w-full rounded-[12px]" />
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-24 w-full rounded-[16px]" />
+        <Skeleton className="h-24 w-full rounded-[16px]" />
+        <Skeleton className="h-24 w-full rounded-[16px]" />
+      </div>
+    </div>
+  );
+}
+
+export function AdminShell({
+  openReportsCount,
+  pendingTakedownsCount,
+  adminShortId,
+  children,
+}: AdminShellProps) {
+  const navItems = buildAdminNavItems(openReportsCount, pendingTakedownsCount);
 
   return (
     <div className="min-h-screen bg-bg">
@@ -113,43 +190,9 @@ export function AdminShell({
               </div>
             </Link>
 
-            <nav aria-label="เมนูผู้ดูแลระบบ" className="flex flex-col gap-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  pathname === item.href || pathname.startsWith(`${item.href}/`);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    className={[
-                      "flex h-11 items-center justify-between gap-2 rounded-[12px] px-3 text-[15px] leading-[22px] transition-colors",
-                      active
-                        ? "bg-primary-soft font-semibold text-primary"
-                        : "font-medium text-text-muted hover:bg-surface-muted hover:text-text",
-                    ].join(" ")}
-                  >
-                    <span className="flex min-w-0 items-center gap-2.5">
-                      <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.badgeCount && item.badgeCount > 0 ? (
-                      <span
-                        className={[
-                          "inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[12px] leading-[16px] font-semibold",
-                          active
-                            ? "bg-primary/15 text-primary"
-                            : "bg-surface-muted text-text-muted",
-                        ].join(" ")}
-                      >
-                        {item.badgeCount}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </nav>
+            <Suspense fallback={<AdminSidebarNavList navItems={navItems} pathname={null} />}>
+              <AdminSidebarNav navItems={navItems} />
+            </Suspense>
           </div>
 
           <div className="border-t border-border pt-3">

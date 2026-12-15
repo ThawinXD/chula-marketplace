@@ -71,6 +71,7 @@ export function Select({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpen(false);
+        triggerRef.current?.focus();
       }
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -99,6 +100,7 @@ export function Select({
     if (opt.disabled) return;
     onChange(opt.value);
     setOpen(false);
+    triggerRef.current?.focus();
   }
 
   function moveActive(delta: number) {
@@ -159,7 +161,12 @@ export function Select({
         const isSelected = opt.value === value;
         const isActive = idx === activeIndex;
         return (
-          <li key={opt.value} role="option" aria-selected={isSelected}>
+          <li
+            key={opt.value}
+            id={`${listboxId}-opt-${idx}`}
+            role="option"
+            aria-selected={isSelected}
+          >
             <button
               type="button"
               disabled={opt.disabled}
@@ -209,6 +216,7 @@ export function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listboxId}
+        aria-activedescendant={open && !isMobile && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined}
         aria-invalid={error ? true : undefined}
         disabled={disabled}
         onClick={openMenu}

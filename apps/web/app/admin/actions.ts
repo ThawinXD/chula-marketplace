@@ -65,7 +65,7 @@ export type AdminActionResult<T = void> =
     };
 
 async function requireAdminSession(): Promise<
-  | { ok: true; token: string; client: ClientContext }
+  | { ok: true; adminId: string; token: string; client: ClientContext }
   | { ok: false; code: ErrorCode | "OFFLINE" | "UNKNOWN" }
 > {
   const token = await getSessionToken();
@@ -78,7 +78,7 @@ async function requireAdminSession(): Promise<
     if (me.role !== "ADMIN") {
       return { ok: false, code: "FORBIDDEN" };
     }
-    return { ok: true, token, client };
+    return { ok: true, adminId: me.id, token, client };
   } catch (error) {
     if (isApiError(error)) {
       return {
@@ -151,6 +151,9 @@ export async function removeAdminItemAction(input: {
 
   try {
     if (input.banSeller) {
+      if (input.sellerId === auth.adminId) {
+        return { ok: false, code: "FORBIDDEN" };
+      }
       const banBody = AdminBanRequestSchema.safeParse({
         reason: parsedReason.data.reason,
         legalHold: input.legalHold,
@@ -298,6 +301,9 @@ export async function banAdminUserAction(
   }
   const auth = await requireAdminSession();
   if (!auth.ok) return auth;
+  if (userId === auth.adminId) {
+    return { ok: false, code: "FORBIDDEN" };
+  }
 
   try {
     const res = await postAdminBanUser(auth.token, userId, parsed.data, auth.client);

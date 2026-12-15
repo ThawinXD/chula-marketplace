@@ -121,7 +121,10 @@ export function AdminAnnouncementDialog({
 
     const startMs = Date.parse(startsIso);
     const endMs = Date.parse(endsIso);
-    if (endMs <= startMs || endMs - startMs > LIMITS.announcementMaxDays * 86_400_000) {
+    // When publishing immediately ("เผยแพร่ตอนนี้"), preserve current second precision so
+    // replacing a just-stopped announcement within the same minute never hits a false overlap.
+    const effectiveStartMs = !editing && !isFutureSchedule ? Math.max(Date.now(), startMs) : startMs;
+    if (endMs <= effectiveStartMs || endMs - effectiveStartMs > LIMITS.announcementMaxDays * 86_400_000) {
       setLocalError(adminErrorCopy("VALIDATION_FAILED", "announcement"));
       return;
     }
@@ -134,7 +137,7 @@ export function AdminAnnouncementDialog({
         linkUrl: normalizedLink,
         tone,
         dismissible,
-        startsAt: startsIso,
+        startsAt: new Date(effectiveStartMs).toISOString(),
         endsAt: endsIso,
       },
     });

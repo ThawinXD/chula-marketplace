@@ -87,7 +87,7 @@ export function ListingForm(props: ListingFormProps) {
 
   return (
     <ListingFormInner
-      key={hydrated ? "client" : "ssr"}
+      key={initialDraft ? "draft" : "base"}
       {...props}
       draftKey={draftKey}
       initialDraft={initialDraft}

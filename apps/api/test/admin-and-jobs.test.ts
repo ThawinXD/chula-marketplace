@@ -499,6 +499,7 @@ describe('admin RBAC and moderation workflows', () => {
     });
     expect(userDetail.statusCode).toBe(200);
     expect(userDetail.json().user.name).toBe('ร้านทดสอบแอดมิน');
+    expect(userDetail.json().user.role).toBe('USER');
     expect(userDetail.json().user.listingsRemovedByAdmin).toBe(1);
     expect(userDetail.json().user.upheldReports).toBe(1);
     const detailStr = JSON.stringify(userDetail.json().user);
@@ -506,6 +507,14 @@ describe('admin RBAC and moderation workflows', () => {
     expect(detailStr).not.toContain('displayName');
     expect(detailStr).not.toContain('defaultContactLinks');
     expect(detailStr).not.toContain('googleusercontent.com');
+
+    const adminDetail = await app.inject({
+      method: 'GET',
+      url: `/v1/admin/users/${admin.userId}`,
+      headers: headers({ authorization: `Session ${admin.token}` }),
+    });
+    expect(adminDetail.statusCode).toBe(200);
+    expect(adminDetail.json().user.role).toBe('ADMIN');
 
     // Profile reset clears custom_name and purges uploaded avatar
     const resetRes = await app.inject({

@@ -45,6 +45,7 @@ export function AdminRemoveDialog({
   open,
   onClose,
   item,
+  allowBanSeller = true,
   loading,
   error,
   onSubmit,
@@ -61,6 +62,7 @@ export function AdminRemoveDialog({
     suggestedReason: ReportReason;
     reports: readonly AdminReportEntry[];
   } | null;
+  allowBanSeller?: boolean;
   loading: boolean;
   error: string | null;
   onSubmit: (payload: {
@@ -171,27 +173,33 @@ export function AdminRemoveDialog({
         />
 
         <div className="flex flex-col gap-2.5">
-          <div className="rounded-[12px] border border-border p-3">
-            <Checkbox
-              id="admin-remove-ban-seller"
-              checked={banSeller}
-              disabled={loading}
-              onChange={(checked) => {
-                setBanSeller(checked);
-                if (checked && reason === "SCAM") {
-                  setLegalHold(true);
-                }
-              }}
-              label={
-                <span>
-                  <span className="block font-semibold text-text">แบนผู้ขายด้วย</span>
-                  <span className="block text-[13px] text-text-muted">
-                    ลบประกาศอื่นทั้งหมดของผู้ขาย และออกจากระบบในทุกอุปกรณ์
+          {allowBanSeller ? (
+            <div className="rounded-[12px] border border-border p-3">
+              <Checkbox
+                id="admin-remove-ban-seller"
+                checked={banSeller}
+                disabled={loading}
+                onChange={(checked) => {
+                  setBanSeller(checked);
+                  if (checked && reason === "SCAM") {
+                    setLegalHold(true);
+                  }
+                }}
+                label={
+                  <span>
+                    <span className="block font-semibold text-text">แบนผู้ขายด้วย</span>
+                    <span className="block text-[13px] text-text-muted">
+                      ลบประกาศอื่นทั้งหมดของผู้ขาย และออกจากระบบในทุกอุปกรณ์
+                    </span>
                   </span>
-                </span>
-              }
-            />
-          </div>
+                }
+              />
+            </div>
+          ) : (
+            <div className="rounded-[12px] border border-border bg-surface-muted/60 p-3 text-[13px] text-text-muted">
+              ผู้ขายเป็นบัญชีผู้ดูแลระบบ ไม่สามารถแบนได้
+            </div>
+          )}
 
           <div className="rounded-[12px] border border-border p-3">
             <Checkbox
@@ -232,7 +240,11 @@ export function AdminRemoveDialog({
             size="sm"
             loading={loading}
             onClick={() =>
-              onSubmit({ reason, banSeller, legalHold: legalHold || item.legalHold })
+              onSubmit({
+                reason,
+                banSeller: allowBanSeller ? banSeller : false,
+                legalHold: legalHold || item.legalHold,
+              })
             }
           >
             ลบประกาศ

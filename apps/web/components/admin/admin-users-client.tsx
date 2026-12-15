@@ -49,11 +49,13 @@ import {
 } from "@/lib/format";
 
 export function AdminUsersClient({
+  currentAdminId,
   initialUsers,
   initialDetail,
   initialQuery,
   nowIso,
 }: {
+  currentAdminId?: string;
   initialUsers: AdminUser[];
   initialDetail: AdminUserDetail | null;
   initialQuery: { q: string; status?: UserStatus };
@@ -156,7 +158,9 @@ export function AdminUsersClient({
   }
 
   function handleBanSubmit(body: AdminBanRequest) {
-    if (!selectedSummary) return;
+    if (!selectedSummary || selectedSummary.role === "ADMIN" || selectedSummary.id === currentAdminId) {
+      return;
+    }
     const userId = selectedSummary.id;
     setDialogError(null);
     setBannerError(null);
@@ -213,6 +217,9 @@ export function AdminUsersClient({
 
   const displayUser = activeDetail?.user ?? selectedSummary;
   const userListings = activeDetail?.listings ?? [];
+  const isDisplayAdmin = displayUser
+    ? displayUser.role === "ADMIN" || displayUser.id === currentAdminId
+    : false;
 
   return (
     <div>
@@ -316,7 +323,12 @@ export function AdminUsersClient({
                               } · ประกาศ ${user.liveListings}`}
                       </p>
                     </div>
-                    <AdminUserStatusBadge status={user.status} />
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <AdminUserStatusBadge status={user.status} />
+                      {user.role === "ADMIN" || user.id === currentAdminId ? (
+                        <Badge tone="blue">ผู้ดูแลระบบ</Badge>
+                      ) : null}
+                    </div>
                   </button>
                 );
               })}
@@ -335,6 +347,7 @@ export function AdminUsersClient({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <AdminUserStatusBadge status={displayUser.status} />
+                    {isDisplayAdmin ? <Badge tone="blue">ผู้ดูแลระบบ</Badge> : null}
                     {displayUser.status !== "DELETED" ? (
                       displayUser.isChulaVerified ? (
                         <Badge tone="green">
@@ -444,7 +457,7 @@ export function AdminUsersClient({
                   </Button>
                 ) : null}
 
-                {displayUser.status === "ACTIVE" ? (
+                {displayUser.status === "ACTIVE" && !isDisplayAdmin ? (
                   <Button
                     variant="danger"
                     size="lg"
@@ -466,6 +479,12 @@ export function AdminUsersClient({
                   <span>ดูบันทึกการใช้งาน</span>
                 </Link>
               </div>
+
+              {isDisplayAdmin && displayUser.status === "ACTIVE" ? (
+                <AdminInfoNotice tone="info">
+                  บัญชีผู้ดูแลระบบไม่สามารถถูกแบนได้
+                </AdminInfoNotice>
+              ) : null}
 
               <AdminAuditFooterNote />
             </section>

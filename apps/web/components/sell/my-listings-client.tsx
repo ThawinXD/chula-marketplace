@@ -231,7 +231,7 @@ export function MyListingsClient({
         )
       ) : (
         <div className="flex flex-col gap-3">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const busy = pending && actionItemId === item.id;
             const isUnderReview = item.phase === "UNDER_REVIEW";
             const canRenew =
@@ -248,6 +248,7 @@ export function MyListingsClient({
                       baseUrl={item.coverImageBaseUrl}
                       alt={item.title}
                       sizes="96px"
+                      priority={idx < 4}
                       className="h-full w-full"
                     />
                   </div>

@@ -494,6 +494,7 @@ export class ModerationService {
       id: row.id,
       name: row.name,
       googleShortName: row.googleShortName,
+      role: row.role,
       status: row.status,
       isChulaVerified: row.isChulaVerified,
       createdAt: row.createdAt.toISOString(),

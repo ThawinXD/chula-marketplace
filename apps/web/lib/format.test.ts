@@ -14,6 +14,7 @@ import {
   maskEmail,
   parseSessionDevice,
   sanitizeReturnTo,
+  splitThaiWordsForWrap,
   toIctDateTimeInput,
 } from "./format";
 import { computeOgCardVersion } from "./og-version";
@@ -141,5 +142,18 @@ describe("format helpers", () => {
     expect(formatAccountAgeDaysThai(240)).toBe("บัญชีอายุ 8 เดือน");
     expect(formatAccountAgeDaysThai(400)).toBe("บัญชีอายุ 1 ปี");
     expect(accountAgeDaysFromIso("2026-12-10T00:00:00.000Z", now)).toBe(5);
+  });
+
+  it("splits space-free Thai titles into word tokens while attaching trailing punctuation and spaces", () => {
+    const tokens = splitThaiWordsForWrap("โต๊ะญี่ปุ่นพับได้ขนาดใหญ่…");
+    expect(tokens.length).toBeGreaterThan(3);
+    expect(tokens.join("")).toBe("โต๊ะญี่ปุ่นพับได้ขนาดใหญ่…");
+    // Ellipsis stays attached to the final word so it never orphans onto a new line
+    expect(tokens[tokens.length - 1]?.endsWith("…")).toBe(true);
+
+    const mixed = splitThaiWordsForWrap("ที่ตั้งน้ำดื่ม ปั๊มน้ำ");
+    expect(mixed.join("")).toBe("ที่ตั้งน้ำดื่ม ปั๊มน้ำ");
+    expect(mixed.some((t) => t.endsWith(" "))).toBe(true);
+    expect(mixed.every((t) => !t.startsWith(" "))).toBe(true);
   });
 });

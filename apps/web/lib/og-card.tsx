@@ -1,6 +1,7 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { splitThaiWordsForWrap } from "./format";
 
 export interface OgFontEntry {
   name: string;
@@ -46,6 +47,8 @@ export interface ListingOgCardProps {
  * seller identity, verified badges, or contact links can never leak into link previews.
  */
 export function ListingOgCard({ title, price, place, host }: ListingOgCardProps) {
+  const titleWords = splitThaiWordsForWrap(title);
+
   return (
     <div
       style={{
@@ -110,6 +113,9 @@ export function ListingOgCard({ title, price, place, host }: ListingOgCardProps)
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <div
             style={{
+              display: "flex",
+              flexWrap: "wrap",
+              width: "100%",
               fontSize: "56px",
               fontWeight: 600,
               lineHeight: "76px",
@@ -118,7 +124,11 @@ export function ListingOgCard({ title, price, place, host }: ListingOgCardProps)
               overflow: "hidden",
             }}
           >
-            {title}
+            {titleWords.map((word, idx) => (
+              <span key={idx} style={{ whiteSpace: "pre" }}>
+                {word}
+              </span>
+            ))}
           </div>
           <div
             style={{

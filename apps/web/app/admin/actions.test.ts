@@ -40,6 +40,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/api-client", () => apiMock);
 
 import {
+  banAdminUserAction,
   createAdminTakedownAction,
   decideAdminTakedownAction,
   queryAdminAccessLogsAction,
@@ -184,5 +185,25 @@ describe("admin actions", () => {
 
     expect(res).toEqual({ ok: false, code: "VALIDATION_FAILED" });
     expect(apiMock.fetchAdminAccessLogs).not.toHaveBeenCalled();
+  });
+
+  it("rejects banning the current admin account before calling postAdminBanUser", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "admin-sess");
+    apiMock.fetchMe.mockResolvedValue({ id: SELLER_ID, role: "ADMIN" });
+
+    const directBan = await banAdminUserAction(SELLER_ID, { reason: "SCAM" });
+    expect(directBan).toEqual({ ok: false, code: "FORBIDDEN" });
+
+    const removeWithBan = await removeAdminItemAction({
+      itemId: ITEM_ID,
+      sellerId: SELLER_ID,
+      reason: "SCAM",
+      banSeller: true,
+      legalHold: false,
+      alreadyHeld: false,
+    });
+    expect(removeWithBan).toEqual({ ok: false, code: "FORBIDDEN" });
+    expect(apiMock.postAdminBanUser).not.toHaveBeenCalled();
+    expect(apiMock.postAdminRemoveItem).not.toHaveBeenCalled();
   });
 });

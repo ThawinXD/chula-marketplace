@@ -41,7 +41,8 @@ export function ListingImage({
           alt={alt}
           fill
           sizes={sizes}
-          priority={priority}
+          preload={priority}
+          loading={priority ? "eager" : undefined}
           onError={() => setFailedSrc(baseUrl)}
           className="object-cover"
         />

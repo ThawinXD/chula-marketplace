@@ -4,6 +4,7 @@ import type {
   AdminItemDetail,
   AdminItemSummary,
   AdminLegalHoldRequest,
+  AdminUserDetail,
   MetaResponse,
   Phase,
   ReportReason,
@@ -12,9 +13,10 @@ import { LIMITS } from "@chula-marketplace/shared";
 import { ExternalLink, FilePlus2, FileSearch, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   fetchAdminItemDetailAction,
+  fetchAdminUserDetailAction,
   queryAdminItemsAction,
   removeAdminItemAction,
   restoreAdminItemAction,
@@ -68,11 +70,13 @@ function suggestReasonFromDetail(detail: AdminItemDetail): ReportReason {
 }
 
 export function AdminItemsClient({
+  currentAdminId,
   initialItems,
   initialDetail,
   initialQuery,
   meta,
 }: {
+  currentAdminId?: string;
   initialItems: AdminItemSummary[];
   initialDetail: AdminItemDetail | null;
   initialQuery: { q: string; phase?: Phase; held?: boolean };
@@ -91,6 +95,7 @@ export function AdminItemsClient({
   const [detailCache, setDetailCache] = useState<Record<string, AdminItemDetail | "missing">>(
     () => (initialDetail ? { [initialDetail.id]: initialDetail } : {}),
   );
+  const [sellerCache, setSellerCache] = useState<Record<string, AdminUserDetail | "missing">>({});
 
   const [searching, startSearchTransition] = useTransition();
   const [mutating, startMutateTransition] = useTransition();
@@ -241,11 +246,11 @@ export function AdminItemsClient({
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setRemoveOpen(false);
-        setBannerError(adminErrorCopy(res.code, "report_decision"));
+        setBannerError(adminErrorCopy(res.code, payload.banSeller ? "user" : "report_decision"));
         refreshCurrent(target.id);
         return;
       }
-      setDialogError(adminErrorCopy(res.code, "report_decision"));
+      setDialogError(adminErrorCopy(res.code, res.code === "FORBIDDEN" ? "user" : "report_decision"));
     });
   }
 
@@ -273,6 +278,35 @@ export function AdminItemsClient({
   }
 
   const displayItem = activeDetail ?? selectedSummary;
+  const selectedSellerId = displayItem?.sellerId;
+  const sellerLookupNeeded =
+    selectedSellerId !== undefined &&
+    selectedSellerId !== currentAdminId &&
+    (displayItem?.status === "ACTIVE" || displayItem?.status === "UNDER_REVIEW");
+
+  useEffect(() => {
+    if (!sellerLookupNeeded || !selectedSellerId) return;
+    if (sellerCache[selectedSellerId] !== undefined) return;
+    let cancelled = false;
+    fetchAdminUserDetailAction(selectedSellerId).then((res) => {
+      if (cancelled) return;
+      setSellerCache((prev) => ({
+        ...prev,
+        [selectedSellerId]: res.ok ? res.data : "missing",
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sellerLookupNeeded, selectedSellerId, sellerCache]);
+
+  const cachedSeller =
+    selectedSellerId && sellerCache[selectedSellerId] && sellerCache[selectedSellerId] !== "missing"
+      ? (sellerCache[selectedSellerId] as AdminUserDetail)
+      : null;
+  const isSellerAdmin = displayItem
+    ? displayItem.sellerId === currentAdminId || cachedSeller?.user.role === "ADMIN"
+    : false;
   const isAllSelected = phaseFilter === undefined && heldFilter === undefined;
   const isEnded =
     displayItem !== null &&
@@ -655,6 +689,7 @@ export function AdminItemsClient({
       <AdminRemoveDialog
         open={removeOpen}
         onClose={() => setRemoveOpen(false)}
+        allowBanSeller={!isSellerAdmin}
         item={
           displayItem
             ? {

@@ -5,6 +5,8 @@ import { fetchAdminReports, fetchAdminTakedowns } from "@/lib/api-client";
 import { requireAdmin } from "@/lib/auth";
 import { shortHexId } from "@/lib/copy/admin";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "ผู้ดูแลระบบ",
   robots: { index: false, follow: false },

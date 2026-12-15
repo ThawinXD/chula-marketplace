@@ -1,11 +1,17 @@
 import { AdminAnnouncementsQuerySchema } from "@chula-marketplace/shared";
 import { io } from "next/cache";
+import { Suspense } from "react";
 import { AdminAnnouncementsClient } from "@/components/admin/admin-announcements-client";
+import { AdminPageSkeleton } from "@/components/admin/admin-shell";
 import { fetchAdminAnnouncements } from "@/lib/api-client";
 import { requireAdmin } from "@/lib/auth";
 
-export default async function AdminAnnouncementsPage(props: PageProps<"/admin/announcements">) {
-  const raw = await props.searchParams;
+export const instant = false;
+
+async function AdminAnnouncementsContent({
+  searchParams,
+}: Pick<PageProps<"/admin/announcements">, "searchParams">) {
+  const raw = await searchParams;
   const rawTab = Array.isArray(raw.tab) ? raw.tab[0] : raw.tab;
   const parsed = AdminAnnouncementsQuerySchema.safeParse({ tab: rawTab });
   const activeTab = parsed.success ? parsed.data.tab : "current";
@@ -28,5 +34,13 @@ export default async function AdminAnnouncementsPage(props: PageProps<"/admin/an
       currentAnnouncements={currentRes.announcements}
       nowIso={new Date().toISOString()}
     />
+  );
+}
+
+export default function AdminAnnouncementsPage(props: PageProps<"/admin/announcements">) {
+  return (
+    <Suspense fallback={<AdminPageSkeleton />}>
+      <AdminAnnouncementsContent searchParams={props.searchParams} />
+    </Suspense>
   );
 }

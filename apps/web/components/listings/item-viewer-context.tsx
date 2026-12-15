@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -45,7 +46,9 @@ export function ItemViewerProvider({
   const [reportModalOpen, setReportModalOpen] = useState(false);
 
   const setViewerRole = useCallback((info: { contactLoaded: boolean; isOwner: boolean }) => {
-    setViewerInfo(info);
+    setViewerInfo((prev) =>
+      prev.contactLoaded === info.contactLoaded && prev.isOwner === info.isOwner ? prev : info,
+    );
   }, []);
 
   const openReportFlow = useCallback(() => {
@@ -71,15 +74,18 @@ export function ItemViewerProvider({
     }
   }, [signedInHint, viewerInfo.contactLoaded, viewerInfo.isOwner]);
 
+  const contextValue = useMemo<ItemViewerContextValue>(
+    () => ({
+      isOwner: viewerInfo.isOwner,
+      reported,
+      openReportFlow,
+      setViewerRole,
+    }),
+    [viewerInfo.isOwner, reported, openReportFlow, setViewerRole],
+  );
+
   return (
-    <ItemViewerContext.Provider
-      value={{
-        isOwner: viewerInfo.isOwner,
-        reported,
-        openReportFlow,
-        setViewerRole,
-      }}
-    >
+    <ItemViewerContext.Provider value={contextValue}>
       {children}
       <ReportFlow
         itemId={itemId}

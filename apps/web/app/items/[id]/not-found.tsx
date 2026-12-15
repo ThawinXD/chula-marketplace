@@ -26,12 +26,13 @@ async function LatestFallbackRow() {
         </Link>
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-        {data.items.slice(0, 4).map((item) => (
+        {data.items.slice(0, 4).map((item, idx) => (
           <ItemCard
             key={item.id}
             item={item}
             dorm={item.dormBuildingId ? dormById.get(item.dormBuildingId) : null}
             nowIso={renderedAt}
+            priority={idx < 4}
           />
         ))}
       </div>

@@ -153,6 +153,30 @@ export function clipThaiTitle(raw: string, maxCodePoints: number): string {
 }
 
 /**
+ * Splits Thai/mixed text into word-level tokens suitable for Satori (`next/og`) flex-wrap
+ * containers, keeping trailing spaces and closing punctuation attached to the preceding word
+ * so wrapped lines stay flush-left and never orphan an ellipsis.
+ */
+export function splitThaiWordsForWrap(raw: string): string[] {
+  const normalized = raw.normalize("NFC").trim();
+  if (!normalized) return [];
+
+  const tokens: string[] = [];
+  for (const part of thaiWordSegmenter.segment(normalized)) {
+    const seg = part.segment;
+    const attachToPrev =
+      tokens.length > 0 &&
+      (/^[\s\u00A0]+$/.test(seg) || /^[….,;:!?)\]}"'ฯๆ]+$/.test(seg));
+    if (attachToPrev) {
+      tokens[tokens.length - 1] += seg;
+    } else {
+      tokens.push(seg);
+    }
+  }
+  return tokens;
+}
+
+/**
  * Validates that a redirect target is a safe relative path on this origin.
  * Prevents open redirects such as `//evil.com`, `/\evil.com`, or `https://evil.com`.
  */

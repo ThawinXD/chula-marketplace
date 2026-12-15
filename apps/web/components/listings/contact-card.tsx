@@ -121,9 +121,11 @@ export function ContactCard({ itemId }: { itemId: string }) {
     setFetched({ itemId, status });
   }
 
+  const setViewerRole = viewer?.setViewerRole;
+
   useEffect(() => {
     if (!signedInHint) {
-      viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
+      setViewerRole?.({ contactLoaded: true, isOwner: false });
       return;
     }
 
@@ -136,7 +138,7 @@ export function ContactCard({ itemId }: { itemId: string }) {
         if (!active) return;
         if (res.status === 401) {
           setFetched({ itemId, status: { kind: "guest" } });
-          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
+          setViewerRole?.({ contactLoaded: true, isOwner: false });
           return;
         }
         const data = (await res.json().catch(() => null)) as
@@ -156,13 +158,13 @@ export function ContactCard({ itemId }: { itemId: string }) {
               retryAfterSec: data && "retryAfterSec" in data ? data.retryAfterSec : undefined,
             },
           });
-          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
+          setViewerRole?.({ contactLoaded: true, isOwner: false });
           return;
         }
 
         if (data.state === "OWNER") {
           setFetched({ itemId, status: { kind: "owner", links: data.links } });
-          viewer?.setViewerRole({ contactLoaded: true, isOwner: true });
+          setViewerRole?.({ contactLoaded: true, isOwner: true });
         } else if (data.state === "REVEALED") {
           setFetched({
             itemId,
@@ -172,25 +174,25 @@ export function ContactCard({ itemId }: { itemId: string }) {
               remainingToday: data.remainingToday,
             },
           });
-          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
+          setViewerRole?.({ contactLoaded: true, isOwner: false });
         } else {
           setFetched({
             itemId,
             status: { kind: "ready", remainingToday: data.remainingToday },
           });
-          viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
+          setViewerRole?.({ contactLoaded: true, isOwner: false });
         }
       })
       .catch(() => {
         if (!active) return;
         setFetched({ itemId, status: { kind: "error", code: "OFFLINE" } });
-        viewer?.setViewerRole({ contactLoaded: true, isOwner: false });
+        setViewerRole?.({ contactLoaded: true, isOwner: false });
       });
 
     return () => {
       active = false;
     };
-  }, [itemId, signedInHint, viewer]);
+  }, [itemId, signedInHint, setViewerRole]);
 
   async function handleReveal() {
     if (isOffline) {

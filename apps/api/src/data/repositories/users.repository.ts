@@ -70,6 +70,7 @@ export interface AdminUserRow {
   id: string;
   name: string | null;
   googleShortName: string | null;
+  role: UserRole;
   status: UserStatus;
   isChulaVerified: boolean;
   createdAt: Date;
@@ -310,6 +311,7 @@ export class UsersRepository {
       SELECT u.id,
              COALESCE(u.custom_name, u.public_name) AS name,
              u.public_name AS "googleShortName",
+             u.role,
              u.status,
              u.is_chula_verified AS "isChulaVerified",
              u.created_at AS "createdAt",
@@ -335,6 +337,7 @@ export class UsersRepository {
       SELECT u.id,
              COALESCE(u.custom_name, u.public_name) AS name,
              u.public_name AS "googleShortName",
+             u.role,
              u.status,
              u.is_chula_verified AS "isChulaVerified",
              u.created_at AS "createdAt",

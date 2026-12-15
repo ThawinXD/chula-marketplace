@@ -213,7 +213,7 @@ export function BrowseView({
                     item={item}
                     dorm={item.dormBuildingId ? dormById.get(item.dormBuildingId) : null}
                     nowIso={nowIso}
-                    priority={idx < 4}
+                    priority={idx < 8}
                   />
                 ))}
               </div>
@@ -347,6 +347,7 @@ export function BrowseView({
                     item={item}
                     dorm={item.dormBuildingId ? dormById.get(item.dormBuildingId) : null}
                     nowIso={nowIso}
+                    priority={idx < 2}
                     className={idx >= 2 ? "hidden md:flex" : ""}
                   />
                 ))}

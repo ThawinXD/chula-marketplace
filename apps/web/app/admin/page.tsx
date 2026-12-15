@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { requireAdmin } from "@/lib/auth";
 
+export const instant = false;
+
 async function AdminRedirectGate() {
   await requireAdmin("/admin");
   redirect("/admin/reports");

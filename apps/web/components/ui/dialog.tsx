@@ -1,26 +1,91 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { Button } from "./button";
 
-function useOverlayLock(open: boolean, onClose: () => void) {
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(", ");
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
+  );
+}
+
+function useOverlayLock(
+  open: boolean,
+  dismissible: boolean,
+  onClose: () => void,
+  panelRef: RefObject<HTMLDivElement | null>,
+) {
+  const onCloseRef = useRef(onClose);
+  const dismissibleRef = useRef(dismissible);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    dismissibleRef.current = dismissible;
+  });
+
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
+    const panel = panelRef.current;
+    if (panel && !panel.contains(document.activeElement)) {
+      const focusables = getFocusableElements(panel);
+      (focusables[0] ?? panel).focus({ preventScroll: true });
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
+        if (dismissibleRef.current) {
+          e.stopPropagation();
+          onCloseRef.current();
+        }
+        return;
+      }
+
+      if (e.key === "Tab" && panelRef.current) {
+        const focusables = getFocusableElements(panelRef.current);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !panelRef.current.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
+
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
     };
-  }, [open, onClose]);
+  }, [open, panelRef]);
 }
 
 export interface DialogProps {
@@ -40,7 +105,9 @@ export function Dialog({
   dismissible = true,
   maxWidthClass = "max-w-[440px]",
 }: DialogProps) {
-  useOverlayLock(open, dismissible ? onClose : () => {});
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useOverlayLock(open, dismissible, onClose, panelRef);
   if (!open) return null;
 
   return (
@@ -48,20 +115,24 @@ export function Dialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={title ? titleId : undefined}
       onClick={(e) => {
         if (dismissible && e.target === e.currentTarget) onClose();
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className={[
-          "relative w-full rounded-[20px] bg-surface p-6 shadow-xl border border-border max-h-[90vh] overflow-y-auto",
+          "relative w-full rounded-[20px] bg-surface p-6 shadow-xl border border-border max-h-[90vh] overflow-y-auto focus:outline-none",
           maxWidthClass,
         ].join(" ")}
       >
         {title ? (
           <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="text-[17px] leading-[26px] font-semibold text-text">{title}</h2>
+            <h2 id={titleId} className="text-[17px] leading-[26px] font-semibold text-text">
+              {title}
+            </h2>
             {dismissible ? (
               <button
                 type="button"
@@ -110,7 +181,9 @@ export function Sheet({
   children,
   footer,
 }: SheetProps) {
-  useOverlayLock(open, onClose);
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useOverlayLock(open, true, onClose, panelRef);
   if (!open) return null;
 
   return (
@@ -118,14 +191,16 @@ export function Sheet({
       className="fixed inset-0 z-50 flex items-end justify-center bg-scrim md:items-center md:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={title ? titleId : undefined}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className={[
-          "flex w-full flex-col rounded-t-[20px] bg-surface shadow-xl md:max-w-[460px] md:rounded-[20px] md:border md:border-border",
+          "flex w-full flex-col rounded-t-[20px] bg-surface shadow-xl focus:outline-none md:max-w-[460px] md:rounded-[20px] md:border md:border-border",
           panelMaxHeightClass,
         ].join(" ")}
       >
@@ -141,6 +216,7 @@ export function Sheet({
           >
             {title ? (
               <h2
+                id={titleId}
                 className={
                   titleSize === "lg"
                     ? "text-[20px] leading-[30px] font-semibold text-text"
@@ -212,7 +288,10 @@ export function ConfirmDialog({
   loading = false,
   secondaryAction,
 }: ConfirmDialogProps) {
-  useOverlayLock(open, loading ? () => {} : onClose);
+  const titleId = useId();
+  const descId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useOverlayLock(open, !loading, onClose, panelRef);
   if (!open) return null;
 
   return (
@@ -220,21 +299,22 @@ export function ConfirmDialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
       role="alertdialog"
       aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
-      aria-describedby="confirm-dialog-desc"
+      aria-labelledby={titleId}
+      aria-describedby={descId}
       onClick={(e) => {
         if (!loading && e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[380px] rounded-[20px] border border-border bg-surface p-6 shadow-xl">
-        <h2
-          id="confirm-dialog-title"
-          className="text-[17px] leading-[26px] font-semibold text-text"
-        >
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="w-full max-w-[380px] rounded-[20px] border border-border bg-surface p-6 shadow-xl focus:outline-none"
+      >
+        <h2 id={titleId} className="text-[17px] leading-[26px] font-semibold text-text">
           {title}
         </h2>
         <div
-          id="confirm-dialog-desc"
+          id={descId}
           className="mt-2 text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]"
         >
           {description}

@@ -96,6 +96,7 @@ function groupDecidedReports(items: readonly AdminDecidedReportItem[]): DecidedG
 }
 
 export function AdminReportsClient({
+  currentAdminId,
   activeTab,
   openGroups,
   decidedReports,
@@ -103,6 +104,7 @@ export function AdminReportsClient({
   initialItemId,
   nowIso,
 }: {
+  currentAdminId?: string;
   activeTab: "OPEN" | "DECIDED";
   openGroups: AdminOpenReportGroup[];
   decidedReports: AdminDecidedReportItem[];
@@ -258,11 +260,11 @@ export function AdminReportsClient({
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setRemoveTarget(null);
         invalidateCachedItem(target.itemId, target.sellerId);
-        setBannerError(adminErrorCopy(res.code, "report_decision"));
+        setBannerError(adminErrorCopy(res.code, payload.banSeller ? "user" : "report_decision"));
         router.refresh();
         return;
       }
-      setDialogError(adminErrorCopy(res.code, "report_decision"));
+      setDialogError(adminErrorCopy(res.code, res.code === "FORBIDDEN" ? "user" : "report_decision"));
     });
   }
 
@@ -328,6 +330,9 @@ export function AdminReportsClient({
     userDetailMap[activeOpen.sellerId] !== "missing"
       ? (userDetailMap[activeOpen.sellerId] as AdminUserDetail)
       : null;
+  const isSellerAdmin = activeOpen
+    ? activeOpen.sellerId === currentAdminId || openSeller?.user.role === "ADMIN"
+    : false;
 
   const decidedDetail =
     activeDecided &&
@@ -543,17 +548,19 @@ export function AdminReportsClient({
                     >
                       ลบประกาศ
                     </Button>
-                    <Button
-                      variant="secondary"
-                      size="lg"
-                      disabled={mutating}
-                      onClick={() => {
-                        setDialogError(null);
-                        setBanTarget(activeOpen);
-                      }}
-                    >
-                      แบนผู้ขาย
-                    </Button>
+                    {!isSellerAdmin ? (
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        disabled={mutating}
+                        onClick={() => {
+                          setDialogError(null);
+                          setBanTarget(activeOpen);
+                        }}
+                      >
+                        แบนผู้ขาย
+                      </Button>
+                    ) : null}
                     {activeOpen.legalHold ? (
                       <Button
                         variant="secondary"
@@ -817,6 +824,16 @@ export function AdminReportsClient({
         open={Boolean(removeTarget)}
         onClose={() => setRemoveTarget(null)}
         item={removeTarget}
+        allowBanSeller={
+          removeTarget
+            ? !(
+                removeTarget.sellerId === currentAdminId ||
+                (userDetailMap[removeTarget.sellerId] !== undefined &&
+                  userDetailMap[removeTarget.sellerId] !== "missing" &&
+                  (userDetailMap[removeTarget.sellerId] as AdminUserDetail).user.role === "ADMIN")
+              )
+            : true
+        }
         loading={mutating}
         error={dialogError}
         onSubmit={handleRemoveSubmit}
