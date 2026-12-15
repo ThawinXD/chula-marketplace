@@ -294,7 +294,7 @@ export function AdminAnnouncementsClient({
                   ) : (
                     <Megaphone className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                   )}
-                  <p className="flex-1 break-words font-medium">
+                  <p className="flex-1 wrap-break-word font-medium">
                     {activeAnnouncement.message}
                     {activeAnnouncement.linkUrl ? (
                       <>

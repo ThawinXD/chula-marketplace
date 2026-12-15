@@ -66,7 +66,7 @@ export function AdminInfoNotice({
         className={`mt-0.5 h-4 w-4 shrink-0 ${tone === "info" ? "text-info" : ""}`}
         aria-hidden="true"
       />
-      <div className="min-w-0 flex-1 break-words">{children}</div>
+      <div className="min-w-0 flex-1 wrap-break-word">{children}</div>
     </div>
   );
 }
@@ -84,9 +84,9 @@ export function AdminDetailRowCard({
     <div className="flex items-start gap-3 rounded-[12px] bg-bg p-3.5">
       <div className="w-[140px] shrink-0 pt-0.5">{badge}</div>
       <div className="min-w-0 flex-1">
-        <div className="break-words text-[14px] leading-[22px] text-text">{primary}</div>
+        <div className="wrap-break-word text-[14px] leading-[22px] text-text">{primary}</div>
         {secondary ? (
-          <div className="mt-0.5 break-words text-[13px] leading-[20px] text-text-muted">
+          <div className="mt-0.5 wrap-break-word text-[13px] leading-[20px] text-text-muted">
             {secondary}
           </div>
         ) : null}

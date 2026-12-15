@@ -374,7 +374,7 @@ function AvatarCropperModal({
             fullWidth
             disabled={encoding}
             onClick={() => fileInputRef.current?.click()}
-            className="!bg-white/15 !text-white !border-white/15 hover:!bg-white/25"
+            className="bg-white/15! text-white! border-white/15! hover:bg-white/25!"
           >
             เลือกรูปอื่น
           </Button>

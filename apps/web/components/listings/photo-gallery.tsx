@@ -26,7 +26,7 @@ export function PhotoGallery({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="relative aspect-square w-full overflow-hidden rounded-[16px] border border-border bg-surface-muted md:aspect-[4/3]">
+      <div className="relative aspect-square w-full overflow-hidden rounded-[16px] border border-border bg-surface-muted md:aspect-4/3">
         <ListingImage
           baseUrl={current?.baseUrl}
           alt={title}

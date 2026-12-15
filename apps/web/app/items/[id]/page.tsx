@@ -190,7 +190,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
                 รายละเอียด
               </h2>
               {item.description ? (
-                <p className="mt-2.5 whitespace-pre-line break-words text-[15px] leading-[24px] text-text">
+                <p className="mt-2.5 whitespace-pre-line wrap-break-word text-[15px] leading-[24px] text-text">
                   {item.description}
                 </p>
               ) : (
@@ -318,7 +318,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
 function ItemDetailFallback() {
   return (
     <div className="mx-auto grid w-full max-w-[1244px] grid-cols-1 gap-6 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_400px] md:px-6">
-      <Skeleton className="aspect-square w-full rounded-[16px] md:aspect-[4/3]" />
+      <Skeleton className="aspect-square w-full rounded-[16px] md:aspect-4/3" />
       <div className="flex flex-col gap-4">
         <Skeleton className="h-40 w-full rounded-[16px]" />
         <Skeleton className="h-20 w-full rounded-[16px]" />

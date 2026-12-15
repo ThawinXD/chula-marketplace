@@ -19,7 +19,7 @@ export function SiteBanner() {
       <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1244px] px-4 pt-3 md:px-6">
         <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-4 py-3 text-[14px] leading-[22px] text-warning md:text-[15px] md:leading-[22px]">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <p className="flex-1 break-words font-medium">{maintenanceBanner}</p>
+          <p className="flex-1 wrap-break-word font-medium">{maintenanceBanner}</p>
         </div>
       </aside>
     );
@@ -30,7 +30,7 @@ export function SiteBanner() {
       <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1244px] px-4 pt-3 md:px-6">
         <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-4 py-3 text-[14px] leading-[22px] text-warning md:text-[15px] md:leading-[22px]">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <p className="flex-1 break-words font-medium">{OFFLINE_BANNER_COPY}</p>
+          <p className="flex-1 wrap-break-word font-medium">{OFFLINE_BANNER_COPY}</p>
         </div>
       </aside>
     );
@@ -54,7 +54,7 @@ export function SiteBanner() {
         ) : (
           <Megaphone className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
         )}
-        <p className="flex-1 break-words font-medium">
+        <p className="flex-1 wrap-break-word font-medium">
           {announcement.message}
           {announcement.linkUrl ? (
             <>

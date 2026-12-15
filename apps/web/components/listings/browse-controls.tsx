@@ -993,7 +993,7 @@ export function BrowseToolbarControls({
               type="button"
               onClick={() => selectSort(option)}
               className={[
-                "flex h-12 w-full items-center justify-between gap-3 px-4 text-left text-[15px] leading-[24px] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary",
+                "flex h-12 w-full items-center justify-between gap-3 px-4 text-left text-[15px] leading-[24px] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
                 selected
                   ? "bg-primary-soft font-medium text-primary"
                   : "text-text hover:bg-surface-muted",

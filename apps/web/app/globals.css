@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source "../path/to/skipped-folder/**/*.{ts,tsx,html}";
 
 :root {
   --bg: #faf7f8;
@@ -43,7 +44,9 @@
   --color-info-soft: var(--info-soft);
   --color-scrim: var(--scrim);
 
-  --font-sans: var(--font-ibm-plex-sans-thai), "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
+  --font-sans:
+    var(--font-ibm-plex-sans-thai), "IBM Plex Sans Thai", system-ui,
+    -apple-system, sans-serif;
 }
 
 html {
@@ -70,7 +73,8 @@ body {
 
 /* Skeleton shimmer disabled under reduced motion */
 @keyframes skeleton-pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
   }
   50% {

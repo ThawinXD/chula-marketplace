@@ -274,7 +274,7 @@ export function AdminAnnouncementDialog({
               ) : (
                 <Megaphone className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               )}
-              <p className="min-w-0 flex-1 break-words font-medium">
+              <p className="min-w-0 flex-1 wrap-break-word font-medium">
                 {normalizedMessage || "ตัวอย่างข้อความแจ้งทั้งเว็บจะแสดงตรงนี้"}
                 {trimmedLink ? (
                   <>
