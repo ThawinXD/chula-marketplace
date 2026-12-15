@@ -121,7 +121,7 @@ async function SearchResults({
   const nowIso = new Date().toISOString();
 
   return (
-    <MarketplaceShell initialQuery={query.q ?? ""}>
+    <MarketplaceShell initialQuery={query.q ?? ""} hideMobileHeader={Boolean(query.q)}>
       <BrowseView
         meta={meta}
         response={response}

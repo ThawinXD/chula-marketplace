@@ -249,6 +249,8 @@ export interface MetaResponse {
   categories: Lookup[];
   dormBuildings: Lookup[];
   predefinedTags: string[];
+  liveCategoryCounts?: Record<string, number>;
+  liveTotalCount?: number;
   limits: typeof LIMITS & { maxActiveListings: number };
   policyVersions: { tos: string; privacy: string };
 }

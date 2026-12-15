@@ -103,6 +103,7 @@ export async function publishListingAction(
     const item = await postPublishItem(token, parsed.data, client);
     updateTag(`item:${item.id}`);
     updateTag("browse");
+    updateTag("meta");
     return { ok: true, item };
   } catch (error) {
     if (isApiError(error)) {

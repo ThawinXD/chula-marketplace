@@ -84,6 +84,11 @@ export interface SheetProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  headerAction?: ReactNode;
+  hideCloseButton?: boolean;
+  headerDivider?: boolean;
+  footerDivider?: boolean;
+  titleSize?: "md" | "lg";
   children: ReactNode;
   footer?: ReactNode;
 }
@@ -91,7 +96,18 @@ export interface SheetProps {
 /**
  * Responsive overlay: slides up as a bottom sheet on mobile and centers as a modal on desktop.
  */
-export function Sheet({ open, onClose, title, children, footer }: SheetProps) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  headerAction,
+  hideCloseButton = false,
+  headerDivider = true,
+  footerDivider = true,
+  titleSize = "md",
+  children,
+  footer,
+}: SheetProps) {
   useOverlayLock(open, onClose);
   if (!open) return null;
 
@@ -109,22 +125,49 @@ export function Sheet({ open, onClose, title, children, footer }: SheetProps) {
         <div className="flex flex-col items-center pt-2.5 md:hidden" aria-hidden="true">
           <span className="h-1 w-9 rounded-full bg-border" />
         </div>
-        {title ? (
-          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-            <h2 className="text-[17px] leading-[26px] font-semibold text-text">{title}</h2>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="ปิด"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
+        {title || headerAction ? (
+          <div
+            className={[
+              "flex items-center justify-between gap-3 px-4 py-3 md:px-5",
+              headerDivider ? "border-b border-border" : "pt-3.5 pb-1",
+            ].join(" ")}
+          >
+            {title ? (
+              <h2
+                className={
+                  titleSize === "lg"
+                    ? "text-[20px] leading-[30px] font-semibold text-text"
+                    : "text-[17px] leading-[26px] font-semibold text-text"
+                }
+              >
+                {title}
+              </h2>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              {headerAction}
+              {!hideCloseButton ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="ปิด"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : null}
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5">{children}</div>
         {footer ? (
-          <div className="border-t border-border px-5 py-3.5 bg-surface rounded-b-[20px]">
+          <div
+            className={[
+              "bg-surface px-4 py-3.5 rounded-b-[20px] md:px-5",
+              footerDivider ? "border-t border-border" : "pb-6 pt-2",
+            ].join(" ")}
+          >
             {footer}
           </div>
         ) : null}

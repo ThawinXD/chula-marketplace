@@ -14,16 +14,28 @@ export class MetaService {
   ) {}
 
   async getMeta(): Promise<MetaResponse> {
-    const [categories, dormBuildings, predefinedTags] = await Promise.all([
+    const [categories, dormBuildings, predefinedTags, liveRows] = await Promise.all([
       this.metaRepo.listActiveCategories(this.db),
       this.metaRepo.listActiveDormBuildings(this.db),
       this.metaRepo.listPredefinedTags(this.db),
+      this.metaRepo.countLiveItemsByCategory(this.db),
     ]);
+
+    const countMap = new Map(liveRows.map((row) => [row.categoryId, row.count]));
+    const liveCategoryCounts: Record<string, number> = {};
+    let liveTotalCount = 0;
+    for (const cat of categories) {
+      const count = countMap.get(cat.id) ?? 0;
+      liveCategoryCounts[String(cat.id)] = count;
+      liveTotalCount += count;
+    }
 
     return {
       categories,
       dormBuildings,
       predefinedTags,
+      liveCategoryCounts,
+      liveTotalCount,
       limits: {
         ...LIMITS,
         maxActiveListings: this.config.MAX_ACTIVE_LISTINGS,

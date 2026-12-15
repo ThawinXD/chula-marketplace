@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   clipThaiTitle,
   formatPriceThb,
+  formatUpdatedAgoThai,
   hoursFromRetryAfter,
   initialOfName,
   sanitizeReturnTo,
@@ -70,5 +71,15 @@ describe("format helpers", () => {
     expect(v1).toMatch(/^[0-9a-f]{8}$/);
     expect(v1).toBe(v2);
     expect(v1).not.toBe(v3);
+  });
+
+  it("formats cached offline timestamp copy", () => {
+    const now = new Date("2026-12-15T06:10:00.000Z");
+    expect(formatUpdatedAgoThai("2026-12-15T06:00:00.000Z", now)).toBe(
+      "อัปเดตล่าสุด 10 นาทีที่แล้ว",
+    );
+    expect(formatUpdatedAgoThai("2026-12-15T06:09:40.000Z", now)).toBe(
+      "อัปเดตล่าสุดเมื่อสักครู่",
+    );
   });
 });

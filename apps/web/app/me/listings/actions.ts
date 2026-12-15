@@ -32,6 +32,7 @@ export async function renewListingAction(itemId: string): Promise<RenewActionRes
     const res = await postRenewItem(token, itemId, client);
     updateTag(`item:${itemId}`);
     updateTag("browse");
+    updateTag("meta");
     return { ok: true, expiresAt: res.expiresAt };
   } catch (error) {
     if (isApiError(error)) {
@@ -78,6 +79,7 @@ export async function endListingAction(
     await postEndItem(token, itemId, parsed.data, client);
     updateTag(`item:${itemId}`);
     updateTag("browse");
+    updateTag("meta");
     return { ok: true };
   } catch (error) {
     if (isApiError(error)) {

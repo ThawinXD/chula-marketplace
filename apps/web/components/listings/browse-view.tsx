@@ -1,5 +1,5 @@
 import type { BrowseResponse, ItemCard as ItemCardData, MetaResponse } from "@chula-marketplace/shared";
-import { AlertTriangle, SearchX } from "lucide-react";
+import { AlertTriangle, Search } from "lucide-react";
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import {
   BrowseToolbarControls,
   DesktopFilterSidebar,
   MobileSearchAndCategories,
+  OfflineUpdatedLabel,
 } from "./browse-controls";
 import { ItemCard } from "./item-card";
 
@@ -75,13 +76,20 @@ export function BrowseView({
 
   return (
     <>
-      <MobileSearchAndCategories categories={meta.categories} filters={filters} />
+      <MobileSearchAndCategories
+        categories={meta.categories}
+        dormBuildings={meta.dormBuildings}
+        filters={filters}
+        totalResults={response.total}
+      />
 
       <div className="mx-auto flex w-full max-w-[1244px] gap-8 px-4 pt-4 md:px-6 md:pt-7">
         <DesktopFilterSidebar
           categories={meta.categories}
           dormBuildings={meta.dormBuildings}
           filters={filters}
+          liveCategoryCounts={meta.liveCategoryCounts}
+          liveTotalCount={meta.liveTotalCount}
         />
 
         <div className="min-w-0 flex-1 flex flex-col gap-4">
@@ -115,33 +123,86 @@ export function BrowseView({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex flex-col gap-0.5">
+          {/* Mobile results header (1.1 / 1.2) */}
+          <div className="flex items-center justify-between gap-3 md:hidden">
+            {filters.q && !searchUnavailable ? (
+              <>
+                <h1 className="sr-only">{heading}</h1>
+                <p className="min-w-0 truncate text-[13px] leading-[20px] text-text-muted">
+                  พบ {response.total.toLocaleString("th-TH")} รายการ สำหรับ “{filters.q}”
+                </p>
+                <BrowseToolbarControls
+                  categories={meta.categories}
+                  dormBuildings={meta.dormBuildings}
+                  filters={filters}
+                  totalResults={response.total}
+                  showMobileFilterButton={false}
+                />
+              </>
+            ) : (
+              <>
+                <div className="min-w-0 flex flex-col">
+                  <h1 className="truncate text-[17px] leading-[26px] font-semibold text-text">
+                    {searchUnavailable ? "ประกาศตามตัวกรองนี้" : heading}
+                  </h1>
+                  {!hasFilters ? <OfflineUpdatedLabel nowIso={nowIso} /> : null}
+                </div>
+                <BrowseToolbarControls
+                  categories={meta.categories}
+                  dormBuildings={meta.dormBuildings}
+                  filters={filters}
+                  totalResults={response.total}
+                />
+              </>
+            )}
+          </div>
+
+          {/* Mobile active chips when browsing without search query */}
+          {!filters.q && hasFilters ? (
+            <ActiveFilterChips
+              categories={meta.categories}
+              dormBuildings={meta.dormBuildings}
+              filters={filters}
+              className="md:hidden"
+            />
+          ) : null}
+
+          {/* Desktop results header (1.6 / 1.8 / 1.10) */}
+          <div className="hidden items-center justify-between gap-4 md:flex">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <h1 className="text-[20px] leading-[30px] font-semibold text-text">
                 {searchUnavailable ? "ประกาศตามตัวกรองนี้" : heading}
               </h1>
               {filters.q || hasFilters ? (
-                <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+                <p className="text-[15px] leading-[22px] text-text-muted">
                   {[
                     ...summaryParts,
-                    `พบ ${response.total.toLocaleString("th-TH")} รายการ`,
+                    `${response.total.toLocaleString("th-TH")} รายการ`,
                   ].join(" · ")}
                 </p>
-              ) : null}
+              ) : (
+                <OfflineUpdatedLabel nowIso={nowIso} />
+              )}
             </div>
 
             <BrowseToolbarControls
               categories={meta.categories}
               dormBuildings={meta.dormBuildings}
               filters={filters}
+              totalResults={response.total}
             />
           </div>
 
-          <ActiveFilterChips
-            categories={meta.categories}
-            dormBuildings={meta.dormBuildings}
-            filters={filters}
-          />
+          {/* Desktop removable tag chips (sidebar covers category/dorm/price) */}
+          {filters.tags && filters.tags.length > 0 ? (
+            <ActiveFilterChips
+              categories={meta.categories}
+              dormBuildings={meta.dormBuildings}
+              filters={filters}
+              tagsOnly
+              className="hidden md:flex"
+            />
+          ) : null}
 
           {response.items.length > 0 ? (
             <>
@@ -208,36 +269,26 @@ export function BrowseView({
             </>
           ) : (
             <div className="flex flex-col items-center rounded-[16px] border border-border bg-surface px-6 py-12 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-muted text-text-muted">
-                <SearchX className="h-6 w-6" aria-hidden="true" />
+              <div className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-surface-muted text-text-muted">
+                <Search className="h-8 w-8" aria-hidden="true" />
               </div>
               <h2 className="mt-3 text-[17px] leading-[26px] font-semibold text-text">
                 {apiUnavailable
                   ? "ยังโหลดรายการประกาศไม่ได้ในขณะนี้"
                   : filters.q
-                    ? `ไม่พบประกาศสำหรับ “${filters.q}”`
+                    ? `ไม่พบ “${filters.q}”`
                     : "ยังไม่มีประกาศที่ตรงกับตัวกรองนี้"}
               </h2>
-              <p className="mt-1 max-w-[360px] text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
+              <p className="mt-1 max-w-[420px] text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
                 {apiUnavailable
                   ? "กรุณาลองใหม่อีกครั้งเมื่อระบบกลับมาพร้อมใช้งาน"
-                  : "ลองใช้คำค้นที่สั้นลง หรือล้างตัวกรองบางส่วนออก"}
+                  : suggestionWordText
+                    ? `ลองใช้คำค้นที่สั้นลง เช่น “${suggestionWordText}” หรือล้างตัวกรองบางรายการ`
+                    : "ลองใช้คำค้นที่สั้นลง หรือล้างตัวกรองบางรายการ"}
               </p>
 
               {!apiUnavailable ? (
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                  {suggestionWordText ? (
-                    <Link
-                      href={buildFilterHref({
-                        ...filters,
-                        q: suggestionWordText,
-                        page: 1,
-                      })}
-                      className={buttonClasses({ variant: "primary", size: "sm" })}
-                    >
-                      ค้นหา “{suggestionWordText}”
-                    </Link>
-                  ) : null}
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                   {hasFilters ? (
                     <Link
                       href={buildFilterHref({ q: filters.q })}
@@ -251,6 +302,18 @@ export function BrowseView({
                       className={buttonClasses({ variant: "secondary", size: "sm" })}
                     >
                       ดูประกาศทั้งหมด
+                    </Link>
+                  ) : null}
+                  {suggestionWordText ? (
+                    <Link
+                      href={buildFilterHref({
+                        ...filters,
+                        q: suggestionWordText,
+                        page: 1,
+                      })}
+                      className={buttonClasses({ variant: "ghost", size: "sm" })}
+                    >
+                      ค้นหา “{suggestionWordText}”
                     </Link>
                   ) : null}
                 </div>

@@ -1,6 +1,7 @@
 import type { Db, Tx } from '@chula-marketplace/db';
 import type { Lookup } from '@chula-marketplace/shared';
 import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 
 type Executor = Db | Tx;
 
@@ -48,6 +49,20 @@ export class MetaRepository {
       .orderBy('name', 'asc')
       .execute();
     return rows.map((r) => r.name);
+  }
+
+  /** Counts currently live (ACTIVE & unexpired) listings grouped by category ID. */
+  async countLiveItemsByCategory(
+    db: Executor,
+  ): Promise<Array<{ categoryId: number; count: number }>> {
+    const rows = await db
+      .selectFrom('items')
+      .select(['category_id as categoryId', sql<number>`COUNT(*)::int`.as('count')])
+      .where('status', '=', 'ACTIVE')
+      .where(sql<boolean>`expires_at > NOW()`)
+      .groupBy('category_id')
+      .execute();
+    return rows.map((row) => ({ categoryId: row.categoryId, count: Number(row.count) }));
   }
 
   async isActiveCategory(db: Executor, id: number): Promise<boolean> {

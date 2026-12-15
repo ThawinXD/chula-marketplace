@@ -10,7 +10,7 @@ export function chipClasses(selected: boolean, className = ""): string {
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
     "disabled:opacity-50 disabled:cursor-not-allowed",
     selected
-      ? "bg-primary-soft text-primary border border-primary/30"
+      ? "bg-primary-soft text-primary border border-primary"
       : "bg-surface text-text border border-border hover:bg-surface-muted",
     className,
   ]

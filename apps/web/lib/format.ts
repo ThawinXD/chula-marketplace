@@ -62,6 +62,20 @@ export function formatRelativeThaiTime(iso: string, now: Date = new Date()): str
   return formatThaiShortDate(iso);
 }
 
+export function formatUpdatedAgoThai(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const diffMs = Math.max(0, now.getTime() - d.getTime());
+  const minutes = Math.floor(diffMs / 60_000);
+  if (minutes < 1) return "อัปเดตล่าสุดเมื่อสักครู่";
+  if (minutes < 60) return `อัปเดตล่าสุด ${minutes} นาทีที่แล้ว`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `อัปเดตล่าสุด ${hours} ชม.ที่แล้ว`;
+  const days = Math.floor(hours / 24);
+  if (days < 14) return `อัปเดตล่าสุด ${days} วันที่แล้ว`;
+  return `อัปเดตล่าสุด ${formatThaiShortDate(iso)}`;
+}
+
 export function formatTimeRemainingThai(targetIso: string, now: Date = new Date()): string {
   const d = new Date(targetIso);
   if (Number.isNaN(d.getTime())) return "";

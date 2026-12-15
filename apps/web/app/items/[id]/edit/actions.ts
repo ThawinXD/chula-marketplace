@@ -46,6 +46,7 @@ export async function editListingAction(
     const item = await patchEditItem(token, itemId, parsed.data, client);
     updateTag(`item:${item.id}`);
     updateTag("browse");
+    updateTag("meta");
     return { ok: true, item };
   } catch (error) {
     if (isApiError(error)) {
