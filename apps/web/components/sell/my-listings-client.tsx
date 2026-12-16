@@ -29,7 +29,7 @@ import {
   formatPriceThb,
   formatThaiDate,
   formatThaiShortDate,
-  formatTimeRemainingThai,
+  formatTimeUntilThai,
 } from "@/lib/format";
 import { splitEnded } from "@/lib/sales-history";
 
@@ -321,13 +321,18 @@ export function MyListingsClient({
           {listItems.map((item, idx) => {
             const busy = pending && actionItemId === item.id;
             const isUnderReview = item.phase === "UNDER_REVIEW";
+            // Past the renewal window: the photos are about to be deleted and nothing can be done.
+            const isDueForPurge = item.phase === "DUE_FOR_PURGE";
             const canRenew =
               item.phase === "GRACE" && !atOrOverLimit && !isOffline;
 
             return (
               <article
                 key={item.id}
-                className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-4 sm:flex-row sm:items-start"
+                className={[
+                  "flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-4 sm:flex-row sm:items-start",
+                  isDueForPurge ? "opacity-60" : "",
+                ].join(" ")}
               >
                 <div className="flex min-w-0 gap-3.5 sm:flex-1">
                   <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-[12px] bg-surface-muted sm:h-24 sm:w-24">
@@ -348,6 +353,8 @@ export function MyListingsClient({
                         <Badge tone="amber">ซ่อนเพื่อรอตรวจสอบ</Badge>
                       ) : item.phase === "GRACE" ? (
                         <Badge tone="amber">{PHASE_LABELS.GRACE}</Badge>
+                      ) : isDueForPurge ? (
+                        <Badge tone="gray">กำลังลบรูปภาพ</Badge>
                       ) : item.status === "SOLD" ? (
                         <Badge tone="green">ขายแล้ว</Badge>
                       ) : item.status === "REMOVED" ? (
@@ -382,18 +389,21 @@ export function MyListingsClient({
                       {item.phase === "LIVE" ? (
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                          หมดอายุใน {formatTimeRemainingThai(item.expiresAt, nowDate)} · แสดงถึง{" "}
+                          {formatTimeUntilThai("หมดอายุใน", item.expiresAt, nowDate)} · แสดงถึง{" "}
                           {formatThaiShortDate(item.expiresAt)}
                         </span>
                       ) : null}
                       {item.phase === "GRACE" && item.graceEndsAt ? (
                         <span className="inline-flex items-center gap-1 text-warning">
                           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                          รูปจะถูกลบใน {formatTimeRemainingThai(item.graceEndsAt, nowDate)}
+                          {formatTimeUntilThai("รูปจะถูกลบใน", item.graceEndsAt, nowDate)}
                         </span>
                       ) : null}
-                      {item.phase === "DUE_FOR_PURGE" ? (
-                        <span>กำลังลบรูปภาพ</span>
+                      {isDueForPurge ? (
+                        <span>เลยเวลาต่ออายุแล้ว ลงประกาศใหม่ได้ทุกเมื่อ</span>
+                      ) : null}
+                      {isUnderReview ? (
+                        <span>มีผู้รายงานประกาศนี้ ผู้ดูแลกำลังตรวจสอบ</span>
                       ) : null}
                       {item.phase === "ENDED" && item.endedAt ? (
                         <span>
@@ -427,15 +437,17 @@ export function MyListingsClient({
                         <span>แก้ไข</span>
                       </Link>
                     ) : null}
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={isOffline || busy}
-                      onClick={() => setConfirmSoldItem(item)}
-                    >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>ขายแล้ว</span>
-                    </Button>
+                    {!isUnderReview ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={isOffline || busy}
+                        onClick={() => setConfirmSoldItem(item)}
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>ขายแล้ว</span>
+                      </Button>
+                    ) : null}
                     <Button
                       variant="ghost"
                       size="sm"
@@ -444,10 +456,10 @@ export function MyListingsClient({
                       onClick={() => setConfirmDeleteItem(item)}
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>ลบ</span>
+                      <span>{isUnderReview ? "ลบประกาศ" : "ลบ"}</span>
                     </Button>
                   </div>
-                ) : activeTab === "expired" ? (
+                ) : activeTab === "expired" && !isDueForPurge ? (
                   <div className="flex flex-col items-stretch gap-1.5 border-t border-border pt-3 sm:items-end sm:border-t-0 sm:pt-0">
                     <div className="flex items-center gap-2">
                       <Button

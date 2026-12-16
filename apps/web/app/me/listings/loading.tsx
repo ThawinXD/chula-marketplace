@@ -1,6 +1,7 @@
+import { AccountShell } from "@/components/account/account-nav";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export default function MyListingsLoading() {
+export function MyListingsSkeleton() {
   return (
     <div className="flex w-full max-w-[820px] flex-col gap-5">
       <div className="flex items-center justify-between">
@@ -28,5 +29,16 @@ export default function MyListingsLoading() {
         ))}
       </div>
     </div>
+  );
+}
+
+// The route's instant loading state replaces the whole page, so it carries the page's shell:
+// without it the header and bottom nav vanish during navigation. The page's own Suspense uses the
+// skeleton alone, inside its shell.
+export default function MyListingsLoading() {
+  return (
+    <AccountShell hideMobileHeader={false} showBottomNav>
+      <MyListingsSkeleton />
+    </AccountShell>
   );
 }

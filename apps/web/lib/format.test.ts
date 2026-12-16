@@ -4,8 +4,11 @@ import {
   accountAgeDaysFromIso,
   clipThaiTitle,
   formatAccountAgeDaysThai,
+  formatDurationUntilThai,
   formatIctDateStamp,
   formatPriceThb,
+  formatTimeRemainingThai,
+  formatTimeUntilThai,
   formatUpdatedAgoThai,
   fromIctDateTimeInput,
   hoursFromRetryAfter,
@@ -155,5 +158,20 @@ describe("format helpers", () => {
     expect(mixed.join("")).toBe("ที่ตั้งน้ำดื่ม ปั๊มน้ำ");
     expect(mixed.some((t) => t.endsWith(" "))).toBe(true);
     expect(mixed.every((t) => !t.startsWith(" "))).toBe(true);
+  });
+
+  it("formats a countdown after a lead-in without repeating เหลือ", () => {
+    const now = new Date("2026-12-16T00:00:00Z");
+    const at = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
+    expect(formatDurationUntilThai(at(13 * 24 - 1), now)).toBe("13 วัน");
+    expect(formatDurationUntilThai(at(53), now)).toBe("2 วัน 5 ชม.");
+    expect(formatDurationUntilThai(at(48), now)).toBe("2 วัน");
+    expect(formatDurationUntilThai(at(5.5), now)).toBe("6 ชม.");
+    expect(formatDurationUntilThai(at(-1), now)).toBeNull();
+    expect(formatTimeUntilThai("หมดอายุใน", at(13 * 24), now)).toBe("หมดอายุใน 13 วัน");
+    expect(formatTimeUntilThai("รูปจะถูกลบใน", at(53), now)).toBe("รูปจะถูกลบใน 2 วัน 5 ชม.");
+    expect(formatTimeUntilThai("หมดอายุใน", at(-1), now)).toBe("หมดเวลาแล้ว");
+    expect(formatTimeUntilThai("หมดอายุใน", at(30), now)).not.toContain("เหลือ");
+    expect(formatTimeRemainingThai(at(13 * 24), now)).toBe("เหลือ 13 วัน");
   });
 });

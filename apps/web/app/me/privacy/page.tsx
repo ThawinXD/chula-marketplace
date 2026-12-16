@@ -5,7 +5,7 @@ import { AccountShell } from "@/components/account/account-nav";
 import { PrivacyClient } from "@/components/account/privacy-client";
 import { requireAuth } from "@/lib/auth";
 import { getSafeMeta } from "@/lib/cached-data";
-import PrivacyLoading from "./loading";
+import { PrivacySkeleton } from "./loading";
 
 export const metadata: Metadata = {
   title: "ข้อมูลและความเป็นส่วนตัว",
@@ -38,7 +38,7 @@ async function PrivacyContent({
 export default function PrivacyPage(props: PageProps<"/me/privacy">) {
   return (
     <AccountShell appBarTitle="ข้อมูลและความเป็นส่วนตัว" appBarBackHref="/me">
-      <Suspense fallback={<PrivacyLoading />}>
+      <Suspense fallback={<PrivacySkeleton />}>
         <PrivacyContent searchParams={props.searchParams} />
       </Suspense>
     </AccountShell>

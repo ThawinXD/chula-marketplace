@@ -104,6 +104,27 @@ export function formatUpdatedAgoThai(iso: string, now: Date = new Date()): strin
   return `อัปเดตล่าสุด ${formatThaiShortDate(iso)}`;
 }
 
+/**
+ * The time left until `targetIso` as a bare duration ("13 วัน", "2 วัน 5 ชม.", "6 ชม."), for
+ * text that already has its own lead-in such as "หมดอายุใน". Under 3 days the hours are shown
+ * too, because that is when the countdown matters. Returns null once the time has passed.
+ */
+export function formatDurationUntilThai(targetIso: string, now: Date = new Date()): string | null {
+  const d = new Date(targetIso);
+  if (Number.isNaN(d.getTime())) return null;
+  const diffMs = d.getTime() - now.getTime();
+  if (diffMs <= 0) return null;
+  const hours = Math.ceil(diffMs / 3_600_000);
+  if (hours < 24) return `${hours} ชม.`;
+  if (hours < 72) {
+    const days = Math.floor(hours / 24);
+    const rest = hours % 24;
+    return rest === 0 ? `${days} วัน` : `${days} วัน ${rest} ชม.`;
+  }
+  return `${Math.ceil(hours / 24)} วัน`;
+}
+
+/** A standalone countdown ("เหลือ 13 วัน"); use `formatDurationUntilThai` after a lead-in word. */
 export function formatTimeRemainingThai(targetIso: string, now: Date = new Date()): string {
   const d = new Date(targetIso);
   if (Number.isNaN(d.getTime())) return "";
@@ -113,6 +134,16 @@ export function formatTimeRemainingThai(targetIso: string, now: Date = new Date(
   if (hours < 24) return `เหลือ ${hours} ชม.`;
   const days = Math.ceil(hours / 24);
   return `เหลือ ${days} วัน`;
+}
+
+/** "หมดอายุใน 13 วัน", or "หมดเวลาแล้ว" once passed: a lead-in plus `formatDurationUntilThai`. */
+export function formatTimeUntilThai(
+  leadIn: string,
+  targetIso: string,
+  now: Date = new Date(),
+): string {
+  const duration = formatDurationUntilThai(targetIso, now);
+  return duration ? `${leadIn} ${duration}` : "หมดเวลาแล้ว";
 }
 
 export function hoursFromRetryAfter(retryAfterSec?: number): number {

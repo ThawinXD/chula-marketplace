@@ -7,7 +7,7 @@ import { MyListingsClient } from "@/components/sell/my-listings-client";
 import { fetchMyItems, fetchMySales } from "@/lib/api-client";
 import { requireAuth } from "@/lib/auth";
 import { splitEnded } from "@/lib/sales-history";
-import MyListingsLoading from "./loading";
+import { MyListingsSkeleton } from "./loading";
 
 export const metadata: Metadata = {
   title: "ประกาศของฉัน",
@@ -72,7 +72,7 @@ async function MyListingsContent({
 export default function MyListingsPage(props: PageProps<"/me/listings">) {
   return (
     <AccountShell hideMobileHeader={false} showBottomNav>
-      <Suspense fallback={<MyListingsLoading />}>
+      <Suspense fallback={<MyListingsSkeleton />}>
         <MyListingsContent searchParams={props.searchParams} />
       </Suspense>
     </AccountShell>

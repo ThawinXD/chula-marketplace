@@ -1,6 +1,7 @@
+import { AccountShell } from "@/components/account/account-nav";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export default function ProfileLoading() {
+export function ProfileSkeleton() {
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -16,5 +17,16 @@ export default function ProfileLoading() {
         <Skeleton className="hidden h-56 w-full rounded-[16px] lg:block" />
       </div>
     </div>
+  );
+}
+
+// The route's instant loading state replaces the whole page, so it carries the page's shell:
+// without it the header and bottom nav vanish during navigation. The page's own Suspense uses the
+// skeleton alone, inside its shell.
+export default function ProfileLoading() {
+  return (
+    <AccountShell appBarTitle="แก้ไขโปรไฟล์" appBarBackHref="/me">
+      <ProfileSkeleton />
+    </AccountShell>
   );
 }

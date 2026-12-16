@@ -57,7 +57,8 @@ export function BrowseView({
   const summaryParts: string[] = [];
   if (filters.category) {
     const cat = meta.categories.find((c) => c.slug === filters.category);
-    if (cat) summaryParts.push(cat.nameTh);
+    // A category page's heading is already the category's name; don't repeat it in the summary.
+    if (cat && cat.nameTh !== heading) summaryParts.push(cat.nameTh);
   }
   if (filters.dorm) {
     const dorm = meta.dormBuildings.find((d) => d.slug === filters.dorm);
@@ -145,7 +146,8 @@ export function BrowseView({
             ) : (
               <>
                 <div className="min-w-0 flex flex-col">
-                  <h1 className="truncate text-[17px] leading-[26px] font-semibold text-text">
+                  {/* Wraps rather than truncating: the sort and filter buttons leave little room. */}
+                  <h1 className="line-clamp-2 text-[17px] leading-[26px] font-semibold text-text">
                     {searchUnavailable ? "ประกาศตามตัวกรองนี้" : heading}
                   </h1>
                   {!hasFilters ? <OfflineUpdatedLabel nowIso={nowIso} /> : null}
@@ -166,6 +168,7 @@ export function BrowseView({
               categories={meta.categories}
               dormBuildings={meta.dormBuildings}
               filters={filters}
+              skipCategory
               className="md:hidden"
             />
           ) : null}

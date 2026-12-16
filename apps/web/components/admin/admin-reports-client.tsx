@@ -61,7 +61,7 @@ import {
   formatRelativeThaiTime,
   formatThaiShortDate,
   formatThaiShortDateTime,
-  formatTimeRemainingThai,
+  formatTimeUntilThai,
 } from "@/lib/format";
 
 interface DecidedGroup {
@@ -487,7 +487,7 @@ export function AdminReportsClient({
                           </span>
                         ) : null}
                         {openDetail ? (
-                          <span>· หมดอายุ ({formatTimeRemainingThai(openDetail.expiresAt, nowDate)})</span>
+                          <span>· {formatTimeUntilThai("หมดอายุใน", openDetail.expiresAt, nowDate)}</span>
                         ) : null}
                       </p>
                     </div>

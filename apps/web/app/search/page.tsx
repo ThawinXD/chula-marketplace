@@ -14,7 +14,7 @@ import { fetchBrowseItems, isApiError } from "@/lib/api-client";
 import { getRequestClientContext } from "@/lib/auth";
 import { parseBrowseSearchParams, type ActiveFilters } from "@/lib/browse-query";
 import { getSafeMeta } from "@/lib/cached-data";
-import SearchLoading from "./loading";
+import { BrowseSkeleton } from "../browse/loading";
 
 export const metadata: Metadata = {
   title: "ค้นหาประกาศ",
@@ -143,7 +143,7 @@ export default function SearchPage(props: PageProps<"/search">) {
     <Suspense
       fallback={
         <MarketplaceShell>
-          <SearchLoading />
+          <BrowseSkeleton />
         </MarketplaceShell>
       }
     >

@@ -9,7 +9,7 @@ import { fetchBrowseItems } from "@/lib/api-client";
 import { getRequestClientContext } from "@/lib/auth";
 import { parseBrowseSearchParams, type ActiveFilters } from "@/lib/browse-query";
 import { getSafeMeta } from "@/lib/cached-data";
-import BrowseLoading from "./loading";
+import { BrowseSkeleton } from "./loading";
 
 export const metadata: Metadata = {
   title: "เลือกดูประกาศ",
@@ -73,7 +73,7 @@ async function BrowseResults({
 export default function BrowsePage(props: PageProps<"/browse">) {
   return (
     <MarketplaceShell>
-      <Suspense fallback={<BrowseLoading />}>
+      <Suspense fallback={<BrowseSkeleton />}>
         <BrowseResults searchParams={props.searchParams} />
       </Suspense>
     </MarketplaceShell>

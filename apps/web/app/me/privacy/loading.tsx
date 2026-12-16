@@ -1,6 +1,7 @@
+import { AccountShell } from "@/components/account/account-nav";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export default function PrivacyLoading() {
+export function PrivacySkeleton() {
   return (
     <div className="flex w-full max-w-[680px] flex-col gap-5">
       <div>
@@ -11,5 +12,16 @@ export default function PrivacyLoading() {
       <Skeleton className="h-36 w-full rounded-[16px]" />
       <Skeleton className="h-40 w-full rounded-[16px]" />
     </div>
+  );
+}
+
+// The route's instant loading state replaces the whole page, so it carries the page's shell:
+// without it the header and bottom nav vanish during navigation. The page's own Suspense uses the
+// skeleton alone, inside its shell.
+export default function PrivacyLoading() {
+  return (
+    <AccountShell appBarTitle="ข้อมูลและความเป็นส่วนตัว" appBarBackHref="/me">
+      <PrivacySkeleton />
+    </AccountShell>
   );
 }

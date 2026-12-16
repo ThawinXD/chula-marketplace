@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { MobileBannerSlot } from "@/components/layout/banner-placement";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Button } from "@/components/ui/button";
 import { Chip, chipClasses } from "@/components/ui/chip";
@@ -486,47 +487,51 @@ export function MobileSearchAndCategories({
 
   if (filters.q) {
     return (
-      <div className="border-b border-border bg-surface px-4 pb-[13px] pt-2 md:hidden">
-        <div className="flex items-center gap-2">
-          <Link
-            href={buildFilterHref({ ...filters, q: undefined, sort: undefined, page: 1 })}
-            aria-label="กลับ"
-            className="-ml-1.5 inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted transition-colors"
-          >
-            <ChevronLeft className="h-6 w-6" aria-hidden="true" />
-          </Link>
-          {searchInputBox}
-        </div>
+      <>
+        <div className="border-b border-border bg-surface px-4 pb-[13px] pt-2 md:hidden">
+          <div className="flex items-center gap-2">
+            <Link
+              href={buildFilterHref({ ...filters, q: undefined, sort: undefined, page: 1 })}
+              aria-label="กลับ"
+              className="-ml-1.5 inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted transition-colors"
+            >
+              <ChevronLeft className="h-6 w-6" aria-hidden="true" />
+            </Link>
+            {searchInputBox}
+          </div>
 
-        <div className="no-scrollbar -mx-4 mt-3 flex items-center gap-2 overflow-x-auto px-4">
-          <FilterTriggerPill
-            activeFilterCount={activeFilterCount}
-            disabled={isOffline}
-            onClick={() => !isOffline && setFilterOpen(true)}
+          <div className="no-scrollbar -mx-4 mt-3 flex items-center gap-2 overflow-x-auto px-4">
+            <FilterTriggerPill
+              activeFilterCount={activeFilterCount}
+              disabled={isOffline}
+              onClick={() => !isOffline && setFilterOpen(true)}
+            />
+            {!isOffline
+              ? activeChips.map((chip) => (
+                  <Link
+                    key={chip.key}
+                    href={chip.removeHref}
+                    className={chipClasses(true)}
+                  >
+                    <span className="sr-only">ลบตัวกรอง </span>
+                    <span>{chip.label}</span>
+                  </Link>
+                ))
+              : null}
+          </div>
+
+          <FilterSheet
+            open={filterOpen}
+            onClose={() => setFilterOpen(false)}
+            categories={categories}
+            dormBuildings={dormBuildings}
+            filters={filters}
+            totalResults={totalResults}
           />
-          {!isOffline
-            ? activeChips.map((chip) => (
-                <Link
-                  key={chip.key}
-                  href={chip.removeHref}
-                  className={chipClasses(true)}
-                >
-                  <span className="sr-only">ลบตัวกรอง </span>
-                  <span>{chip.label}</span>
-                </Link>
-              ))
-            : null}
         </div>
-
-        <FilterSheet
-          open={filterOpen}
-          onClose={() => setFilterOpen(false)}
-          categories={categories}
-          dormBuildings={dormBuildings}
-          filters={filters}
-          totalResults={totalResults}
-        />
-      </div>
+        {/* With a search term the site header is hidden on mobile, so this bar is the top bar. */}
+        <MobileBannerSlot />
+      </>
     );
   }
 
@@ -1073,18 +1078,23 @@ export function ActiveFilterChips({
   dormBuildings,
   filters,
   tagsOnly = false,
+  skipCategory = false,
   className = "",
 }: {
   categories: readonly Lookup[];
   dormBuildings: readonly Lookup[];
   filters: ActiveFilters;
   tagsOnly?: boolean;
+  /** Leave out the category chip where the category strip already shows it as selected. */
+  skipCategory?: boolean;
   className?: string;
 }) {
   const { isOffline } = useSiteStatus();
   if (isOffline) return null;
 
-  const chips = getFilterChipEntries(categories, dormBuildings, filters, tagsOnly);
+  const chips = getFilterChipEntries(categories, dormBuildings, filters, tagsOnly).filter(
+    (chip) => !(skipCategory && chip.key === "category"),
+  );
   if (chips.length === 0) return null;
 
   return (

@@ -5,7 +5,7 @@ import { AccountShell } from "@/components/account/account-nav";
 import { SessionsClient } from "@/components/account/sessions-client";
 import { fetchMySessions } from "@/lib/api-client";
 import { requireAuth } from "@/lib/auth";
-import SessionsLoading from "./loading";
+import { SessionsSkeleton } from "./loading";
 
 export const metadata: Metadata = {
   title: "อุปกรณ์ที่เข้าสู่ระบบ",
@@ -24,7 +24,7 @@ async function SessionsContent() {
 export default function SessionsPage() {
   return (
     <AccountShell appBarTitle="อุปกรณ์ที่เข้าสู่ระบบ" appBarBackHref="/me">
-      <Suspense fallback={<SessionsLoading />}>
+      <Suspense fallback={<SessionsSkeleton />}>
         <SessionsContent />
       </Suspense>
     </AccountShell>

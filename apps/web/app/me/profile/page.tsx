@@ -5,7 +5,7 @@ import { AccountShell } from "@/components/account/account-nav";
 import { ProfileForm } from "@/components/account/profile-form";
 import { requireAuth } from "@/lib/auth";
 import { getSafeMeta } from "@/lib/cached-data";
-import ProfileLoading from "./loading";
+import { ProfileSkeleton } from "./loading";
 
 export const metadata: Metadata = {
   title: "แก้ไขโปรไฟล์",
@@ -25,7 +25,7 @@ async function ProfileContent() {
 export default function ProfilePage() {
   return (
     <AccountShell appBarTitle="แก้ไขโปรไฟล์" appBarBackHref="/me">
-      <Suspense fallback={<ProfileLoading />}>
+      <Suspense fallback={<ProfileSkeleton />}>
         <ProfileContent />
       </Suspense>
     </AccountShell>

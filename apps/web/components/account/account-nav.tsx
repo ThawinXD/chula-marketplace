@@ -12,6 +12,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
 import { AppBar } from "@/components/layout/app-bar";
+import { MobileBannerSlot } from "@/components/layout/banner-placement";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
 import { clearHeaderProfile } from "@/lib/header-profile";
 
@@ -153,6 +154,7 @@ export function AccountShell({
           </div>
         </div>
       ) : null}
+      {!appBarTitle && mobileTopTitle ? <MobileBannerSlot /> : null}
 
       <div className="mx-auto w-full max-w-[1244px] px-4 pt-5 md:px-6 md:pt-7">
         <Suspense fallback={<div className="mb-5 hidden h-5 md:block" />}>

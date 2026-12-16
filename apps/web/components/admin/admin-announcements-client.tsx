@@ -36,7 +36,7 @@ import {
   clipThaiTitle,
   formatThaiShortDate,
   formatThaiShortDateTime,
-  formatTimeRemainingThai,
+  formatTimeUntilThai,
 } from "@/lib/format";
 
 export function AdminAnnouncementsClient({
@@ -273,9 +273,9 @@ export function AdminAnnouncementsClient({
                   </h2>
                   <p className="mt-0.5 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
                     {activeAnnouncement.phase === "LIVE"
-                      ? `แสดงใต้ส่วนหัวของทุกหน้า · หยุดเองใน${formatTimeRemainingThai(activeAnnouncement.endsAt, nowDate)}`
+                      ? `แสดงใต้ส่วนหัวของทุกหน้า · ${formatTimeUntilThai("หยุดเองในอีก", activeAnnouncement.endsAt, nowDate)}`
                       : activeAnnouncement.phase === "SCHEDULED"
-                        ? `จะเริ่มแสดงอัตโนมัติใน${formatTimeRemainingThai(activeAnnouncement.startsAt, nowDate)}`
+                        ? `${formatTimeUntilThai("จะเริ่มแสดงอัตโนมัติในอีก", activeAnnouncement.startsAt, nowDate)}`
                         : "ไม่แสดงในแถบใต้ส่วนหัวของหน้าเว็บแล้ว"}
                   </p>
                 </div>
