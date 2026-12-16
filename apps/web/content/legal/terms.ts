@@ -2,6 +2,11 @@ export interface LegalSection {
   id: string;
   heading: string;
   paragraphs: string[];
+  /**
+   * Label shown before the public contact email (NEXT_PUBLIC_CONTACT_EMAIL) after the paragraphs,
+   * e.g. "อีเมล". Omitted, or no address configured: no contact line.
+   */
+  contactLabel?: string;
 }
 
 export interface LegalContent {
@@ -91,6 +96,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
           "หากพบเนื้อหาที่ละเมิดสิทธิ์ ละเมิดข้อมูลส่วนบุคคล หรือขัดต่อกฎหมาย สามารถส่งคำขอลบเนื้อหาพร้อมระบุลิงก์ประกาศ เหตุผล และเอกสารอ้างอิงที่เกี่ยวข้องถึงทีมผู้ดูแลผ่านช่องทางติดต่อด้านล่าง",
           "เราจะบันทึกคำขอ ตรวจสอบ และดำเนินการลบหรือตอบกลับตามขั้นตอนที่กฎหมายกำหนดโดยไม่เปิดเผยข้อมูลส่วนบุคคลของผู้แจ้งต่อสาธารณะ",
         ],
+        contactLabel: "ส่งคำขอได้ที่อีเมล",
       },
       {
         id: "suspension",
@@ -120,6 +126,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "ข้อกำหนดนี้อยู่ภายใต้กฎหมายแห่งราชอาณาจักรไทย หากมีคำถามหรือต้องการแจ้งลบเนื้อหา โปรดติดต่อทีมผู้ดูแลตลาดหอ",
         ],
+        contactLabel: "อีเมล",
       },
     ],
     crossLink: {
@@ -198,6 +205,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "To request removal of unlawful, infringing, or privacy-violating content, contact the platform administrators with the listing URL, grounds, and supporting reference.",
         ],
+        contactLabel: "Send notices to",
       },
       {
         id: "suspension",
@@ -226,6 +234,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "These Terms are governed by the laws of Thailand. Please contact the Talad Hor administration team for questions or takedown notices.",
         ],
+        contactLabel: "Email",
       },
     ],
     crossLink: {

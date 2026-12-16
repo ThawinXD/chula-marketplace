@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PUBLIC_ENV } from "@/lib/public-env";
 
 export function SiteFooter() {
   return (
@@ -17,6 +18,15 @@ export function SiteFooter() {
           <Link href="/legal/terms#takedown" className="hover:text-primary transition-colors">
             แจ้งลบเนื้อหา
           </Link>
+          {PUBLIC_ENV.contactEmail ? (
+            <a
+              href={`mailto:${PUBLIC_ENV.contactEmail}`}
+              title={PUBLIC_ENV.contactEmail}
+              className="hover:text-primary transition-colors"
+            >
+              ติดต่อเรา
+            </a>
+          ) : null}
         </nav>
       </div>
     </footer>

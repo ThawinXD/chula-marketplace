@@ -94,6 +94,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "หากมีคำถามเกี่ยวกับข้อมูลส่วนบุคคลหรือการใช้สิทธิ์ตาม PDPA โปรดติดต่อทีมผู้ดูแลตลาดหอ",
         ],
+        contactLabel: "อีเมล",
       },
     ],
     crossLink: {
@@ -194,6 +195,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "Please reach out to the Talad Hor administration team with any privacy or PDPA requests.",
         ],
+        contactLabel: "Email",
       },
     ],
     crossLink: {
