@@ -1,6 +1,7 @@
 import type { BrowseResponse, ItemCard as ItemCardData, MetaResponse } from "@chula-marketplace/shared";
 import { AlertTriangle, Search } from "lucide-react";
 import Link from "next/link";
+import { RefreshOnReturn } from "@/components/listings/refresh-on-return";
 import { buttonClasses } from "@/components/ui/button";
 import {
   buildFilterHref,
@@ -76,6 +77,8 @@ export function BrowseView({
 
   return (
     <>
+      {/* Reloads the listings after 5+ minutes away from the tab, or when this cached copy is out of date */}
+      <RefreshOnReturn renderedAt={nowIso} />
       <MobileSearchAndCategories
         categories={meta.categories}
         dormBuildings={meta.dormBuildings}
