@@ -19,7 +19,12 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
-function useOverlayLock(
+/**
+ * Modal behaviour shared by the dialogs and the photo viewer: locks page scroll, focuses the
+ * panel's first focusable element, closes on Escape (when dismissible), keeps Tab inside the
+ * panel, and returns focus to whatever had it before.
+ */
+export function useOverlayLock(
   open: boolean,
   dismissible: boolean,
   onClose: () => void,

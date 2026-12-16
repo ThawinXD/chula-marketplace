@@ -2,8 +2,9 @@
 
 import type { ItemImageDetail } from "@chula-marketplace/shared";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ListingImage } from "@/components/ui/listing-image";
+import { PhotoViewer } from "./photo-viewer";
 
 export function PhotoGallery({
   images,
@@ -13,6 +14,15 @@ export function PhotoGallery({
   title: string;
 }) {
   const [index, setIndex] = useState(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const openButtonRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+
+  // Back on the photo after the viewer closes, even where a click doesn't focus a button (Safari).
+  useEffect(() => {
+    if (wasOpen.current && !viewerOpen) openButtonRef.current?.focus({ preventScroll: true });
+    wasOpen.current = viewerOpen;
+  }, [viewerOpen]);
   const safeImages = images.length > 0 ? images : [];
   const current = safeImages[index] ?? safeImages[0] ?? null;
 
@@ -34,6 +44,21 @@ export function PhotoGallery({
           priority
           className="h-full w-full"
         />
+
+        {/* Tap/click the photo for the full image view (Figma 2.13, 2.14) */}
+        {current ? (
+          <button
+            ref={openButtonRef}
+            type="button"
+            onClick={() => setViewerOpen(true)}
+            aria-label={
+              safeImages.length > 1
+                ? `ดูรูปเต็ม รูปที่ ${index + 1} จาก ${safeImages.length}`
+                : "ดูรูปเต็ม"
+            }
+            className="absolute inset-0 cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          />
+        ) : null}
 
         {safeImages.length > 1 ? (
           <>
@@ -88,6 +113,16 @@ export function PhotoGallery({
             </button>
           ))}
         </div>
+      ) : null}
+
+      {viewerOpen && safeImages.length > 0 ? (
+        <PhotoViewer
+          images={safeImages}
+          title={title}
+          index={index}
+          onIndexChange={setIndex}
+          onClose={() => setViewerOpen(false)}
+        />
       ) : null}
     </div>
   );
