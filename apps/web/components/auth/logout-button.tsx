@@ -11,11 +11,13 @@ export function LogoutButton({
   size = "sm",
   fullWidth = false,
   label = "ออกจากระบบ",
+  showIcon = true,
 }: {
   variant?: ButtonVariant;
   size?: ButtonSize;
   fullWidth?: boolean;
   label?: string;
+  showIcon?: boolean;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -39,7 +41,7 @@ export function LogoutButton({
       loading={loading}
       onClick={() => void handleLogout()}
     >
-      <LogOut className="h-4 w-4" aria-hidden="true" />
+      {showIcon ? <LogOut className="h-4 w-4" aria-hidden="true" /> : null}
       <span>{label}</span>
     </Button>
   );

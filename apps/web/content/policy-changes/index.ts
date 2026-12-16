@@ -1,7 +1,17 @@
+export type PolicyChangeIcon = "grid" | "message" | "share" | "shield" | "clock" | "lock";
+export type PolicyChangeTone = "success" | "info" | "primary";
+
+export interface PolicyChangeItem {
+  title: string;
+  description: string;
+  icon: PolicyChangeIcon;
+  tone: PolicyChangeTone;
+}
+
 export interface PolicyChangeSummary {
   version: string;
   dateLabel: string;
-  changes: string[];
+  changes: readonly PolicyChangeItem[];
 }
 
 export const POLICY_CHANGES_BY_VERSION: Readonly<Record<string, PolicyChangeSummary>> = {
@@ -9,8 +19,18 @@ export const POLICY_CHANGES_BY_VERSION: Readonly<Record<string, PolicyChangeSumm
     version: "2026-12",
     dateLabel: "4 ธ.ค. 2569",
     changes: [
-      "ปรับปรุงข้อกำหนดการใช้งานและประกาศความเป็นส่วนตัวฉบับเริ่มต้นสำหรับตลาดหอ",
-      "ระบุระยะเวลาเก็บข้อมูลประกาศ รูปสินค้า ช่องทางติดต่อ และบันทึกการใช้งานอย่างชัดเจน",
+      {
+        title: "กำหนดข้อตกลงการใช้งานฉบับเริ่มต้นสำหรับตลาดหอ",
+        description: "ซื้อขายกันเองในหอพักจุฬาฯ โดยไม่รับชำระเงินและไม่คิดค่าธรรมเนียม",
+        icon: "shield",
+        tone: "success",
+      },
+      {
+        title: "ระบุระยะเวลาเก็บข้อมูลและรูปสินค้าอย่างชัดเจน",
+        description: "รูปสินค้าและช่องทางติดต่อลบถาวรเมื่อประกาศสิ้นสุด บันทึกการใช้งานเก็บตามกฎหมาย",
+        icon: "clock",
+        tone: "info",
+      },
     ],
   },
 };
@@ -20,7 +40,14 @@ export function getPolicyChanges(version: string): PolicyChangeSummary {
     POLICY_CHANGES_BY_VERSION[version] ?? {
       version,
       dateLabel: version,
-      changes: ["อัปเดตข้อกำหนดการใช้งานและประกาศความเป็นส่วนตัวเป็นฉบับล่าสุด"],
+      changes: [
+        {
+          title: "ปรับปรุงข้อกำหนดการใช้งานและประกาศความเป็นส่วนตัว",
+          description: "อัปเดตเอกสารข้อตกลงเป็นฉบับล่าสุดเพื่อความชัดเจนในการใช้งาน",
+          icon: "shield",
+          tone: "success",
+        },
+      ],
     }
   );
 }
