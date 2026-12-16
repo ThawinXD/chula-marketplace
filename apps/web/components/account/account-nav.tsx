@@ -61,7 +61,7 @@ function AccountNavInner() {
   }
 
   return (
-    <nav aria-label="เมนูบัญชี" className="hidden w-[220px] shrink-0 flex-col gap-1 lg:w-[240px] md:flex">
+    <nav aria-label="เมนูบัญชี" className="hidden w-[220px] shrink-0 flex-col gap-1 lg:w-[260px] md:flex">
       {ACCOUNT_NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -156,14 +156,14 @@ export function AccountShell({
       ) : null}
       {!appBarTitle && mobileTopTitle ? <MobileBannerSlot /> : null}
 
-      <div className="mx-auto w-full max-w-[1244px] px-4 pt-5 md:px-6 md:pt-7">
+      <div className="mx-auto w-full max-w-[1152px] px-4 pt-5 md:px-6 md:pt-7">
         <Suspense fallback={<div className="mb-5 hidden h-5 md:block" />}>
-          <AccountBreadcrumbInner className="mb-5" />
+          <AccountBreadcrumbInner className="mb-5 md:mb-6" />
         </Suspense>
 
-        <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-10">
+        <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-8 lg:gap-12">
           <Suspense
-            fallback={<div className="hidden h-64 w-[220px] shrink-0 lg:w-[240px] md:block" />}
+            fallback={<div className="hidden h-64 w-[220px] shrink-0 lg:w-[260px] md:block" />}
           >
             <AccountNavInner />
           </Suspense>

@@ -16,10 +16,10 @@ export function SiteBanner() {
 
   if (maintenanceBanner) {
     return (
-      <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1244px] px-4 pt-3 md:px-6">
-        <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-4 py-3 text-[14px] leading-[22px] text-warning md:text-[15px] md:leading-[22px]">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <p className="flex-1 wrap-break-word font-medium">{maintenanceBanner}</p>
+      <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1292px] px-4 pt-3 md:px-6">
+        <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-3 py-3 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+          <p className="flex-1 wrap-break-word">{maintenanceBanner}</p>
         </div>
       </aside>
     );
@@ -27,10 +27,10 @@ export function SiteBanner() {
 
   if (isOffline) {
     return (
-      <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1244px] px-4 pt-3 md:px-6">
-        <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-4 py-3 text-[14px] leading-[22px] text-warning md:text-[15px] md:leading-[22px]">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <p className="flex-1 wrap-break-word font-medium">{OFFLINE_BANNER_COPY}</p>
+      <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1292px] px-4 pt-3 md:px-6">
+        <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-3 py-3 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+          <p className="flex-1 wrap-break-word">{OFFLINE_BANNER_COPY}</p>
         </div>
       </aside>
     );
@@ -42,25 +42,25 @@ export function SiteBanner() {
   const isInternalLink = Boolean(announcement.linkUrl?.startsWith("/"));
 
   return (
-    <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1244px] px-4 pt-3 md:px-6">
+    <aside aria-label="ประกาศจากทีม" className="mx-auto w-full max-w-[1292px] px-4 pt-3 md:px-6">
       <div
         className={[
-          "flex items-start gap-2.5 rounded-[12px] px-4 py-3 text-[14px] leading-[22px] md:text-[15px] md:leading-[22px]",
-          isWarning ? "bg-warning-soft text-warning" : "bg-info-soft text-info",
+          "flex items-start gap-2.5 rounded-[12px] px-3 py-3 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]",
+          isWarning ? "bg-warning-soft" : "bg-info-soft",
         ].join(" ")}
       >
         {isWarning ? (
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
         ) : (
-          <Megaphone className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <Megaphone className="h-5 w-5 shrink-0 text-info" aria-hidden="true" />
         )}
-        <p className="flex-1 wrap-break-word font-medium">
+        <p className="flex-1 wrap-break-word">
           {announcement.message}
           {announcement.linkUrl ? (
             <>
               {" "}
               {isInternalLink ? (
-                <Link href={announcement.linkUrl} className="underline underline-offset-2 font-semibold">
+                <Link href={announcement.linkUrl} className="font-medium text-info underline underline-offset-2">
                   อ่านเพิ่มเติม
                 </Link>
               ) : (
@@ -68,7 +68,7 @@ export function SiteBanner() {
                   href={announcement.linkUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="underline underline-offset-2 font-semibold"
+                  className="font-medium text-info underline underline-offset-2"
                 >
                   อ่านเพิ่มเติม
                 </a>

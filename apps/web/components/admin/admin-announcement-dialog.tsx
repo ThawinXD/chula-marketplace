@@ -300,11 +300,11 @@ export function AdminAnnouncementDialog({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+        <div className="flex items-center justify-end gap-3 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
             ยกเลิก
           </Button>
-          <Button type="submit" variant="primary" size="sm" loading={loading}>
+          <Button type="submit" variant="primary" loading={loading}>
             {isFutureSchedule ? "ตั้งเวลา" : "เผยแพร่ตอนนี้"}
           </Button>
         </div>

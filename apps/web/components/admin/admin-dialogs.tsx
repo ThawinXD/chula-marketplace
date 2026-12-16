@@ -231,13 +231,12 @@ export function AdminRemoveDialog({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+        <div className="flex items-center justify-end gap-3 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
             ยกเลิก
           </Button>
           <Button
             variant="danger"
-            size="sm"
             loading={loading}
             onClick={() =>
               onSubmit({
@@ -368,13 +367,12 @@ export function AdminLegalHoldDialog({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+        <div className="flex items-center justify-end gap-3 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
             ยกเลิก
           </Button>
           <Button
             variant="primary"
-            size="sm"
             loading={loading}
             onClick={() => onSubmit({ hold: true, reason })}
           >
@@ -507,13 +505,12 @@ export function AdminReleaseHoldDialog({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+        <div className="flex items-center justify-end gap-3 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
             ยกเลิก
           </Button>
           <Button
             variant={item.isEnded ? "danger" : "primary"}
-            size="sm"
             loading={loading}
             onClick={() => onSubmit({ hold: false, reason })}
           >
@@ -674,13 +671,12 @@ export function AdminBanUserDialog({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+        <div className="flex items-center justify-end gap-3 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
             ยกเลิก
           </Button>
           <Button
             variant="danger"
-            size="sm"
             loading={loading}
             onClick={() => onSubmit({ reason, legalHold })}
           >
@@ -787,13 +783,12 @@ export function AdminResetProfileDialog({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+        <div className="flex items-center justify-end gap-3 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
             ยกเลิก
           </Button>
           <Button
             variant="danger"
-            size="sm"
             loading={loading}
             onClick={() => onSubmit(reason)}
           >

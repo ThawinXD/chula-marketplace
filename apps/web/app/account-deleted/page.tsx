@@ -14,7 +14,7 @@ export default function AccountDeletedPage() {
   return (
     <div className="flex min-h-dvh flex-col bg-bg">
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex h-14 max-w-[1244px] items-center px-4 md:h-[73px] md:px-6">
+        <div className="mx-auto flex h-14 max-w-[1292px] items-center px-4 md:h-[73px] md:px-6">
           <Link href="/" className="inline-flex items-center gap-2">
             <BrandMark size={30} />
             <span className="text-[20px] leading-[30px] font-semibold text-text">ตลาดหอ</span>

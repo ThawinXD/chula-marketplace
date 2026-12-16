@@ -25,7 +25,7 @@ async function CachedLatestListings() {
           ดูทั้งหมด
         </Link>
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
         {data.items.slice(0, 4).map((item, idx) => (
           <ItemCard
             key={item.id}
@@ -43,7 +43,7 @@ async function CachedLatestListings() {
 export default function GlobalNotFound() {
   return (
     <MarketplaceShell>
-      <div className="mx-auto w-full max-w-[1244px] px-4 pt-8 md:px-6 md:pt-12">
+      <div className="mx-auto w-full max-w-[1292px] px-4 pt-8 md:px-6 md:pt-12">
         <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-[20px] border border-border bg-surface px-6 py-10 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-muted text-text-muted">
             <SearchX className="h-7 w-7" aria-hidden="true" />

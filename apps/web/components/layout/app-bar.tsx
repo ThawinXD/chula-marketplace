@@ -36,7 +36,7 @@ export function AppBar({ title, backHref, rightSlot, borderless = false }: AppBa
           .filter(Boolean)
           .join(" ")}
       >
-        <div className="flex h-14 items-center justify-between gap-2 px-2">
+        <div className="flex h-14 items-center justify-between gap-1 px-2">
           <button
             type="button"
             onClick={handleBack}
@@ -46,7 +46,7 @@ export function AppBar({ title, backHref, rightSlot, borderless = false }: AppBa
             <ChevronLeft className="h-6 w-6" />
           </button>
           {title ? (
-            <h1 className="flex-1 truncate text-center text-[17px] leading-[26px] font-semibold text-text">
+            <h1 className="flex-1 truncate text-left text-[17px] leading-[26px] font-semibold text-text">
               {title}
             </h1>
           ) : (

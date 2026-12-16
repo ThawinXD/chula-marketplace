@@ -87,7 +87,7 @@ export function BrowseView({
         totalResults={response.total}
       />
 
-      <div className="mx-auto flex w-full max-w-[1244px] gap-8 px-4 pt-4 md:px-6 md:pt-7">
+      <div className="mx-auto flex w-full max-w-[1292px] gap-8 px-4 pt-4 md:px-6 md:pt-7">
         <DesktopFilterSidebar
           categories={meta.categories}
           dormBuildings={meta.dormBuildings}
@@ -212,7 +212,7 @@ export function BrowseView({
 
           {response.items.length > 0 ? (
             <>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 md:gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 md:gap-6">
                 {response.items.map((item, idx) => (
                   <ItemCard
                     key={item.id}
@@ -346,7 +346,7 @@ export function BrowseView({
                   ดูทั้งหมด
                 </Link>
               </div>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
                 {otherDormItems.slice(0, 4).map((item, idx) => (
                   <ItemCard
                     key={item.id}

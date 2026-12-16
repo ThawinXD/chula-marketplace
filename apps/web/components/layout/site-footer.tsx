@@ -4,7 +4,7 @@ import { PUBLIC_ENV } from "@/lib/public-env";
 export function SiteFooter() {
   return (
     <footer className="mt-auto hidden border-t border-border bg-surface md:block">
-      <div className="mx-auto flex h-[71px] w-full max-w-[1244px] items-center justify-between gap-6 px-6 text-[15px] leading-[22px]">
+      <div className="mx-auto flex h-[71px] w-full max-w-[1292px] items-center justify-between gap-6 px-6 text-[15px] leading-[22px]">
         <p className="text-text-muted">
           © 2569 ตลาดหอ · ซื้อขายกันเองนอกแพลตฟอร์ม เราไม่รับชำระเงิน
         </p>

@@ -223,7 +223,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
         }
       />
 
-      <div className="mx-auto flex w-full max-w-[1244px] flex-col gap-2 md:gap-6 md:px-6 md:pt-6">
+      <div className="mx-auto flex w-full max-w-[1292px] flex-col gap-2 md:gap-6 md:px-6 md:pt-6">
         {/* Desktop breadcrumb */}
         <nav
           aria-label="ตำแหน่งหน้า"
@@ -368,7 +368,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
 
 function ItemDetailFallback() {
   return (
-    <div className="mx-auto grid w-full max-w-[1244px] grid-cols-1 gap-6 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_400px] md:px-6 lg:grid-cols-[minmax(0,760px)_444px]">
+    <div className="mx-auto grid w-full max-w-[1292px] grid-cols-1 gap-6 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_400px] md:px-6 lg:grid-cols-[minmax(0,760px)_444px]">
       <Skeleton className="aspect-[6/5] w-full rounded-[16px] md:aspect-[4/3]" />
       <div className="flex flex-col gap-4">
         <Skeleton className="h-52 w-full rounded-[16px]" />

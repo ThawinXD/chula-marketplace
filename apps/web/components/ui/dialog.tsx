@@ -288,7 +288,7 @@ export interface ConfirmDialogProps {
 
 /**
  * Centered confirmation dialog on both mobile and desktop:
- * Ghost cancel on the left, primary/danger action on the right.
+ * Outlined cancel on the left, primary/danger action on the right, both full size.
  */
 export function ConfirmDialog({
   open,
@@ -322,7 +322,7 @@ export function ConfirmDialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="w-full max-w-[380px] rounded-[20px] border border-border bg-surface p-6 shadow-xl focus:outline-none"
+        className="w-full max-w-[460px] rounded-[20px] border border-border bg-surface p-6 shadow-xl focus:outline-none"
       >
         <h2 id={titleId} className="text-[17px] leading-[26px] font-semibold text-text">
           {title}
@@ -334,11 +334,11 @@ export function ConfirmDialog({
           {description}
         </div>
         {secondaryAction ? <div className="mt-3">{secondaryAction}</div> : null}
-        <div className="mt-5 flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={loading}>
+        <div className="mt-5 flex items-center justify-end gap-3">
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
             {cancelLabel}
           </Button>
-          <Button variant={variant} size="sm" onClick={onConfirm} loading={loading}>
+          <Button variant={variant} onClick={onConfirm} loading={loading}>
             {confirmLabel}
           </Button>
         </div>

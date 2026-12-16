@@ -37,7 +37,8 @@ export function ItemCard({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-surface-muted">
+      {/* Square on mobile; on desktop the photo is a fixed 171px band whatever the card's width. */}
+      <div className="relative aspect-square w-full overflow-hidden bg-surface-muted md:aspect-auto md:h-[171px]">
         <ListingImage
           baseUrl={item.coverImageBaseUrl}
           alt={item.title}
@@ -58,7 +59,7 @@ export function ItemCard({
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 px-3 py-2.5">
-        <h3 className="line-clamp-2 min-h-[40px] wrap-anywhere text-[14px] leading-[20px] font-medium text-text group-hover:text-primary transition-colors md:min-h-[48px] md:text-[16px] md:leading-[24px]">
+        <h3 className="line-clamp-2 min-h-[40px] wrap-anywhere text-[14px] leading-[20px] font-medium text-text group-hover:text-primary transition-colors md:line-clamp-1 md:min-h-0 md:text-[16px] md:leading-[24px]">
           {item.title}
         </h3>
         <div className="mt-0.5 flex flex-col gap-1">

@@ -64,7 +64,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)]">
-      <div className="mx-auto flex h-[52px] w-full max-w-[1244px] items-center justify-between gap-4 px-4 md:h-[73px] md:px-6">
+      <div className="mx-auto flex h-[52px] w-full max-w-[1292px] items-center justify-between gap-4 px-4 md:h-[73px] md:px-6">
         <Link href="/" className="inline-flex shrink-0 items-center gap-2">
           <BrandMark size={32} />
           <span className="whitespace-nowrap text-[20px] leading-[30px] font-semibold text-text">ตลาดหอ</span>

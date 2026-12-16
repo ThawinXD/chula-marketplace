@@ -24,9 +24,9 @@ async function HomeContent() {
 
 function BrowseGridFallback() {
   return (
-    <div className="mx-auto w-full max-w-[1244px] px-4 pt-5 md:px-6 md:pt-7">
+    <div className="mx-auto w-full max-w-[1292px] px-4 pt-5 md:px-6 md:pt-7">
       <Skeleton className="mb-4 h-7 w-40" />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 md:gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 md:gap-6">
         {Array.from({ length: 8 }).map((_, i) => (
           <ItemCardSkeleton key={i} />
         ))}
