@@ -12,18 +12,27 @@ import {
   type Quota,
   type SellerItem,
 } from "@chula-marketplace/shared";
-import { AlertTriangle, CheckCircle2, Loader2, Plus, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  Clock,
+  Info,
+  Lock,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { editListingAction } from "@/app/items/[id]/edit/actions";
 import { publishListingAction } from "@/app/sell/actions";
 import { AppBar } from "@/components/layout/app-bar";
 import { useSiteStatus } from "@/components/layout/status-provider";
+import { ItemCard } from "@/components/listings/item-card";
 import { ShareButton } from "@/components/listings/share-button";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Chip } from "@/components/ui/chip";
 import { Dialog, Sheet } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { Select, type SelectOption } from "@/components/ui/select";
@@ -32,6 +41,7 @@ import { useToast } from "@/components/ui/toast";
 import {
   PHOTO_UPLOAD_COPY,
   SELL_FIELD_COPY,
+  SELL_FORM_COPY,
   sellBannerErrorCopy,
 } from "@/lib/copy/errors";
 import {
@@ -42,7 +52,9 @@ import {
   sellDraftKey,
   type ListingDraft,
 } from "@/lib/draft-storage";
+import { formatRelativeThaiTime, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
 import { LimitReachedCard } from "./limit-reached-card";
+import { ListingPreviewCard, type PreviewPhoto } from "./listing-preview-card";
 import { PhotoUploader, type PhotoTile } from "./photo-uploader";
 
 export interface ListingFormProps {
@@ -52,6 +64,8 @@ export interface ListingFormProps {
   profile: Profile;
   initialQuota: Quota;
   existingItem?: SellerItem;
+  /** Server time when the page rendered, for "หมดอายุใน N วัน" without a hydration mismatch. */
+  nowIso?: string;
 }
 
 type FieldErrorMap = Partial<
@@ -102,6 +116,7 @@ function ListingFormInner({
   profile,
   initialQuota,
   existingItem,
+  nowIso,
   draftKey,
   initialDraft,
 }: ListingFormProps & { draftKey: string; initialDraft: ListingDraft | null }) {
@@ -195,6 +210,7 @@ function ListingFormInner({
   const [stateConflict, setStateConflict] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [publishedItem, setPublishedItem] = useState<SellerItem | null>(null);
+  const [publishedNowIso, setPublishedNowIso] = useState<string | null>(null);
   const [limitReachedQuota, setLimitReachedQuota] = useState<Quota | null>(
     mode === "create" && initialQuota.live >= initialQuota.max ? initialQuota : null,
   );
@@ -259,7 +275,7 @@ function ListingFormInner({
       {
         value: "",
         label: "ไม่ระบุตึก",
-        description: "แสดงประกาศโดยไม่ระบุชื่อตึก",
+        description: SELL_FORM_COPY.noDormDescription,
       },
       ...meta.dormBuildings.map((d) => ({
         value: String(d.id),
@@ -276,41 +292,74 @@ function ListingFormInner({
       instagram.trim() !== (savedContacts?.instagram ?? "") ||
       facebook.trim() !== (savedContacts?.facebook ?? ""));
 
+  const predefinedTagSet = useMemo(
+    () =>
+      new Set(
+        meta.predefinedTags
+          .map((t) => normalizeTag(t))
+          .filter((t): t is string => Boolean(t)),
+      ),
+    [meta.predefinedTags],
+  );
+
   const showSaveContactsCheckbox =
     mode === "create" && (!hasSavedContacts || contactsDifferFromSaved);
 
-  function togglePredefinedTag(rawTag: string) {
-    const normalized = normalizeTag(rawTag);
-    if (!normalized) return;
-    setFieldErrors((prev) => ({ ...prev, tags: undefined }));
-    if (tags.includes(normalized)) {
-      setTags((prev) => prev.filter((t) => t !== normalized));
-    } else if (tags.length < LIMITS.tagsPerListing) {
-      setTags((prev) => [...prev, normalized]);
-    } else {
-      setFieldErrors((prev) => ({ ...prev, tags: SELL_FIELD_COPY.tags }));
+  /**
+   * Adds each piece of typed text as a tag (normalized: no leading #, lower-case English,
+   * duplicates count once). Shows the tags error at the limit or on an invalid piece.
+   */
+  function addTagsFromText(pieces: string[]) {
+    const next = [...tags];
+    let invalid = false;
+    for (const raw of pieces) {
+      if (raw.trim() === "") continue;
+      const normalized = normalizeTag(raw);
+      if (!normalized) {
+        invalid = true;
+        continue;
+      }
+      if (next.includes(normalized)) continue;
+      if (next.length >= LIMITS.tagsPerListing) {
+        invalid = true;
+        break;
+      }
+      next.push(normalized);
     }
+    if (next.length !== tags.length) setTags(next);
+    setFieldErrors((prev) => ({ ...prev, tags: invalid ? SELL_FIELD_COPY.tags : undefined }));
   }
 
-  function addCustomTag() {
-    const normalized = normalizeTag(customTag);
-    if (!normalized) {
-      if (customTag.trim() !== "") {
-        setFieldErrors((prev) => ({ ...prev, tags: SELL_FIELD_COPY.tags }));
-      }
+  function commitTagInput() {
+    if (customTag.trim() === "") return;
+    addTagsFromText([customTag]);
+    setCustomTag("");
+  }
+
+  function handleTagInputChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const value = e.target.value;
+    // A comma (typed or pasted) ends a tag, as Enter does; some mobile keyboards never send Enter.
+    if (/[,，]/.test(value)) {
+      const parts = value.split(/[,，]/);
+      const rest = parts.pop() ?? "";
+      addTagsFromText(parts);
+      setCustomTag(rest);
       return;
     }
-    if (tags.includes(normalized)) {
+    // Picking a suggested tag from the list (not typing it) adds it straight away.
+    const inputType = (e.nativeEvent as InputEvent).inputType as string | undefined;
+    const picked = normalizeTag(value);
+    if (
+      inputType !== "insertText" &&
+      !inputType?.startsWith("delete") &&
+      picked &&
+      predefinedTagSet.has(picked)
+    ) {
+      addTagsFromText([value]);
       setCustomTag("");
       return;
     }
-    if (tags.length >= LIMITS.tagsPerListing) {
-      setFieldErrors((prev) => ({ ...prev, tags: SELL_FIELD_COPY.tags }));
-      return;
-    }
-    setTags((prev) => [...prev, normalized]);
-    setCustomTag("");
-    setFieldErrors((prev) => ({ ...prev, tags: undefined }));
+    setCustomTag(value);
   }
 
   function scrollToFirstError(errors: FieldErrorMap) {
@@ -429,6 +478,9 @@ function ListingFormInner({
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
+      showToast(SELL_FORM_COPY.missingFields(Object.keys(nextErrors).length, mode === "edit"), {
+        tone: "alert",
+      });
       scrollToFirstError(nextErrors);
       return;
     }
@@ -467,6 +519,7 @@ function ListingFormInner({
 
         if (res.ok) {
           clearListingDraft(draftKey);
+          setPublishedNowIso(new Date().toISOString());
           setPublishedItem(res.item);
           return;
         }
@@ -582,42 +635,73 @@ function ListingFormInner({
     }
   }
 
+  const isEdit = mode === "edit";
+  const pageTitle = isEdit ? SELL_FORM_COPY.editTitle : SELL_FORM_COPY.createTitle;
+
+  function dormLookup(id: string | number | null | undefined) {
+    if (id === null || id === undefined || id === "") return null;
+    return meta.dormBuildings.find((d) => String(d.id) === String(id)) ?? null;
+  }
+
   if (limitReachedQuota) {
     return (
       <>
-        <AppBar title="ลงขายสินค้า" backHref="/" />
-        <div className="mx-auto w-full max-w-[720px] px-4 py-8 md:px-6 md:py-12">
-          <LimitReachedCard quota={limitReachedQuota} />
+        <AppBar title={SELL_FORM_COPY.createTitle} backHref="/" />
+        <div className={PAGE_CONTAINER_CLASS}>
+          <SellPageHeader
+            crumbs={[{ label: "หน้าแรก", href: "/" }]}
+            title={SELL_FORM_COPY.createTitle}
+            subtitle={SELL_FORM_COPY.createSubtitle}
+            pill={
+              <HeaderPill tone="warning" icon="info">
+                {SELL_FORM_COPY.quotaPill(limitReachedQuota.live, limitReachedQuota.max)}
+              </HeaderPill>
+            }
+          />
+          <div className="md:mt-10 md:flex md:justify-center">
+            <LimitReachedCard quota={limitReachedQuota} />
+          </div>
         </div>
       </>
     );
   }
 
-  // Published success panel (Figma 4.13) — swaps form in-place with no redirect
+  // Published success panel: replaces the form in place, with no redirect
   if (publishedItem) {
+    const publishedNow = new Date(publishedNowIso ?? publishedItem.publishedAt);
     return (
       <>
-        <AppBar title="ลงประกาศแล้ว" backHref="/" />
-        <div className="mx-auto w-full max-w-[520px] px-4 py-8 md:px-6 md:py-12">
-          <div className="flex flex-col items-center rounded-[20px] border border-border bg-surface p-6 text-center md:p-8">
+        <AppBar title={SELL_FORM_COPY.createTitle} backHref="/" />
+        <div className="mx-auto w-full max-w-[520px] px-4 pt-4 pb-10 md:px-6 md:py-12">
+          <div className="flex flex-col items-center gap-3.5 rounded-[16px] border border-border bg-surface px-5 py-6 text-center md:p-8">
             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success-soft text-success">
-              <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+              <Check className="h-7 w-7" aria-hidden="true" />
             </div>
-            <h1 className="mt-4 text-[20px] leading-[30px] font-semibold text-text">
-              ลงประกาศเรียบร้อยแล้ว
+            <h1 className="text-[20px] leading-[30px] font-semibold text-text">
+              {SELL_FORM_COPY.publishedTitle}
             </h1>
-            <p className="mt-1.5 text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-              “{publishedItem.title}” แสดงบนตลาดหอแล้ว 14 วัน
+            <p className="text-[15px] leading-[24px] text-text-muted">
+              {SELL_FORM_COPY.publishedSubtitle(
+                formatTimeUntilThai("หมดอายุใน", publishedItem.expiresAt, publishedNow),
+                formatThaiShortDate(publishedItem.expiresAt),
+              )}
             </p>
 
-            <div className="mt-6 flex w-full flex-col gap-2.5">
+            <ItemCard
+              item={publishedItem}
+              dorm={dormLookup(publishedItem.dormBuildingId)}
+              nowIso={publishedNow.toISOString()}
+              className="w-[171px] text-left md:w-[220px]"
+            />
+
+            <div className="flex w-full flex-col gap-3.5">
               <ShareButton
                 item={{
                   id: publishedItem.id,
                   title: publishedItem.title,
                   priceThb: publishedItem.priceThb,
                 }}
-                label="แชร์ประกาศนี้"
+                label="แชร์ประกาศ"
                 variant="primary"
                 size="lg"
                 fullWidth
@@ -642,337 +726,380 @@ function ListingFormInner({
   }
 
   const returnPath =
-    mode === "edit" && existingItem ? `/items/${existingItem.id}/edit` : "/sell";
+    isEdit && existingItem ? `/items/${existingItem.id}/edit` : "/sell";
+
+  const editUntilLabel =
+    isEdit && existingItem && nowIso
+      ? formatTimeUntilThai("หมดอายุใน", existingItem.expiresAt, new Date(nowIso))
+      : null;
+  const mobileNotice = isEdit
+    ? editUntilLabel
+      ? SELL_FORM_COPY.editExpiryNotice(editUntilLabel)
+      : null
+    : SELL_FORM_COPY.quotaNotice(initialQuota.live, initialQuota.max);
+
+  const previewPrice = /^\d+$/.test(priceText.trim())
+    ? Number.parseInt(priceText.trim(), 10)
+    : null;
+  const coverTile = tiles[0];
+  const previewPhoto: PreviewPhoto = !coverTile
+    ? null
+    : coverTile.kind === "existing"
+      ? { kind: "stored", baseUrl: coverTile.baseUrl }
+      : coverTile.previewUrl
+        ? { kind: "local", url: coverTile.previewUrl }
+        : null;
+  const previewTime =
+    isEdit && existingItem && nowIso
+      ? formatRelativeThaiTime(existingItem.publishedAt, new Date(nowIso))
+      : SELL_FORM_COPY.previewJustPosted;
+
+  const dormFromProfile =
+    !isEdit &&
+    profile.defaultDormBuildingId !== null &&
+    profile.defaultDormBuildingId !== undefined &&
+    dormBuildingId === String(profile.defaultDormBuildingId);
+  const showPrefilledContacts = !isEdit && hasSavedContacts && !contactsDifferFromSaved;
+
+  function cancelEditing() {
+    clearListingDraft(draftKey);
+    router.push("/me/listings");
+  }
 
   return (
     <>
-      <AppBar title={mode === "edit" ? "แก้ไขประกาศ" : "ลงขายสินค้า"} backHref="/me/listings" />
+      <AppBar title={pageTitle} backHref="/me/listings" />
 
-      <div className="mx-auto w-full max-w-[760px] px-4 pt-5 md:px-6 md:pt-8">
-        <div className="mb-5 hidden items-baseline justify-between md:flex">
-          <div>
-            <h1 className="text-[26px] leading-[36px] font-bold text-text">
-              {mode === "edit" ? "แก้ไขประกาศ" : "ลงขายสินค้า"}
-            </h1>
-            <p className="mt-0.5 text-[15px] leading-[22px] text-text-muted">
-              {mode === "edit"
-                ? "การแก้ไขจะไม่เปลี่ยนวันหมดอายุของประกาศ"
-                : `ประกาศแสดงผล 14 วัน · กำลังแสดงอยู่ ${initialQuota.live} / ${initialQuota.max} รายการ`}
-            </p>
-          </div>
-        </div>
+      <div className={PAGE_CONTAINER_CLASS}>
+        <SellPageHeader
+          crumbs={
+            isEdit
+              ? [{ label: "ประกาศของฉัน", href: "/me/listings" }]
+              : [{ label: "หน้าแรก", href: "/" }]
+          }
+          title={pageTitle}
+          subtitle={
+            isEdit
+              ? editUntilLabel
+                ? SELL_FORM_COPY.editExpiryNotice(editUntilLabel)
+                : null
+              : SELL_FORM_COPY.createSubtitle
+          }
+          pill={
+            isEdit ? (
+              editUntilLabel ? (
+                <HeaderPill tone="neutral" icon="clock">
+                  {editUntilLabel}
+                </HeaderPill>
+              ) : null
+            ) : (
+              <HeaderPill tone="info" icon="info">
+                {SELL_FORM_COPY.quotaPill(initialQuota.live, initialQuota.max)}
+              </HeaderPill>
+            )
+          }
+        />
 
-        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="flex flex-col gap-6">
-          {/* Section 1: Photos */}
-          <section
-            id="field-images"
-            className="rounded-[16px] border border-border bg-surface p-5"
+        {mobileNotice ? (
+          <div
+            data-testid="sell-mobile-notice"
+            className="mb-5 flex items-start gap-2.5 rounded-[12px] bg-info-soft p-3 md:hidden"
           >
-            <PhotoUploader
-              tiles={tiles}
-              onChange={setTiles}
-              error={fieldErrors.images}
-              disabled={submitting || isOffline}
-              onSessionExpired={() => setSessionExpiredOpen(true)}
-            />
-          </section>
+            <Info className="h-5 w-5 shrink-0 text-info" aria-hidden="true" />
+            <p className="text-[13px] leading-[20px] text-text">{mobileNotice}</p>
+          </div>
+        ) : null}
 
-          {/* Section 2: Details */}
-          <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-            <h2 className="text-[16px] leading-[24px] font-semibold text-text md:text-[17px] md:leading-[26px]">
-              รายละเอียดสินค้า
-            </h2>
-
-            <div id="field-title">
-              <TextField
-                id="input-title"
-                label="ชื่อสินค้า"
-                requiredMark
-                value={title}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  setFieldErrors((prev) => ({ ...prev, title: undefined }));
-                }}
-                placeholder="เช่น พัดลมตั้งพื้น Hatari 16 นิ้ว ใช้งานได้ปกติ"
-                counter={`${codePointLength(title)} / ${LIMITS.titleChars.max}`}
-                error={fieldErrors.title}
-                disabled={submitting}
+        <div className="md:mt-6 md:grid md:grid-cols-[minmax(0,1fr)_340px] md:items-start md:gap-8">
+          <form onSubmit={(e) => void handleSubmit(e)} noValidate className="flex flex-col gap-5">
+            {/* Photos */}
+            <section id="field-images" className={SECTION_CLASS}>
+              <PhotoUploader
+                tiles={tiles}
+                onChange={setTiles}
+                error={fieldErrors.images}
+                disabled={submitting || isOffline}
+                onSessionExpired={() => setSessionExpiredOpen(true)}
+                mode={mode}
               />
-            </div>
+            </section>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div id="field-priceThb">
+            {/* Listing details */}
+            <section className={`${SECTION_CLASS} gap-5 md:gap-4`}>
+              <h2 className="hidden text-[17px] leading-[26px] font-semibold text-text md:block">
+                ข้อมูลสินค้า
+              </h2>
+
+              <div id="field-title">
                 <TextField
-                  id="input-price"
-                  label="ราคา"
-                  requiredMark
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={LIMITS.priceThb.max}
-                  prefixText="฿"
-                  suffixText="บาท"
-                  value={priceText}
+                  id="input-title"
+                  label="ชื่อสินค้า"
+                  value={title}
                   onChange={(e) => {
-                    setPriceText(e.target.value);
-                    setFieldErrors((prev) => ({ ...prev, priceThb: undefined }));
+                    setTitle(e.target.value);
+                    setFieldErrors((prev) => ({ ...prev, title: undefined }));
                   }}
-                  placeholder="0 ถ้าให้ฟรี"
-                  helperText="ใส่จำนวนเต็ม 0–1,000,000 บาท"
-                  error={fieldErrors.priceThb}
+                  placeholder="เช่น พัดลมตั้งพื้น Hatari 16 นิ้ว ใช้งานได้ปกติ"
+                  helperText={`${codePointLength(title)}/${LIMITS.titleChars.max}`}
+                  error={fieldErrors.title}
                   disabled={submitting}
                 />
               </div>
 
-              <div id="field-categoryId">
-                <Select
-                  id="input-category"
-                  label="หมวดหมู่"
-                  requiredMark
-                  placeholder="เลือกหมวดหมู่"
-                  sheetTitle="เลือกหมวดหมู่"
-                  value={categoryId}
-                  onChange={(val) => {
-                    setCategoryId(val);
-                    setFieldErrors((prev) => ({ ...prev, categoryId: undefined }));
+              <div className="grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-3 md:gap-4">
+                <div id="field-priceThb" className="col-span-2 md:col-span-1">
+                  <TextField
+                    id="input-price"
+                    label="ราคา (บาท)"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={LIMITS.priceThb.max}
+                    value={priceText}
+                    onChange={(e) => {
+                      setPriceText(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, priceThb: undefined }));
+                    }}
+                    placeholder="0 ถ้าให้ฟรี"
+                    error={fieldErrors.priceThb}
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div id="field-categoryId" className="min-w-0">
+                  <Select
+                    id="input-category"
+                    label="หมวดหมู่"
+                    placeholder="เลือกหมวดหมู่"
+                    sheetTitle="เลือกหมวดหมู่"
+                    flatSheet
+                    value={categoryId}
+                    onChange={(val) => {
+                      setCategoryId(val);
+                      setFieldErrors((prev) => ({ ...prev, categoryId: undefined }));
+                    }}
+                    options={categoryOptions}
+                    error={fieldErrors.categoryId}
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Select
+                    id="input-dorm"
+                    label="ตึก (ไม่บังคับ)"
+                    placeholder="ไม่ระบุตึก"
+                    sheetTitle="เลือกตึก"
+                    sheetSubtitle="ไม่บังคับ"
+                    flatSheet
+                    value={dormBuildingId}
+                    onChange={setDormBuildingId}
+                    options={dormOptions}
+                    disabled={submitting}
+                  />
+                  {dormFromProfile ? (
+                    <p className="hidden text-[15px] leading-[22px] text-text-muted md:block">
+                      {SELL_FORM_COPY.dormFromProfile}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              <div id="field-description">
+                <TextareaField
+                  id="input-description"
+                  label="รายละเอียด"
+                  rows={4}
+                  value={description}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    setFieldErrors((prev) => ({ ...prev, description: undefined }));
                   }}
-                  options={categoryOptions}
-                  error={fieldErrors.categoryId}
+                  placeholder="สภาพสินค้า ระยะเวลาที่ใช้งาน ตำหนิ หรือเงื่อนไขการนัดรับ"
+                  helperText={`${codePointLength(description)}/${LIMITS.descriptionMaxChars}`}
+                  error={fieldErrors.description}
                   disabled={submitting}
                 />
               </div>
-            </div>
 
-            <Select
-              id="input-dorm"
-              label="ตึก (ไม่บังคับ)"
-              placeholder="ไม่ระบุตึก"
-              sheetTitle="เลือกตึก"
-              value={dormBuildingId}
-              onChange={setDormBuildingId}
-              options={dormOptions}
-              disabled={submitting}
-            />
-
-            <div id="field-description">
-              <TextareaField
-                id="input-description"
-                label="รายละเอียดเพิ่มเติม"
-                rows={4}
-                value={description}
-                onChange={(e) => {
-                  setDescription(e.target.value);
-                  setFieldErrors((prev) => ({ ...prev, description: undefined }));
-                }}
-                placeholder="สภาพสินค้า ระยะเวลาที่ใช้งาน ตำหนิ หรือเงื่อนไขการนัดรับ"
-                counter={`${codePointLength(description)} / ${LIMITS.descriptionMaxChars}`}
-                error={fieldErrors.description}
-                disabled={submitting}
-              />
-            </div>
-
-            {/* Tags */}
-            <div id="field-tags" className="flex flex-col gap-2">
-              <div className="flex items-baseline justify-between">
-                <span className="text-[13px] leading-[18px] font-medium text-text md:text-[15px] md:leading-[22px]">
-                  แท็ก (ไม่บังคับ)
-                </span>
-                <span className="text-[12px] leading-[18px] text-text-subtle md:text-[15px] md:leading-[22px]">
-                  {tags.length} / {LIMITS.tagsPerListing} แท็ก
-                </span>
-              </div>
-
-              {meta.predefinedTags.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {meta.predefinedTags.map((tag) => {
-                    const norm = normalizeTag(tag) ?? tag;
-                    return (
-                      <Chip
-                        key={tag}
-                        selected={tags.includes(norm)}
-                        disabled={submitting}
-                        onClick={() => togglePredefinedTag(tag)}
-                      >
-                        #{norm}
-                      </Chip>
-                    );
-                  })}
-                </div>
-              ) : null}
-
-              {tags.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex h-8 items-center gap-1 rounded-full bg-primary-soft px-3 text-[13px] font-medium text-primary md:h-9 md:text-[15px] md:leading-[22px]"
-                    >
-                      <span>#{tag}</span>
-                      <button
-                        type="button"
-                        onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
-                        aria-label={`ลบแท็ก ${tag}`}
-                        className="hover:text-danger cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
+              {/* Tags: type and press Enter (or a comma); suggestions come from the datalist */}
+              <div id="field-tags" className="flex flex-col gap-2">
+                <TextField
+                  id="input-tags"
+                  label={SELL_FORM_COPY.tagsLabel}
                   value={customTag}
-                  disabled={submitting || tags.length >= LIMITS.tagsPerListing}
-                  onChange={(e) => setCustomTag(e.target.value)}
+                  onChange={handleTagInputChange}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      addCustomTag();
+                      commitTagInput();
                     }
                   }}
-                  placeholder="เพิ่มแท็กเอง เช่น ส่งต่อหอพุดตาน"
-                  aria-label="เพิ่มแท็กเอง"
-                  className="h-11 flex-1 rounded-[12px] border border-border bg-surface px-3.5 text-[14px] text-text placeholder:text-text-subtle focus:border-primary focus:outline-none disabled:bg-surface-muted disabled:opacity-60 md:text-[15px] md:leading-[24px]"
+                  onBlur={commitTagInput}
+                  list="sell-tag-suggestions"
+                  enterKeyHint="enter"
+                  autoComplete="off"
+                  placeholder={SELL_FORM_COPY.tagsPlaceholder}
+                  error={fieldErrors.tags}
+                  disabled={submitting || tags.length >= LIMITS.tagsPerListing}
                 />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-11 px-4"
-                  disabled={submitting || !customTag.trim() || tags.length >= LIMITS.tagsPerListing}
-                  onClick={addCustomTag}
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>เพิ่ม</span>
-                </Button>
+                <datalist id="sell-tag-suggestions">
+                  {[...predefinedTagSet]
+                    .filter((t) => !tags.includes(t))
+                    .map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                </datalist>
+                {tags.length > 0 ? (
+                  <ul className="flex flex-wrap gap-2" aria-label="แท็กที่ใส่แล้ว">
+                    {tags.map((tag) => (
+                      <li
+                        key={tag}
+                        className="inline-flex h-[34px] items-center gap-1.5 rounded-full border border-primary bg-primary-soft pr-2.5 pl-3.5 text-[13px] leading-[18px] font-medium text-primary md:h-8 md:rounded-[14px] md:border-transparent md:pr-2 md:pl-2.5 md:text-[15px] md:leading-[22px]"
+                      >
+                        <span>#{tag}</span>
+                        <button
+                          type="button"
+                          onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
+                          disabled={submitting}
+                          aria-label={`ลบแท็ก ${tag}`}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-primary/10 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
-              {fieldErrors.tags ? (
+            </section>
+
+            {/* Contact links */}
+            <section id="field-contactLinks" className={`${SECTION_CLASS} gap-3 md:gap-4`}>
+              <div>
+                <h2 className="text-[17px] leading-[26px] font-semibold text-text">ช่องทางติดต่อ</h2>
+                <p className="mt-1.5 text-[13px] leading-[20px] text-text-muted md:mt-0.5 md:text-[15px] md:leading-[22px]">
+                  {SELL_FORM_COPY.contactsSubtitle}
+                </p>
+              </div>
+
+              {fieldErrors.contactLinks ? (
                 <p role="alert" className="text-[13px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]">
-                  {fieldErrors.tags}
+                  {fieldErrors.contactLinks}
                 </p>
               ) : null}
-            </div>
-          </section>
 
-          {/* Section 3: Contact links */}
-          <section
-            id="field-contactLinks"
-            className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5"
-          >
-            <div>
-              <h2 className="text-[16px] leading-[24px] font-semibold text-text md:text-[17px] md:leading-[26px]">
-                ช่องทางติดต่อ <span className="text-danger">*</span>
-              </h2>
-              <p className="mt-0.5 text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
-                {mode === "create" && hasSavedContacts
-                  ? "กรอกจากช่องทางที่บันทึกไว้ · แสดงเฉพาะสมาชิกที่กดดูและจะถูกลบเมื่อประกาศสิ้นสุด"
-                  : "ใส่อย่างน้อย 1 ช่องทาง แสดงเฉพาะสมาชิกที่กดดูและจะถูกลบเมื่อประกาศสิ้นสุด"}
-              </p>
-            </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3 md:gap-4">
+                <div id="field-line" className="min-w-0">
+                  <TextField
+                    id="input-line"
+                    label="LINE ID"
+                    value={line}
+                    onChange={(e) => {
+                      setLine(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, contactLinks: undefined, line: undefined }));
+                    }}
+                    placeholder="LINE ID หรือลิงก์ line.me"
+                    error={fieldErrors.line}
+                    disabled={submitting}
+                  />
+                </div>
 
-            {fieldErrors.contactLinks ? (
-              <p role="alert" className="text-[13px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]">
-                {fieldErrors.contactLinks}
-              </p>
-            ) : null}
-
-            <div id="field-line">
-              <TextField
-                id="input-line"
-                label="LINE"
-                value={line}
-                onChange={(e) => {
-                  setLine(e.target.value);
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    contactLinks: undefined,
-                    line: undefined,
-                  }));
-                }}
-                placeholder="LINE ID หรือ https://line.me/ti/p/~..."
-                error={fieldErrors.line}
-                disabled={submitting}
-              />
-            </div>
-
-            <div id="field-instagram">
-              <TextField
-                id="input-instagram"
-                label="Instagram"
-                value={instagram}
-                onChange={(e) => {
-                  setInstagram(e.target.value);
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    contactLinks: undefined,
-                    instagram: undefined,
-                  }));
-                }}
-                placeholder="@username หรือ https://instagram.com/..."
-                error={fieldErrors.instagram}
-                disabled={submitting}
-              />
-            </div>
-
-            <div id="field-facebook">
-              <TextField
-                id="input-facebook"
-                label="Facebook"
-                value={facebook}
-                onChange={(e) => {
-                  setFacebook(e.target.value);
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    contactLinks: undefined,
-                    facebook: undefined,
-                  }));
-                }}
-                placeholder="https://facebook.com/... หรือ https://m.me/..."
-                error={fieldErrors.facebook}
-                disabled={submitting}
-              />
-            </div>
-
-            {showSaveContactsCheckbox ? (
-              <Checkbox
-                id="save-contacts-default"
-                checked={saveContactsAsDefault}
-                onChange={setSaveContactsAsDefault}
-                disabled={submitting}
-                label={
-                  hasSavedContacts
-                    ? "อัปเดตช่องทางที่บันทึกไว้ด้วย"
-                    : "จำช่องทางติดต่อนี้ไว้ใช้ครั้งหน้า"
-                }
-                description="ระบบจะเก็บไว้เฉพาะบัญชีของคุณเพื่อช่วยกรอกในครั้งต่อไป และลบออกได้ทุกเมื่อ"
-              />
-            ) : null}
-          </section>
-
-          {/* Section 4: Visibility ack (create only) & Submit */}
-          <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-            {mode === "create" ? (
-              <div id="field-contactVisibilityAck">
-                <Checkbox
-                  id="contact-visibility-ack"
-                  checked={contactVisibilityAck}
-                  onChange={(checked) => {
-                    setContactVisibilityAck(checked);
-                    if (checked) {
+                <div id="field-instagram" className="min-w-0">
+                  <TextField
+                    id="input-instagram"
+                    label="Instagram"
+                    value={instagram}
+                    onChange={(e) => {
+                      setInstagram(e.target.value);
                       setFieldErrors((prev) => ({
                         ...prev,
-                        contactVisibilityAck: undefined,
+                        contactLinks: undefined,
+                        instagram: undefined,
                       }));
-                    }
-                  }}
-                  disabled={submitting}
-                  error={fieldErrors.contactVisibilityAck}
-                  label="รับทราบว่าสมาชิกที่เข้าสู่ระบบสามารถกดดูช่องทางติดต่อนี้ได้ตลอดระยะเวลาที่ประกาศแสดงอยู่"
-                />
+                    }}
+                    placeholder="@username"
+                    error={fieldErrors.instagram}
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div id="field-facebook" className="min-w-0">
+                  <TextField
+                    id="input-facebook"
+                    label="Facebook (ลิงก์โปรไฟล์)"
+                    value={facebook}
+                    onChange={(e) => {
+                      setFacebook(e.target.value);
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        contactLinks: undefined,
+                        facebook: undefined,
+                      }));
+                    }}
+                    placeholder="https://facebook.com/..."
+                    error={fieldErrors.facebook}
+                    disabled={submitting}
+                  />
+                </div>
               </div>
-            ) : null}
+
+              {showPrefilledContacts ? (
+                <p className="flex flex-wrap items-center gap-1.5 text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+                  <Check className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                  <span>{SELL_FORM_COPY.prefilledContacts}</span>
+                  <span aria-hidden="true" className="text-text-subtle">
+                    ·
+                  </span>
+                  <Link href="/me/profile" className="text-primary hover:underline">
+                    จัดการในโปรไฟล์
+                  </Link>
+                </p>
+              ) : null}
+
+              {showSaveContactsCheckbox ? (
+                <div className="pt-1">
+                  <Checkbox
+                    id="save-contacts-default"
+                    checked={saveContactsAsDefault}
+                    onChange={setSaveContactsAsDefault}
+                    disabled={submitting}
+                    label={
+                      hasSavedContacts
+                        ? SELL_FORM_COPY.updateSavedContacts
+                        : SELL_FORM_COPY.rememberContacts
+                    }
+                    description={SELL_FORM_COPY.rememberContactsDescription}
+                  />
+                </div>
+              ) : null}
+
+              {mode === "create" ? (
+                <div
+                  id="field-contactVisibilityAck"
+                  className={[
+                    "mt-2 rounded-[12px] border bg-surface p-3 md:mt-0 md:bg-surface-muted md:px-3.5",
+                    fieldErrors.contactVisibilityAck
+                      ? "border-danger"
+                      : "border-border md:border-transparent",
+                  ].join(" ")}
+                >
+                  <Checkbox
+                    id="contact-visibility-ack"
+                    checked={contactVisibilityAck}
+                    onChange={(checked) => {
+                      setContactVisibilityAck(checked);
+                      if (checked) {
+                        setFieldErrors((prev) => ({ ...prev, contactVisibilityAck: undefined }));
+                      }
+                    }}
+                    disabled={submitting}
+                    error={fieldErrors.contactVisibilityAck}
+                    label={SELL_FORM_COPY.contactAck}
+                  />
+                </div>
+              ) : null}
+            </section>
 
             {bannerError ? (
               <div
@@ -984,71 +1111,244 @@ function ListingFormInner({
                   <p>{bannerError}</p>
                 </div>
                 {stateConflict ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => router.refresh()}
-                  >
+                  <Button variant="secondary" size="sm" onClick={() => router.refresh()}>
                     รีเฟรช
                   </Button>
                 ) : null}
               </div>
             ) : null}
 
-            <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-              <Button
-                variant="secondary"
-                size="lg"
-                disabled={submitting}
-                onClick={() => {
-                  clearListingDraft(draftKey);
-                  router.push("/me/listings");
-                }}
+            {/* Actions: buttons on the right and the note on the left on desktop */}
+            <div className="flex flex-col gap-4 md:flex-row-reverse md:items-center md:justify-between">
+              <div className="flex flex-col gap-2 md:flex-row-reverse md:gap-2.5">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  className="md:w-auto"
+                  loading={submitting}
+                  disabled={isOffline}
+                >
+                  {submitting
+                    ? isEdit
+                      ? SELL_FORM_COPY.savingTitle
+                      : SELL_FORM_COPY.publishingTitle
+                    : isEdit
+                      ? "บันทึกการแก้ไข"
+                      : "ลงประกาศ"}
+                </Button>
+                {isEdit ? (
+                  <Button
+                    variant="ghost"
+                    size="lg"
+                    fullWidth
+                    className="md:hidden"
+                    disabled={submitting}
+                    onClick={cancelEditing}
+                  >
+                    ยกเลิก
+                  </Button>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="hidden md:inline-flex"
+                  disabled={submitting}
+                  onClick={cancelEditing}
+                >
+                  ยกเลิก
+                </Button>
+              </div>
+              <p
+                className={[
+                  "text-center text-[12px] leading-[18px] text-text-muted md:text-left md:text-[15px] md:leading-[22px]",
+                  isEdit ? "hidden md:block" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
-                ยกเลิก
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="lg"
-                loading={submitting}
-                disabled={isOffline}
-              >
-                {mode === "edit" ? "บันทึกการแก้ไข" : "ลงประกาศ"}
-              </Button>
+                {isEdit ? SELL_FORM_COPY.editSavedNote : SELL_FORM_COPY.expiryNote}
+              </p>
             </div>
-          </section>
-        </form>
+          </form>
+
+          {/* Desktop side column: live preview, prohibited items, and how publishing works */}
+          <aside className="hidden md:sticky md:top-24 md:flex md:flex-col md:gap-4">
+            <div className="flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-5">
+              <div>
+                <h2 className="text-[17px] leading-[26px] font-semibold text-text">
+                  {SELL_FORM_COPY.previewTitle}
+                </h2>
+                <p className="mt-0.5 text-[15px] leading-[22px] text-text-muted">
+                  {SELL_FORM_COPY.previewSubtitle}
+                </p>
+              </div>
+              <ListingPreviewCard
+                title={title}
+                priceThb={previewPrice}
+                dormName={dormLookup(dormBuildingId)?.nameTh ?? null}
+                timeLabel={previewTime}
+                photo={previewPhoto}
+              />
+            </div>
+
+            <div className="flex flex-col gap-2.5 rounded-[16px] border border-border bg-surface p-5">
+              <h2 className="text-[15px] leading-[24px] font-medium text-text">
+                {SELL_FORM_COPY.prohibitedTitle}
+              </h2>
+              <p className="text-[15px] leading-[22px] text-text-muted">
+                {SELL_FORM_COPY.prohibitedItems}
+              </p>
+              <Link
+                href="/legal/terms"
+                className="inline-flex items-center gap-1 self-start text-[15px] leading-[22px] font-medium text-primary hover:underline"
+              >
+                {SELL_FORM_COPY.termsLink}
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-[12px] bg-info-soft px-3.5 py-3">
+              <Info className="mt-0.5 h-[18px] w-[18px] shrink-0 text-info" aria-hidden="true" />
+              <p className="text-[15px] leading-[22px] text-text">
+                {isEdit ? SELL_FORM_COPY.editSideNote : SELL_FORM_COPY.createSideNote}
+              </p>
+            </div>
+          </aside>
+        </div>
       </div>
 
-      {/* Publishing lock modal (Figma 4.12 — no fake progress steps) */}
-      <Dialog open={submitting} onClose={() => {}} dismissible={false} maxWidthClass="max-w-[340px]">
-        <div className="flex flex-col items-center py-4 text-center">
-          <Loader2 className="h-9 w-9 animate-spin text-primary" aria-hidden="true" />
-          <p className="mt-4 text-[17px] leading-[26px] font-semibold text-text">
-            {mode === "edit" ? "กำลังบันทึกการแก้ไข…" : "กำลังลงประกาศ…"}
+      {/* Publishing lock: one server action, so no fake progress steps */}
+      <Dialog open={submitting} onClose={() => {}} dismissible={false} maxWidthClass="max-w-[310px]">
+        <div className="flex flex-col items-center gap-3 py-1 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <RefreshCw className="h-7 w-7 motion-safe:animate-spin" aria-hidden="true" />
+          </div>
+          <p role="status" className="text-[17px] leading-[26px] font-semibold text-text">
+            {isEdit ? SELL_FORM_COPY.savingTitle : SELL_FORM_COPY.publishingTitle}
           </p>
-          <p className="mt-1 text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
-            กรุณารอสักครู่ ระบบกำลังตรวจสอบและจัดเตรียมรูปสินค้า
+          <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+            {SELL_FORM_COPY.publishingBody}
           </p>
         </div>
       </Dialog>
 
-      {/* Session expired sheet (Figma 3.6 — preserves sessionStorage draft) */}
+      {/* Session expired: the draft stays in sessionStorage, so nothing has to be typed again */}
       <Sheet
         open={sessionExpiredOpen}
         onClose={() => setSessionExpiredOpen(false)}
-        title="เซสชันหมดอายุ"
+        hideCloseButton
+        headerDivider={false}
       >
-        <div className="flex flex-col gap-4 pb-2">
-          <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-            ข้อมูลและรูปที่คุณกรอกไว้ยังอยู่ในแท็บนี้ เข้าสู่ระบบด้วยบัญชีเดิมอีกครั้งเพื่อลงประกาศต่อได้ทันที
+        <div className="flex flex-col items-center gap-3.5 pb-2 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <Lock className="h-[26px] w-[26px]" aria-hidden="true" />
+          </div>
+          <h2 className="text-[20px] leading-[30px] font-semibold text-text">
+            {SELL_FORM_COPY.sessionExpiredTitle}
+          </h2>
+          <p className="text-[15px] leading-[24px] text-text-muted">
+            {isEdit ? SELL_FORM_COPY.sessionExpiredEditBody : SELL_FORM_COPY.sessionExpiredBody}
           </p>
           <GoogleSignInButton
             href={`/api/auth/google/start?next=${encodeURIComponent(returnPath)}`}
           />
+          <Button
+            variant="ghost"
+            size="lg"
+            fullWidth
+            onClick={() => setSessionExpiredOpen(false)}
+          >
+            {SELL_FORM_COPY.later}
+          </Button>
         </div>
       </Sheet>
     </>
+  );
+}
+
+const PAGE_CONTAINER_CLASS =
+  "mx-auto w-full max-w-[1152px] px-4 pt-4 pb-10 md:px-6 md:pt-7 md:pb-20";
+
+/** Mobile: a flat stack of fields. Desktop: a bordered card. */
+const SECTION_CLASS =
+  "flex flex-col md:rounded-[16px] md:border md:border-border md:bg-surface md:p-6";
+
+interface Crumb {
+  label: string;
+  href: string;
+}
+
+/** Desktop-only breadcrumb, page title, subtitle and status pill (mobile uses the AppBar). */
+function SellPageHeader({
+  crumbs,
+  title,
+  subtitle,
+  pill,
+}: {
+  crumbs: Crumb[];
+  title: string;
+  subtitle: string | null;
+  pill: React.ReactNode;
+}) {
+  return (
+    <div className="hidden md:flex md:flex-col md:gap-6">
+      <nav
+        aria-label="ตำแหน่งหน้า"
+        className="flex items-center gap-1.5 text-[15px] leading-[22px] text-text-muted"
+      >
+        {crumbs.map((crumb) => (
+          <Fragment key={crumb.href}>
+            <Link href={crumb.href} className="hover:text-primary transition-colors">
+              {crumb.label}
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 text-text-subtle" aria-hidden="true" />
+          </Fragment>
+        ))}
+        <span className="text-text" aria-current="page">
+          {title}
+        </span>
+      </nav>
+      <div className="flex items-center justify-between gap-6">
+        <div className="min-w-0">
+          <h1 className="text-[26px] leading-[36px] font-bold text-text">{title}</h1>
+          {subtitle ? (
+            <p className="mt-1 text-[15px] leading-[22px] text-text-muted">{subtitle}</p>
+          ) : null}
+        </div>
+        {pill}
+      </div>
+    </div>
+  );
+}
+
+const PILL_TONES = {
+  info: { box: "bg-info-soft text-text", icon: "text-info" },
+  warning: { box: "bg-warning-soft text-warning", icon: "text-warning" },
+  neutral: { box: "bg-surface-muted text-text", icon: "text-text-muted" },
+} as const;
+
+function HeaderPill({
+  tone,
+  icon,
+  children,
+}: {
+  tone: keyof typeof PILL_TONES;
+  icon: "info" | "clock";
+  children: React.ReactNode;
+}) {
+  const Icon = icon === "clock" ? Clock : Info;
+  return (
+    <span
+      data-testid="sell-header-pill"
+      className={[
+        "inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-[15px] leading-[22px] font-medium",
+        PILL_TONES[tone].box,
+      ].join(" ")}
+    >
+      <Icon className={`h-[18px] w-[18px] shrink-0 ${PILL_TONES[tone].icon}`} aria-hidden="true" />
+      {children}
+    </span>
   );
 }

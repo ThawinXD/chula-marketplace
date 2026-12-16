@@ -24,6 +24,7 @@ async function SellPageContent() {
       meta={meta}
       profile={me.profile}
       initialQuota={me.quota}
+      nowIso={new Date().toISOString()}
     />
   );
 }
@@ -33,10 +34,16 @@ export default function SellPage() {
     <MarketplaceShell hideMobileHeader showBottomNav={false}>
       <Suspense
         fallback={
-          <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pt-6 md:px-6">
-            <Skeleton className="h-9 w-40" />
-            <Skeleton className="h-44 w-full rounded-[16px]" />
-            <Skeleton className="h-72 w-full rounded-[16px]" />
+          <div className="mx-auto w-full max-w-[1152px] px-4 pt-4 md:px-6 md:pt-7">
+            <Skeleton className="mb-6 hidden h-[62px] w-72 md:block" />
+            <div className="md:grid md:grid-cols-[minmax(0,1fr)_340px] md:gap-8">
+              <div className="flex flex-col gap-5">
+                <Skeleton className="h-16 w-full rounded-[12px] md:hidden" />
+                <Skeleton className="h-40 w-full rounded-[16px] md:h-[314px]" />
+                <Skeleton className="h-72 w-full rounded-[16px]" />
+              </div>
+              <Skeleton className="hidden h-[391px] w-full rounded-[16px] md:block" />
+            </div>
           </div>
         }
       >

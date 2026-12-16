@@ -23,6 +23,13 @@ export interface SelectProps {
   helperText?: string;
   disabled?: boolean;
   sheetTitle?: string;
+  /** Small line under the mobile sheet's title, e.g. "ไม่บังคับ". */
+  sheetSubtitle?: string;
+  /**
+   * Mobile sheet drawn as a plain list: a large title with no divider, and full-width rows
+   * where only the selected row is tinted. The desktop menu is unchanged.
+   */
+  flatSheet?: boolean;
 }
 
 /**
@@ -42,6 +49,8 @@ export function Select({
   helperText,
   disabled = false,
   sheetTitle,
+  sheetSubtitle,
+  flatSheet = false,
 }: SelectProps) {
   const autoId = useId();
   const fieldId = id ?? autoId;
@@ -155,8 +164,8 @@ export function Select({
     }
   }
 
-  const optionRows = (
-    <ul id={listboxId} role="listbox" className="flex flex-col py-1">
+  const renderOptionRows = (flat: boolean) => (
+    <ul id={listboxId} role="listbox" className={flat ? "-mx-4 flex flex-col" : "flex flex-col py-1"}>
       {options.map((opt, idx) => {
         const isSelected = opt.value === value;
         const isActive = idx === activeIndex;
@@ -173,7 +182,9 @@ export function Select({
               onMouseEnter={() => setActiveIndex(idx)}
               onClick={() => handleSelect(opt)}
               className={[
-                "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[10px] px-3.5 py-2.5 text-left transition-colors",
+                flat
+                  ? "flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors"
+                  : "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[10px] px-3.5 py-2.5 text-left transition-colors",
                 opt.disabled
                   ? "text-text-subtle cursor-not-allowed opacity-55"
                   : isSelected
@@ -184,7 +195,17 @@ export function Select({
               ].join(" ")}
             >
               <span className="flex flex-col">
-                <span className="text-[15px] leading-[22px] font-medium">{opt.label}</span>
+                <span
+                  className={[
+                    "text-[15px]",
+                    flat ? "leading-[24px]" : "leading-[22px]",
+                    !flat || isSelected ? "font-medium" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {opt.label}
+                </span>
                 {opt.description ? (
                   <span className="text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
                     {opt.description}
@@ -255,7 +276,7 @@ export function Select({
             openUpward ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
           ].join(" ")}
         >
-          {optionRows}
+          {renderOptionRows(false)}
         </div>
       ) : null}
 
@@ -265,8 +286,20 @@ export function Select({
           onClose={() => setOpen(false)}
           title={sheetTitle ?? label ?? placeholder}
           panelMaxHeightClass="max-h-[70dvh]"
+          titleSize={flatSheet ? "lg" : "md"}
+          headerDivider={!flatSheet}
         >
-          {optionRows}
+          {sheetSubtitle ? (
+            <p
+              className={[
+                "text-[12px] leading-[18px] text-text-muted",
+                flatSheet ? "-mt-4 mb-2" : "mb-2",
+              ].join(" ")}
+            >
+              {sheetSubtitle}
+            </p>
+          ) : null}
+          {renderOptionRows(flatSheet)}
         </Sheet>
       ) : null}
     </div>

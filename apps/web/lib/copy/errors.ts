@@ -96,7 +96,7 @@ export const SELL_FIELD_COPY = {
   images: `ใส่รูปอย่างน้อย ${LIMITS.imagesPerListing.min} รูป`,
   title: `ชื่อสินค้าต้องมี ${LIMITS.titleChars.min}–${LIMITS.titleChars.max} ตัวอักษร`,
   priceThb: `ใส่ราคาเป็นตัวเลข 0–${LIMITS.priceThb.max.toLocaleString("th-TH")} บาท ใส่ 0 ถ้าให้ฟรี`,
-  categoryId: "เลือกหมวดหมู่",
+  categoryId: "กรุณาเลือกหมวดหมู่",
   description: `รายละเอียดยาวได้ไม่เกิน ${LIMITS.descriptionMaxChars.toLocaleString("th-TH")} ตัวอักษร`,
   tags: `แท็กยาวได้ไม่เกิน ${LIMITS.tagMaxChars} ตัวอักษร ใส่ได้ ${LIMITS.tagsPerListing} แท็ก`,
   contactLinks: "ใส่ช่องทางติดต่ออย่างน้อย 1 ช่องทาง",
@@ -104,6 +104,64 @@ export const SELL_FIELD_COPY = {
   instagram: "ใส่ชื่อผู้ใช้ Instagram หรือวางลิงก์จาก instagram.com",
   facebook: "วางลิงก์โปรไฟล์จาก facebook.com หรือ m.me",
   contactVisibilityAck: "ติ๊กรับทราบก่อนลงประกาศ",
+} as const;
+
+/** Fixed text on the sell and edit forms. Every number comes from `LIMITS` or from the API. */
+export const SELL_FORM_COPY = {
+  createTitle: "ลงขายสินค้า",
+  editTitle: "แก้ไขประกาศ",
+  createSubtitle: `ประกาศแสดงทันที อยู่ได้ ${LIMITS.listingDays} วัน และต่ออายุได้`,
+  /** Mobile banner above the form. */
+  quotaNotice: (live: number, max: number) =>
+    `คุณมีประกาศที่แสดงอยู่ ${live} จาก ${max} รายการ ประกาศใหม่จะแสดง ${LIMITS.listingDays} วัน`,
+  /** Desktop pill beside the page title. */
+  quotaPill: (live: number, max: number) => `ประกาศที่แสดงอยู่ ${live} จาก ${max} รายการ`,
+  /** `untilLabel` is e.g. "หมดอายุใน 13 วัน". */
+  editExpiryNotice: (untilLabel: string) => `การแก้ไขไม่เปลี่ยนวันหมดอายุ ประกาศนี้${untilLabel}`,
+  expiryNote: `หมดอายุใน ${LIMITS.listingDays} วัน ต่ออายุได้ภายใน ${LIMITS.graceHours / 24} วันหลังหมดอายุ`,
+  editSavedNote: "บันทึกแล้ว ประกาศจะอัปเดตทันที",
+  photosLabel: `รูปภาพ (${LIMITS.imagesPerListing.min}–${LIMITS.imagesPerListing.max} รูป)`,
+  photosCreateSubtitle: "รูปแรกคือรูปหลัก ลากเพื่อเรียงลำดับ",
+  photosEditSubtitle: "รูปที่ถูกแทนที่หรือลบออก จะถูกลบถาวรเมื่อกดบันทึก",
+  photosEditHelper: "รูปที่ถูกแทนที่หรือลบออกจะถูกลบถาวรเมื่อกดบันทึก",
+  photosPrivacy: "ระบบจะลบข้อมูลตำแหน่ง (GPS) และข้อมูลกล้องออกจากรูปให้อัตโนมัติ",
+  tagsLabel: `แท็ก (สูงสุด ${LIMITS.tagsPerListing})`,
+  tagsPlaceholder: "พิมพ์แท็กแล้วกด Enter",
+  contactsSubtitle: "ใส่อย่างน้อย 1 ช่องทาง จะแสดงเฉพาะผู้ใช้ที่เข้าสู่ระบบ และถูกลบเมื่อประกาศสิ้นสุด",
+  contactAck: "ฉันรับทราบว่าช่องทางติดต่อนี้จะแสดงต่อผู้ใช้ทุกคนที่เข้าสู่ระบบ",
+  rememberContacts: "จำช่องทางติดต่อนี้ไว้ใช้ครั้งหน้า",
+  updateSavedContacts: "อัปเดตช่องทางที่บันทึกไว้ด้วย",
+  rememberContactsDescription:
+    "บันทึกไว้ในบัญชีของคุณเท่านั้น ไม่แสดงต่อผู้อื่น แก้หรือลบได้ที่หน้าโปรไฟล์",
+  prefilledContacts: "กรอกจากช่องทางที่บันทึกไว้",
+  dormFromProfile: "เลือกไว้จากโปรไฟล์ของคุณ",
+  noDormDescription: "ประกาศจะไม่แสดงตึก",
+  /** Toast when the form is submitted with fields still wrong or missing. */
+  missingFields: (count: number, isEdit = false) =>
+    `กรอกข้อมูลให้ครบก่อน${isEdit ? "บันทึก" : "ลงประกาศ"} (${count} ช่อง)`,
+  publishingTitle: "กำลังลงประกาศ…",
+  savingTitle: "กำลังบันทึกการแก้ไข…",
+  publishingBody: "กำลังตรวจรูปและลบข้อมูลตำแหน่ง อาจใช้เวลาสักครู่ อย่าปิดหน้านี้",
+  publishedTitle: "ลงประกาศแล้ว",
+  /** `untilLabel` is e.g. "หมดอายุใน 14 วัน", `dateLabel` e.g. "19 ธ.ค.". */
+  publishedSubtitle: (untilLabel: string, dateLabel: string) =>
+    `ผู้ซื้อเห็นประกาศนี้แล้ว ${untilLabel} (${dateLabel})`,
+  previewTitle: "ตัวอย่างในหน้าแรก",
+  previewSubtitle: "อัปเดตตามที่กรอก",
+  previewJustPosted: "เพิ่งลง",
+  previewTitlePlaceholder: "ชื่อสินค้า",
+  prohibitedTitle: "ห้ามลงขาย",
+  prohibitedItems:
+    "บุหรี่ไฟฟ้า · ยาที่ต้องใช้ใบสั่งแพทย์ · อาวุธ · ของปลอม · เครื่องดื่มแอลกอฮอล์ · ของผิดกฎหมายอื่น",
+  termsLink: "อ่านข้อกำหนดการใช้งาน",
+  createSideNote: "ประกาศแสดงทันทีหลังกดลงประกาศ ไม่ต้องรออนุมัติ ผู้ใช้รายงานประกาศที่ผิดข้อกำหนดได้",
+  editSideNote: "แก้ไขได้เฉพาะประกาศที่แสดงอยู่ ประกาศที่หมดอายุต้องต่ออายุก่อน",
+  sessionExpiredTitle: "เซสชันหมดอายุ",
+  sessionExpiredBody:
+    "เข้าสู่ระบบอีกครั้งเพื่อลงประกาศต่อ ข้อมูลและรูปที่กรอกไว้ยังอยู่ในเครื่องนี้ ไม่ต้องกรอกใหม่",
+  sessionExpiredEditBody:
+    "เข้าสู่ระบบอีกครั้งเพื่อบันทึกการแก้ไขต่อ ข้อมูลและรูปที่กรอกไว้ยังอยู่ในเครื่องนี้ ไม่ต้องกรอกใหม่",
+  later: "ไว้ทีหลัง",
 } as const;
 
 export function sellBannerErrorCopy(

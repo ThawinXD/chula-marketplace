@@ -273,6 +273,8 @@ export function Sheet({
   );
 }
 
+export type ConfirmDialogIconTone = "success" | "danger" | "warning" | "primary";
+
 export interface ConfirmDialogProps {
   open: boolean;
   onClose: () => void;
@@ -284,11 +286,28 @@ export interface ConfirmDialogProps {
   variant?: "danger" | "primary";
   loading?: boolean;
   secondaryAction?: ReactNode;
+  /** An icon shown in a soft circle above the title. */
+  icon?: ReactNode;
+  iconTone?: ConfirmDialogIconTone;
+  /**
+   * "default": title, text and buttons in a row on both sizes.
+   * "featured": on mobile everything is centred and the buttons stack at full width (the action,
+   * then a text-style cancel); on desktop it is left-aligned with outlined cancel and the action
+   * on the right.
+   */
+  layout?: "default" | "featured";
 }
 
+const ICON_TONE_CLASSES: Record<ConfirmDialogIconTone, string> = {
+  success: "bg-success-soft text-success",
+  danger: "bg-danger-soft text-danger",
+  warning: "bg-warning-soft text-warning",
+  primary: "bg-primary-soft text-primary",
+};
+
 /**
- * Centered confirmation dialog on both mobile and desktop:
- * Outlined cancel on the left, primary/danger action on the right, both full size.
+ * Centered confirmation dialog on both mobile and desktop. By default: outlined cancel on the
+ * left, primary/danger action on the right, both full size. See `layout` for the featured style.
  */
 export function ConfirmDialog({
   open,
@@ -301,6 +320,9 @@ export function ConfirmDialog({
   variant = "danger",
   loading = false,
   secondaryAction,
+  icon,
+  iconTone = "primary",
+  layout = "default",
 }: ConfirmDialogProps) {
   const titleId = useId();
   const descId = useId();
@@ -308,9 +330,14 @@ export function ConfirmDialog({
   useOverlayLock(open, !loading, onClose, panelRef);
   if (!open) return null;
 
+  const featured = layout === "featured";
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
+      className={[
+        "fixed inset-0 z-50 flex items-center justify-center bg-scrim",
+        featured ? "p-6 md:p-4" : "p-4",
+      ].join(" ")}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -322,26 +349,76 @@ export function ConfirmDialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="w-full max-w-[460px] rounded-[20px] border border-border bg-surface p-6 shadow-xl focus:outline-none"
+        className={
+          featured
+            ? "w-full max-w-[460px] rounded-[20px] border border-border bg-surface px-5 py-6 text-center shadow-xl focus:outline-none md:p-7 md:text-left"
+            : "w-full max-w-[460px] rounded-[20px] border border-border bg-surface p-6 shadow-xl focus:outline-none"
+        }
       >
-        <h2 id={titleId} className="text-[17px] leading-[26px] font-semibold text-text">
+        {icon ? (
+          <div
+            aria-hidden="true"
+            className={[
+              "flex items-center justify-center rounded-full",
+              featured ? "mx-auto mb-3 h-14 w-14 md:mx-0 md:mb-4 md:h-12 md:w-12" : "mb-4 h-12 w-12",
+              ICON_TONE_CLASSES[iconTone],
+            ].join(" ")}
+          >
+            {icon}
+          </div>
+        ) : null}
+        <h2
+          id={titleId}
+          className={
+            featured
+              ? "text-[20px] leading-[30px] font-semibold text-text"
+              : "text-[17px] leading-[26px] font-semibold text-text"
+          }
+        >
           {title}
         </h2>
         <div
           id={descId}
-          className="mt-2 text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]"
+          className={
+            featured
+              ? "mt-3 text-[15px] leading-[24px] text-text-muted md:mt-4"
+              : "mt-2 text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]"
+          }
         >
           {description}
         </div>
         {secondaryAction ? <div className="mt-3">{secondaryAction}</div> : null}
-        <div className="mt-5 flex items-center justify-end gap-3">
-          <Button variant="secondary" onClick={onClose} disabled={loading}>
-            {cancelLabel}
-          </Button>
-          <Button variant={variant} onClick={onConfirm} loading={loading}>
-            {confirmLabel}
-          </Button>
-        </div>
+        {featured ? (
+          <div className="mt-7 flex flex-col gap-3 md:mt-6 md:flex-row-reverse md:justify-start md:gap-2.5">
+            <Button
+              variant={variant}
+              fullWidth
+              className="md:w-auto"
+              onClick={onConfirm}
+              loading={loading}
+            >
+              {confirmLabel}
+            </Button>
+            <Button
+              variant="ghost"
+              fullWidth
+              className="md:w-auto md:border md:border-border md:bg-surface md:text-text md:hover:bg-surface-muted"
+              onClick={onClose}
+              disabled={loading}
+            >
+              {cancelLabel}
+            </Button>
+          </div>
+        ) : (
+          <div className="mt-5 flex items-center justify-end gap-3">
+            <Button variant="secondary" onClick={onClose} disabled={loading}>
+              {cancelLabel}
+            </Button>
+            <Button variant={variant} onClick={onConfirm} loading={loading}>
+              {confirmLabel}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

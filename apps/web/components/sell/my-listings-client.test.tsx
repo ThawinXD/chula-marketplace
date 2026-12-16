@@ -64,7 +64,7 @@ describe("MyListingsClient listing cards", () => {
     expect(text).not.toContain("เหลือ");
   });
 
-  it("gives a listing under review an explanation and only a delete action", () => {
+  it("gives a listing under review an explanation and no actions", () => {
     render(
       <MyListingsClient
         activeTab="live"
@@ -75,8 +75,9 @@ describe("MyListingsClient listing cards", () => {
     );
     const article = card("พัดลมตั้งโต๊ะ");
     expect(within(article).getByText("มีผู้รายงานประกาศนี้ ผู้ดูแลกำลังตรวจสอบ")).toBeTruthy();
-    const buttons = within(article).getAllByRole("button").map((b) => b.textContent);
-    expect(buttons).toEqual(["ลบประกาศ"]);
+    expect(within(article).getByText("ซ่อนเพื่อรอตรวจสอบ")).toBeTruthy();
+    // The API refuses selling and deleting while a report is under review.
+    expect(within(article).queryAllByRole("button")).toHaveLength(0);
     expect(within(article).queryByRole("link", { name: /แก้ไข/ })).toBeNull();
   });
 
@@ -103,8 +104,121 @@ describe("MyListingsClient listing cards", () => {
     );
     const article = card("พัดลมตั้งโต๊ะ");
     expect(within(article).getByText("กำลังลบรูปภาพ")).toBeTruthy();
-    expect(within(article).getByText("เลยเวลาต่ออายุแล้ว ลงประกาศใหม่ได้ทุกเมื่อ")).toBeTruthy();
+    // Mobile says both halves together; desktop puts the second in the actions column.
+    expect(article.textContent).toContain("เลยเวลาต่ออายุแล้ว ลงประกาศใหม่ได้ทุกเมื่อ");
+    expect(within(article).queryByText("หมดอายุ")).toBeNull();
     expect(within(article).queryByText("ปิดแล้ว")).toBeNull();
     expect(within(article).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("gives a live listing edit, sold and delete actions, without a badge date", () => {
+    render(
+      <MyListingsClient activeTab="live" items={[item({})]} quota={{ live: 1, max: 5 }} nowIso={NOW} />,
+    );
+    const article = card("พัดลมตั้งโต๊ะ");
+    expect(within(article).getByRole("link", { name: "แก้ไข" }).getAttribute("href")).toBe(
+      "/items/11111111-1111-4111-8111-111111111111/edit",
+    );
+    expect(within(article).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "ขายแล้ว",
+      "ลบ",
+    ]);
+    expect(article.textContent).not.toContain("แสดงถึง");
+  });
+
+  it("offers renew and sold on an expired listing, with the notice above", () => {
+    render(
+      <MyListingsClient
+        activeTab="expired"
+        items={[item({ phase: "GRACE", expiresAt: hoursFromNow(-19), graceEndsAt: hoursFromNow(53) })]}
+        quota={{ live: 2, max: 5 }}
+        nowIso={NOW}
+      />,
+    );
+    const article = card("พัดลมตั้งโต๊ะ");
+    const buttons = within(article).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["ต่ออายุ 14 วัน", "ขายแล้ว"]);
+    expect(buttons.every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+    expect(
+      screen.getByText(
+        "ประกาศที่หมดอายุจะไม่แสดงต่อผู้อื่น ต่ออายุภายใน 3 วัน มิฉะนั้นรูปภาพจะถูกลบถาวร",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("disables renew at the limit and says why", () => {
+    render(
+      <MyListingsClient
+        activeTab="expired"
+        items={[item({ phase: "GRACE", expiresAt: hoursFromNow(-19), graceEndsAt: hoursFromNow(53) })]}
+        quota={{ live: 5, max: 5 }}
+        nowIso={NOW}
+      />,
+    );
+    const article = card("พัดลมตั้งโต๊ะ");
+    const renew = within(article).getByRole("button", { name: "ต่ออายุ 14 วัน" }) as HTMLButtonElement;
+    expect(renew.disabled).toBe(true);
+    expect(within(article).getByText("ปิดประกาศที่ขายแล้วก่อน จึงต่ออายุได้")).toBeTruthy();
+  });
+
+  it("shows a closed listing's admin reason and how long ago others ended", () => {
+    render(
+      <MyListingsClient
+        activeTab="ended"
+        items={[
+          item({ id: "a", title: "ราวตากผ้า", phase: "ENDED", status: "REMOVED", endedAt: hoursFromNow(-24 * 8) }),
+          item({
+            id: "b",
+            title: "โคมไฟ",
+            phase: "ENDED",
+            status: "REMOVED_BY_ADMIN",
+            removalReason: "FAKE_CONTACT",
+            endedAt: hoursFromNow(-24),
+          }),
+        ]}
+        sales={[]}
+        quota={{ live: 0, max: 5 }}
+        nowIso={NOW}
+      />,
+    );
+    expect(card("ราวตากผ้า").textContent).toContain("1 สัปดาห์ที่แล้ว");
+    expect(card("ราวตากผ้า").textContent).toContain("คุณลบประกาศนี้");
+    expect(card("โคมไฟ").textContent).toContain("เหตุผล: ช่องทางติดต่อไม่ถูกต้อง");
+    expect(card("โคมไฟ").textContent).toContain("ลบโดยผู้ดูแล");
+  });
+});
+
+describe("MyListingsClient quota", () => {
+  afterEach(cleanup);
+
+  function quotaText(): string {
+    return screen.getByRole("region", { name: "จำนวนประกาศที่แสดงอยู่" }).textContent ?? "";
+  }
+
+  it("shows the count and how many more can be listed", () => {
+    render(
+      <MyListingsClient activeTab="live" items={[item({})]} quota={{ live: 3, max: 5 }} nowIso={NOW} />,
+    );
+    expect(quotaText()).toContain("ประกาศที่แสดงอยู่");
+    expect(quotaText()).toContain("3 / 5");
+    expect(quotaText()).toContain("ลงขายเพิ่มได้อีก 2 รายการ");
+  });
+
+  it("explains a lowered limit with a banner that uses the current maximum", () => {
+    render(
+      <MyListingsClient activeTab="expired" items={[]} quota={{ live: 5, max: 3 }} nowIso={NOW} />,
+    );
+    expect(quotaText()).toContain("5 / 3");
+    expect(quotaText()).toContain("ลงใหม่หรือต่ออายุได้เมื่อเหลือน้อยกว่า 3 รายการ");
+    expect(
+      screen.getByText(/ตอนนี้ลงประกาศพร้อมกันได้ไม่เกิน 3 รายการ/).textContent,
+    ).toContain("ประกาศที่แสดงอยู่ยังแสดงต่อจนหมดอายุหรือคุณปิดเอง");
+  });
+
+  it("welcomes a new seller with the empty state", () => {
+    render(<MyListingsClient activeTab="live" items={[]} quota={{ live: 0, max: 5 }} nowIso={NOW} />);
+    expect(quotaText()).toContain("ลงขายได้อีก 5 รายการ");
+    expect(screen.getByText("ยังไม่มีประกาศ")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "ลงขายชิ้นแรก" }).getAttribute("href")).toBe("/sell");
   });
 });

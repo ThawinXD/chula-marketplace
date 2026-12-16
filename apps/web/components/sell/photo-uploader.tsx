@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS } from "@chula-marketplace/shared";
-import { AlertTriangle, Camera, RefreshCw, Star, X } from "lucide-react";
+import { AlertTriangle, Camera, ImageIcon, RefreshCw, ShieldCheck, Star, X } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -9,7 +9,7 @@ import {
   requestUploadSlotsAction,
 } from "@/app/sell/actions";
 import { ListingImage } from "@/components/ui/listing-image";
-import { PHOTO_UPLOAD_COPY } from "@/lib/copy/errors";
+import { PHOTO_UPLOAD_COPY, SELL_FORM_COPY } from "@/lib/copy/errors";
 import {
   PhotoTooLargeError,
   PhotoUnsupportedFormatError,
@@ -43,6 +43,13 @@ export interface PhotoUploaderProps {
   error?: string;
   disabled?: boolean;
   onSessionExpired?: () => void;
+  /** "edit" marks newly added photos "รูปใหม่" and says replaced photos are deleted on save. */
+  mode?: "create" | "edit";
+}
+
+/** Files a drop or the picker may add: images, plus HEIC/HEIF that some browsers leave untyped. */
+function isImageFile(file: File): boolean {
+  return file.type.startsWith("image/") || /\.(heic|heif)$/i.test(file.name);
 }
 
 export function PhotoUploader({
@@ -51,9 +58,12 @@ export function PhotoUploader({
   error,
   disabled = false,
   onSessionExpired,
+  mode = "create",
 }: PhotoUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [fileDragOver, setFileDragOver] = useState(false);
   const objectUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -186,7 +196,11 @@ export function PhotoUploader({
   function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (selected.length === 0) return;
+    addFiles(selected);
+  }
+
+  function addFiles(selected: File[]) {
+    if (disabled || selected.length === 0) return;
 
     const remaining = LIMITS.imagesPerListing.max - tiles.length;
     if (remaining <= 0) {
@@ -274,34 +288,101 @@ export function PhotoUploader({
     });
   }
 
+  /** Moves the dragged photo to `targetId`'s position (desktop drag to reorder). */
+  function handleReorderDrop(targetId: string) {
+    const sourceId = draggingId;
+    setDraggingId(null);
+    if (disabled || !sourceId || sourceId === targetId) return;
+    onChange((prev) => {
+      const from = prev.findIndex((t) => t.localId === sourceId);
+      const to = prev.findIndex((t) => t.localId === targetId);
+      if (from < 0 || to < 0) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(from, 1);
+      if (!moved) return prev;
+      copy.splice(to, 0, moved);
+      return copy;
+    });
+  }
+
+  function isFileDrag(e: React.DragEvent): boolean {
+    return Array.from(e.dataTransfer.types).includes("Files");
+  }
+
   const canAddMore = tiles.length < LIMITS.imagesPerListing.max && !disabled;
+  const helperText =
+    mode === "edit" ? SELL_FORM_COPY.photosEditHelper : SELL_FORM_COPY.photosPrivacy;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[13px] leading-[18px] font-medium text-text md:text-[15px] md:leading-[22px]">
-          รูปสินค้า <span className="text-danger">*</span>
-        </span>
-        <span className="text-[12px] leading-[18px] text-text-subtle md:text-[15px] md:leading-[22px]">
-          {tiles.length} / {LIMITS.imagesPerListing.max} รูป · รูปแรกคือรูปหลัก
-        </span>
+    <div
+      className="flex flex-col gap-2 md:gap-4"
+      onDragOver={(e) => {
+        if (!isFileDrag(e) || !canAddMore) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        if (!fileDragOver) setFileDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setFileDragOver(false);
+      }}
+      onDrop={(e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        setFileDragOver(false);
+        addFiles(Array.from(e.dataTransfer.files).filter(isImageFile));
+      }}
+    >
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-[13px] leading-[18px] font-medium text-text md:text-[17px] md:leading-[26px] md:font-semibold">
+          {SELL_FORM_COPY.photosLabel}
+        </h2>
+        <p className="hidden text-[15px] leading-[22px] text-text-muted md:block">
+          {mode === "edit" ? SELL_FORM_COPY.photosEditSubtitle : SELL_FORM_COPY.photosCreateSubtitle}
+        </p>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-4 md:grid-cols-[repeat(3,160px)]">
         {tiles.map((tile, index) => {
           const isCover = index === 0;
           const isFailed = tile.kind === "upload" && tile.status === "failed";
           const isBusy =
             tile.kind === "upload" &&
             (tile.status === "preparing" || tile.status === "uploading");
+          const isNew = mode === "edit" && tile.kind === "upload";
+          const canDrag = !disabled && !isBusy && tiles.length > 1;
 
           return (
             <div key={tile.localId} className="flex flex-col gap-1">
               <div
+                draggable={canDrag}
+                onDragStart={(e) => {
+                  if (!canDrag) return;
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", tile.localId);
+                  setDraggingId(tile.localId);
+                }}
+                onDragEnd={() => setDraggingId(null)}
+                onDragOver={(e) => {
+                  if (!draggingId) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(e) => {
+                  if (!draggingId) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleReorderDrop(tile.localId);
+                }}
+                data-testid="photo-tile"
                 className={[
-                  "relative aspect-square w-full overflow-hidden rounded-[14px] border bg-surface-muted",
-                  isFailed ? "border-danger" : "border-border",
-                ].join(" ")}
+                  "relative aspect-square w-full overflow-hidden rounded-[12px] bg-surface-muted",
+                  isFailed ? "border border-danger" : "",
+                  canDrag ? "md:cursor-grab" : "",
+                  draggingId === tile.localId ? "opacity-50" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
                 {tile.kind === "existing" ? (
                   <ListingImage
@@ -316,18 +397,25 @@ export function PhotoUploader({
                     alt={`รูปสินค้า ${index + 1}`}
                     fill
                     unoptimized
+                    draggable={false}
                     className="object-cover"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-text-subtle">
-                    <Camera className="h-6 w-6" aria-hidden="true" />
+                    <ImageIcon className="h-7 w-7" aria-hidden="true" />
                   </div>
                 )}
 
-                {isCover && !isFailed ? (
-                  <span className="absolute left-1.5 top-1.5 rounded-[6px] bg-primary px-1.5 py-0.5 text-[11px] leading-[14px] font-medium text-on-primary md:px-2 md:text-[15px] md:leading-[20px]">
-                    รูปหลัก
-                  </span>
+                {!isBusy && !isFailed ? (
+                  isCover ? (
+                    <span className="absolute bottom-1.5 left-1.5 inline-flex h-[22px] items-center rounded-[6px] bg-primary-soft px-2 text-[12px] leading-[16px] font-medium text-primary md:bottom-2 md:left-2 md:text-[15px] md:leading-[22px]">
+                      รูปหลัก
+                    </span>
+                  ) : isNew ? (
+                    <span className="absolute bottom-1.5 left-1.5 inline-flex h-[22px] items-center rounded-[6px] bg-success-soft px-2 text-[12px] leading-[16px] font-medium text-success md:bottom-2 md:left-2 md:bg-info-soft md:text-[15px] md:leading-[22px] md:text-info">
+                      รูปใหม่
+                    </span>
+                  ) : null
                 ) : null}
 
                 {!isCover && !isBusy && !isFailed && !disabled ? (
@@ -335,10 +423,10 @@ export function PhotoUploader({
                     type="button"
                     onClick={() => handleMakeCover(tile.localId)}
                     title="ตั้งเป็นรูปหลัก"
-                    className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-[6px] bg-text/75 px-1.5 py-0.5 text-[11px] font-medium text-on-primary hover:bg-text cursor-pointer md:px-2 md:text-[15px] md:leading-[20px]"
+                    aria-label={`ตั้งรูปที่ ${index + 1} เป็นรูปหลัก`}
+                    className="absolute bottom-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-text hover:text-primary cursor-pointer md:bottom-2 md:right-2 md:h-7 md:w-7"
                   >
-                    <Star className="h-3 w-3" aria-hidden="true" />
-                    <span>รูปหลัก</span>
+                    <Star className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
 
@@ -347,9 +435,9 @@ export function PhotoUploader({
                     type="button"
                     onClick={() => handleRemove(tile)}
                     aria-label={`ลบรูปที่ ${index + 1}`}
-                    className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-text/75 text-on-primary hover:bg-text cursor-pointer"
+                    className="absolute right-1.5 top-1.5 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-text hover:text-danger cursor-pointer md:right-2 md:top-2 md:h-7 md:w-7"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5 md:h-4 md:w-4" />
                   </button>
                 ) : null}
 
@@ -395,13 +483,20 @@ export function PhotoUploader({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className={[
-              "flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-[14px] border border-dashed bg-surface text-text-muted transition-colors hover:border-primary hover:text-primary cursor-pointer",
-              error ? "border-danger" : "border-border",
+              "flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-[12px] border border-dashed bg-surface text-text-muted transition-colors hover:border-primary hover:text-primary cursor-pointer md:gap-1.5 md:bg-surface-muted",
+              fileDragOver
+                ? "border-primary text-primary"
+                : error
+                  ? "border-danger"
+                  : "border-text-subtle md:border-border",
             ].join(" ")}
           >
             <Camera className="h-6 w-6" aria-hidden="true" />
-            <span className="text-[13px] leading-[18px] font-medium md:text-[15px] md:leading-[22px]">
+            <span className="text-[12px] leading-[18px] md:text-[15px] md:leading-[22px] md:font-medium md:text-text">
               เพิ่มรูป
+            </span>
+            <span className="hidden text-[15px] leading-[22px] text-text-muted md:block">
+              หรือลากมาวางที่นี่
             </span>
           </button>
         ) : null}
@@ -429,9 +524,13 @@ export function PhotoUploader({
           {error}
         </p>
       ) : (
-        <p className="text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
-          รองรับ JPEG, PNG, WebP (ไม่เกิน 3 MB หลังย่ออัตโนมัติ · ลบข้อมูลพิกัด GPS ให้อัตโนมัติ)
-        </p>
+        <>
+          <p className="text-[12px] leading-[18px] text-text-muted md:hidden">{helperText}</p>
+          <p className="hidden items-center gap-2 text-[15px] leading-[22px] text-text-muted md:flex">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+            <span>{SELL_FORM_COPY.photosPrivacy}</span>
+          </p>
+        </>
       )}
     </div>
   );

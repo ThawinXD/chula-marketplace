@@ -1,26 +1,33 @@
 import type { Quota } from "@chula-marketplace/shared";
-import { AlertCircle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
+import { QuotaCard } from "./quota-card";
 
 export function LimitReachedCard({ quota }: { quota: Quota }) {
   return (
-    <div className="mx-auto flex w-full max-w-[480px] flex-col items-center rounded-[20px] border border-border bg-surface px-6 py-10 text-center">
+    <div className="mx-auto flex w-full max-w-[520px] flex-col items-center gap-3.5 rounded-[16px] border border-border bg-surface px-5 py-6 text-center md:p-8">
       <div className="flex h-14 w-14 items-center justify-center rounded-full bg-warning-soft text-warning">
-        <AlertCircle className="h-7 w-7" aria-hidden="true" />
+        <AlertTriangle className="h-7 w-7" aria-hidden="true" />
       </div>
-      <h1 className="mt-4 text-[20px] leading-[30px] font-semibold text-text">
+      <h1 className="text-[20px] leading-[30px] font-semibold text-text">
         ลงประกาศครบ {quota.max} รายการแล้ว
       </h1>
-      <p className="mt-2 text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-        ตอนนี้คุณมีประกาศที่แสดงอยู่ {quota.live} รายการ (สูงสุด {quota.max} รายการพร้อมกัน)
-        ปิดประกาศที่ขายแล้วหรือลบประกาศเดิมก่อนจึงจะลงขายเพิ่มได้
+      <p className="text-[15px] leading-[24px] text-text-muted">
+        ปิดประกาศที่ขายแล้ว หรือรอให้ประกาศหมดอายุ แล้วจึงลงใหม่ได้
       </p>
-      <div className="mt-6 flex flex-wrap justify-center gap-3">
-        <Link href="/me/listings" className={buttonClasses({ variant: "primary", size: "lg" })}>
+      <QuotaCard quota={quota} layout="stacked" className="w-full text-left" />
+      <div className="flex w-full flex-col gap-3.5 md:flex-row-reverse md:gap-2.5">
+        <Link
+          href="/me/listings"
+          className={buttonClasses({ variant: "primary", size: "lg", fullWidth: true, className: "md:flex-1" })}
+        >
           ไปที่ประกาศของฉัน
         </Link>
-        <Link href="/" className={buttonClasses({ variant: "secondary", size: "lg" })}>
+        <Link
+          href="/"
+          className={buttonClasses({ variant: "ghost", size: "lg", fullWidth: true, className: "md:flex-1" })}
+        >
           กลับหน้าแรก
         </Link>
       </div>
