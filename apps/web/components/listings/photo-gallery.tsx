@@ -2,7 +2,7 @@
 
 import type { ItemImageDetail } from "@chula-marketplace/shared";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type TouchEvent } from "react";
 import { ListingImage } from "@/components/ui/listing-image";
 import { PhotoViewer } from "./photo-viewer";
 
@@ -17,6 +17,7 @@ export function PhotoGallery({
   const [viewerOpen, setViewerOpen] = useState(false);
   const openButtonRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   // Back on the photo after the viewer closes, even where a click doesn't focus a button (Safari).
   useEffect(() => {
@@ -34,9 +35,31 @@ export function PhotoGallery({
     setIndex((i) => (i + 1) % safeImages.length);
   }
 
+  // Phones change photos by swiping (the arrows are desktop-only).
+  function onTouchStart(e: TouchEvent) {
+    const t = e.touches[0];
+    touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+  }
+
+  function onTouchEnd(e: TouchEvent) {
+    const start = touchStart.current;
+    touchStart.current = null;
+    const t = e.changedTouches[0];
+    if (!start || !t || safeImages.length < 2) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+    if (dx < 0) next();
+    else prev();
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="relative aspect-[6/5] w-full overflow-hidden bg-surface-muted md:aspect-[4/3] md:rounded-[16px] md:border md:border-border">
+      <div
+        className="relative aspect-[6/5] w-full overflow-hidden bg-surface-muted md:aspect-[4/3] md:rounded-[16px] md:border md:border-border"
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
         <ListingImage
           baseUrl={current?.baseUrl}
           alt={title}
@@ -66,7 +89,7 @@ export function PhotoGallery({
               type="button"
               onClick={prev}
               aria-label="รูปก่อนหน้า"
-              className="absolute left-4 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
+              className="absolute left-4 top-1/2 -translate-y-1/2 hidden md:inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -74,7 +97,7 @@ export function PhotoGallery({
               type="button"
               onClick={next}
               aria-label="รูปถัดไป"
-              className="absolute right-4 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
+              className="absolute right-4 top-1/2 -translate-y-1/2 hidden md:inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
             >
               <ChevronRight className="h-5 w-5" />
             </button>

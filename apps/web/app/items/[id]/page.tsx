@@ -223,7 +223,8 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
         }
       />
 
-      <div className="mx-auto flex w-full max-w-[1292px] flex-col gap-2 md:gap-6 md:px-6 md:pt-6">
+      {/* Bottom padding on mobile keeps the end of the page clear of the pinned action bar */}
+      <div className="mx-auto flex w-full max-w-[1292px] flex-col gap-2 pb-[calc(7rem+env(safe-area-inset-bottom))] md:gap-6 md:px-6 md:pt-6 md:pb-0">
         {/* Desktop breadcrumb */}
         <nav
           aria-label="ตำแหน่งหน้า"
@@ -307,7 +308,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
             </section>
           </div>
 
-          {/* Right column: desktop header info, desktop seller card, contact card & sticky mobile action bar */}
+          {/* Right column: desktop header info, desktop seller card, contact card (and the mobile action bar) */}
           <div className="flex min-w-0 flex-col md:gap-4">
             <div className="hidden rounded-[16px] border border-border bg-surface p-6 md:flex md:flex-col md:gap-2.5">
               <ItemSummaryContent
@@ -331,7 +332,14 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
               />
             </section>
 
-            <ContactCard itemId={item.id} />
+            <ContactCard
+              itemId={item.id}
+              seller={{
+                displayName: sellerDisplayName,
+                avatarUrl: item.sellerAvatarUrl,
+                verified: item.sellerVerified,
+              }}
+            />
           </div>
         </div>
 

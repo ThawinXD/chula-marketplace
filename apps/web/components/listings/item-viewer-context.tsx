@@ -1,6 +1,6 @@
 "use client";
 
-import { Flag } from "lucide-react";
+import { Check, Flag } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -128,24 +128,29 @@ export function ReportDesktopButton() {
   );
 }
 
+/**
+ * Mobile-only line under the contact card's safety notice: a "report this listing" link, which
+ * becomes a confirmation once the viewer has reported it. Hidden on the seller's own listing.
+ */
 export function ReportMobileFooter() {
-  const { isOwner, reported, openReportFlow } = useItemViewer();
-  if (isOwner) return null;
+  const viewer = useOptionalItemViewer();
+  if (!viewer || viewer.isOwner) return null;
+  const { reported, openReportFlow } = viewer;
 
   return (
-    <div className="flex justify-center pt-1 md:hidden">
+    <div className="flex justify-center md:hidden">
       {reported ? (
-        <p className="inline-flex items-center gap-1.5 text-[13px] leading-[20px] text-text-muted">
-          <Flag className="h-3.5 w-3.5 shrink-0 text-text-subtle" aria-hidden="true" />
+        <p className="inline-flex items-center gap-1.5 text-[13px] leading-[20px] text-success">
+          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>คุณรายงานประกาศนี้แล้ว · ผู้ดูแลกำลังตรวจสอบ</span>
         </p>
       ) : (
         <button
           type="button"
           onClick={openReportFlow}
-          className="inline-flex items-center gap-1.5 text-[13px] leading-[20px] font-medium text-text-muted hover:text-danger transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-[13px] leading-[20px] text-text-muted hover:text-danger transition-colors cursor-pointer"
         >
-          <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Flag className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>รายงานประกาศนี้</span>
         </button>
       )}

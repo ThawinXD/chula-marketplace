@@ -97,20 +97,28 @@ export interface DialogProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** A line under the title, read as the dialog's description. */
+  subtitle?: string;
+  titleSize?: "md" | "lg";
   children: ReactNode;
   dismissible?: boolean;
   maxWidthClass?: string;
+  paddingClass?: string;
 }
 
 export function Dialog({
   open,
   onClose,
   title,
+  subtitle,
+  titleSize = "md",
   children,
   dismissible = true,
   maxWidthClass = "max-w-[440px]",
+  paddingClass = "p-6",
 }: DialogProps) {
   const titleId = useId();
+  const subtitleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   useOverlayLock(open, dismissible, onClose, panelRef);
   if (!open) return null;
@@ -121,6 +129,7 @@ export function Dialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
+      aria-describedby={title && subtitle ? subtitleId : undefined}
       onClick={(e) => {
         if (dismissible && e.target === e.currentTarget) onClose();
       }}
@@ -129,15 +138,38 @@ export function Dialog({
         ref={panelRef}
         tabIndex={-1}
         className={[
-          "relative w-full rounded-[20px] bg-surface p-6 shadow-xl border border-border max-h-[90dvh] overflow-y-auto focus:outline-none",
+          "relative w-full rounded-[20px] bg-surface shadow-xl border border-border max-h-[90dvh] overflow-y-auto focus:outline-none",
+          paddingClass,
           maxWidthClass,
         ].join(" ")}
       >
         {title ? (
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 id={titleId} className="text-[17px] leading-[26px] font-semibold text-text">
-              {title}
-            </h2>
+          <div
+            className={[
+              "mb-4 flex justify-between gap-3",
+              subtitle ? "items-start" : "items-center",
+            ].join(" ")}
+          >
+            <div className="min-w-0">
+              <h2
+                id={titleId}
+                className={
+                  titleSize === "lg"
+                    ? "text-[20px] leading-[30px] font-semibold text-text"
+                    : "text-[17px] leading-[26px] font-semibold text-text"
+                }
+              >
+                {title}
+              </h2>
+              {subtitle ? (
+                <p
+                  id={subtitleId}
+                  className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]"
+                >
+                  {subtitle}
+                </p>
+              ) : null}
+            </div>
             {dismissible ? (
               <button
                 type="button"

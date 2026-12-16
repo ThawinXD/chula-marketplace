@@ -99,4 +99,22 @@ describe("PhotoGallery full image view", () => {
     expect(within(viewer()).queryByRole("button", { name: "รูปถัดไป" })).toBeNull();
     expect(within(viewer()).queryByRole("button", { name: "ดูรูปที่ 1" })).toBeNull();
   });
+
+  it("hides the page arrows on mobile and changes photo with a swipe instead", () => {
+    render(<PhotoGallery images={images} title="พัดลม" />);
+    expect(screen.getByRole("button", { name: "รูปถัดไป" }).className).toContain("hidden md:inline-flex");
+
+    const photo = screen.getByRole("button", { name: "ดูรูปเต็ม รูปที่ 1 จาก 3" }).parentElement!;
+    fireEvent.touchStart(photo, { touches: [{ clientX: 300, clientY: 200 }] });
+    fireEvent.touchEnd(photo, { changedTouches: [{ clientX: 180, clientY: 210 }] });
+    expect(screen.getByRole("button", { name: "ดูรูปเต็ม รูปที่ 2 จาก 3" })).toBeTruthy();
+
+    fireEvent.touchStart(photo, { touches: [{ clientX: 100, clientY: 200 }] });
+    fireEvent.touchEnd(photo, { changedTouches: [{ clientX: 220, clientY: 205 }] });
+    expect(screen.getByRole("button", { name: "ดูรูปเต็ม รูปที่ 1 จาก 3" })).toBeTruthy();
+
+    fireEvent.touchStart(photo, { touches: [{ clientX: 100, clientY: 200 }] });
+    fireEvent.touchEnd(photo, { changedTouches: [{ clientX: 110, clientY: 400 }] });
+    expect(screen.getByRole("button", { name: "ดูรูปเต็ม รูปที่ 1 จาก 3" })).toBeTruthy();
+  });
 });

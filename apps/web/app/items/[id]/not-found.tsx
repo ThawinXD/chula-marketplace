@@ -1,4 +1,4 @@
-import { PackageX } from "lucide-react";
+import { Search } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -18,14 +18,17 @@ async function LatestFallbackRow() {
   const dormById = new Map(meta.dormBuildings.map((d) => [d.id, d]));
 
   return (
-    <section className="mt-8 flex flex-col gap-3">
+    <section className="flex flex-col gap-3 md:gap-4">
       <div className="flex items-center justify-between">
         <h2 className="text-[17px] leading-[26px] font-semibold text-text">ประกาศล่าสุด</h2>
-        <Link href="/" className="text-[13px] leading-[18px] font-medium text-primary hover:underline md:text-[15px] md:leading-[22px]">
+        <Link
+          href="/"
+          className="text-[12px] leading-[18px] text-primary hover:underline md:hidden"
+        >
           ดูทั้งหมด
         </Link>
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
         {data.items.slice(0, 4).map((item, idx) => (
           <ItemCard
             key={item.id}
@@ -43,20 +46,50 @@ async function LatestFallbackRow() {
 export default function ItemNotFound() {
   return (
     <MarketplaceShell>
-      <div className="mx-auto w-full max-w-[1292px] px-4 pt-8 md:px-6 md:pt-12">
-        <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-[20px] border border-border bg-surface px-6 py-10 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-muted text-text-muted">
-            <PackageX className="h-7 w-7" aria-hidden="true" />
+      {/* Mobile search field under the site header (the desktop header has its own) */}
+      <form
+        action="/search"
+        method="get"
+        role="search"
+        className="border-b border-border bg-surface px-4 pt-1 pb-3 md:hidden"
+      >
+        <div className="flex h-11 items-center gap-2 rounded-[12px] bg-surface-muted px-3.5">
+          <Search className="h-5 w-5 shrink-0 text-text-subtle" aria-hidden="true" />
+          <input
+            name="q"
+            type="search"
+            required
+            placeholder="ค้นหา เช่น พัดลม ตู้เย็น หนังสือ"
+            aria-label="ค้นหาประกาศ"
+            className="h-full w-full bg-transparent text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none"
+          />
+        </div>
+      </form>
+
+      <div className="mx-auto flex w-full max-w-[1104px] flex-col gap-3 px-4 pt-4 md:gap-12 md:px-0 md:pt-[52px]">
+        <div className="mx-auto flex w-full flex-col items-center gap-2.5 py-3 text-center md:max-w-[520px] md:gap-0 md:rounded-[16px] md:border md:border-border md:bg-surface md:px-8 md:py-8">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-surface-muted text-text-muted">
+            <Search className="h-7 w-7" aria-hidden="true" />
           </div>
-          <h1 className="mt-4 text-[20px] leading-[30px] font-semibold text-text">
+          <h1 className="text-[20px] leading-[30px] font-semibold text-text md:mt-3.5">
             ไม่พบประกาศนี้
           </h1>
-          <p className="mt-2 text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-            ประกาศนี้อาจขายไปแล้ว หมดอายุ ถูกลบ หรือลิงก์ไม่ถูกต้อง
+          <p className="text-[15px] leading-[24px] text-text-muted md:mt-3.5">
+            ประกาศอาจขายไปแล้ว หมดอายุ หรือผู้ขายปิดประกาศ
+            <span className="block md:hidden">ลองดูประกาศอื่นด้านล่าง</span>
           </p>
-          <div className="mt-6">
+          <Link
+            href="/"
+            className={buttonClasses({ variant: "secondary", size: "sm", className: "md:hidden" })}
+          >
+            ดูประกาศทั้งหมด
+          </Link>
+          <div className="mt-6 hidden w-full grid-cols-2 gap-3 md:grid">
+            <Link href="/browse" className={buttonClasses({ variant: "ghost", size: "lg" })}>
+              ค้นหาประกาศ
+            </Link>
             <Link href="/" className={buttonClasses({ variant: "primary", size: "lg" })}>
-              กลับหน้าแรก
+              ดูประกาศทั้งหมด
             </Link>
           </div>
         </div>

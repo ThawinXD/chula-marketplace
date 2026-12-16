@@ -55,15 +55,15 @@ export function DetailMobileMenu({
           <div
             role="menu"
             aria-label="ตัวเลือกประกาศ"
-            className="absolute right-0 top-11 z-40 flex w-52 flex-col gap-1 rounded-[14px] border border-border bg-surface p-1.5 shadow-lg"
+            className="absolute right-0 top-12 z-40 flex w-[232px] flex-col overflow-hidden rounded-[14px] border border-border bg-surface py-1.5 shadow-lg"
           >
             <button
               type="button"
               role="menuitem"
               onClick={() => void handleShare()}
-              className="flex h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[15px] leading-[22px] font-medium text-text hover:bg-surface-muted transition-colors cursor-pointer"
+              className="flex h-12 w-full items-center gap-3 px-4 text-left text-[15px] leading-[24px] text-text hover:bg-surface-muted transition-colors cursor-pointer"
             >
-              <Share2 className="h-4 w-4 text-text-muted" aria-hidden="true" />
+              <Share2 className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span>แชร์ประกาศ</span>
             </button>
 
@@ -76,13 +76,13 @@ export function DetailMobileMenu({
                   viewer.openReportFlow();
                 }}
                 className={[
-                  "flex h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[15px] leading-[22px] font-medium transition-colors cursor-pointer",
+                  "flex h-12 w-full items-center gap-3 px-4 text-left text-[15px] leading-[24px] transition-colors cursor-pointer",
                   viewer.reported
                     ? "text-text-muted hover:bg-surface-muted"
-                    : "bg-danger-soft/55 text-danger hover:bg-danger-soft",
+                    : "bg-danger-soft text-danger hover:bg-danger-soft/80",
                 ].join(" ")}
               >
-                <Flag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <Flag className="h-5 w-5 shrink-0" aria-hidden="true" />
                 <span>{viewer.reported ? "รายงานประกาศนี้แล้ว" : "รายงานประกาศ"}</span>
               </button>
             ) : null}

@@ -1,4 +1,5 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { RATE_LIMITS } from "@chula-marketplace/shared";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContactCard, formatContactDisplay } from "./contact-card";
@@ -29,10 +30,14 @@ describe("ContactCard inside ItemViewerProvider", () => {
 
   beforeEach(() => {
     vi.spyOn(document, "cookie", "get").mockReturnValue("");
+    setViewport(true);
+  });
+
+  function setViewport(desktop: boolean) {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       value: vi.fn().mockImplementation((query: string) => ({
-        matches: true,
+        matches: desktop,
         media: query,
         onchange: null,
         addEventListener: vi.fn(),
@@ -42,7 +47,14 @@ describe("ContactCard inside ItemViewerProvider", () => {
         dispatchEvent: vi.fn(),
       })),
     });
-  });
+  }
+
+  function jsonResponse(body: unknown) {
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
 
   afterEach(() => {
     cleanup();
@@ -115,8 +127,128 @@ describe("ContactCard inside ItemViewerProvider", () => {
       expect(screen.getByText("nat.champa")).toBeTruthy();
       expect(screen.getByText("@nat.sells")).toBeTruthy();
       expect(screen.getByText("facebook.com/nat.s")).toBeTruthy();
-      expect(screen.getByText(/วันนี้ดูช่องทางติดต่อได้อีก 28 ครั้ง/)).toBeTruthy();
+      expect(screen.getAllByText(/วันนี้ดูช่องทางติดต่อได้อีก 28 ครั้ง/).length).toBeGreaterThanOrEqual(1);
     });
+    // Desktop: the card changes in place, no sheet opens.
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens the contacts in a bottom sheet on mobile and reopens it from the bar without another reveal", async () => {
+    const user = userEvent.setup();
+    setViewport(false);
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ state: "READY", remainingToday: 28 }))
+      .mockResolvedValueOnce(
+        jsonResponse({ remainingToday: 27, links: { line: "https://line.me/ti/p/~nat.champa" } }),
+      );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    render(
+      <ItemViewerProvider itemId="item-m-1">
+        <ContactCard
+          itemId="item-m-1"
+          seller={{ displayName: "ณัฐ ส.", avatarUrl: null, verified: true }}
+        />
+      </ItemViewerProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/วันนี้ดูช่องทางติดต่อได้อีก 28 ครั้ง/).length).toBeGreaterThanOrEqual(1);
+    });
+    await user.click(screen.getAllByRole("button", { name: "ดูช่องทางติดต่อ" })[0]!);
+
+    const sheet = await screen.findByRole("dialog", { name: "ช่องทางติดต่อผู้ขาย" });
+    expect(within(sheet).getByText("ณัฐ ส.")).toBeTruthy();
+    expect(within(sheet).getByText("nat.champa")).toBeTruthy();
+    expect(within(sheet).getByText(/ไม่รับประกันการซื้อขาย/)).toBeTruthy();
+    expect(within(sheet).getByText("วันนี้ดูช่องทางติดต่อได้อีก 27 ครั้ง")).toBeTruthy();
+
+    await user.click(within(sheet).getByRole("button", { name: "ปิด" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "ดูช่องทางติดต่อ" }));
+    expect(await screen.findByRole("dialog", { name: "ช่องทางติดต่อผู้ขาย" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the daily limit prompt with the quota from the rate limits and the hours left", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ state: "READY", remainingToday: 1 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "RATE_LIMITED" } }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "18000" },
+        }),
+      ) as unknown as typeof fetch;
+
+    render(
+      <ItemViewerProvider itemId="item-limit-1">
+        <ContactCard itemId="item-limit-1" />
+      </ItemViewerProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("button", { name: "ดูช่องทางติดต่อ" }).length).toBeGreaterThanOrEqual(1);
+    });
+    await user.click(screen.getAllByRole("button", { name: "ดูช่องทางติดต่อ" })[0]!);
+
+    const prompt = await screen.findByRole("dialog", {
+      name: `วันนี้ดูช่องทางติดต่อครบ ${RATE_LIMITS.contact.points} ครั้งแล้ว`,
+    });
+    expect(within(prompt).getByText(/ดูได้อีกครั้งใน อีก 5 ชั่วโมง/)).toBeTruthy();
+    await user.click(within(prompt).getByRole("button", { name: "ตกลง" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows the centred login prompt with a later button for guests", async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+
+    render(
+      <ItemViewerProvider itemId="item-guest-2">
+        <ContactCard itemId="item-guest-2" />
+      </ItemViewerProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "เข้าสู่ระบบเพื่อดูช่องทางติดต่อ" }));
+    const prompt = screen.getByRole("dialog", { name: "เข้าสู่ระบบเพื่อดูช่องทางติดต่อ" });
+    expect(within(prompt).getByText(/ใช้เวลาไม่ถึงนาที ไม่ต้องตั้งรหัสผ่าน/)).toBeTruthy();
+    expect(
+      within(prompt).getByRole("link", { name: "ลงชื่อเข้าใช้ด้วย Google" }).getAttribute("href"),
+    ).toContain("next=%2Fitems%2Fitem-guest-2");
+    expect(within(prompt).queryByRole("button", { name: "ปิด" })).toBeNull();
+    await user.click(within(prompt).getByRole("button", { name: "ไว้ทีหลัง" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows the report link under the safety notice for buyers but not for the seller", async () => {
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+    const { unmount } = render(
+      <ItemViewerProvider itemId="item-guest-3">
+        <ContactCard itemId="item-guest-3" />
+      </ItemViewerProvider>,
+    );
+    expect(screen.getByRole("button", { name: "รายงานประกาศนี้" })).toBeTruthy();
+    unmount();
+
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({ state: "OWNER", links: { line: "https://line.me/ti/p/~nat.champa" } }),
+    ) as unknown as typeof fetch;
+    render(
+      <ItemViewerProvider itemId="item-own-2">
+        <ContactCard itemId="item-own-2" />
+      </ItemViewerProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "ช่องทางติดต่อของคุณ" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: "รายงานประกาศนี้" })).toBeNull();
   });
 
   it("renders owner contact view with แก้ไขประกาศ and ขายแล้ว actions", async () => {

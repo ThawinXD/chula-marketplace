@@ -6,8 +6,8 @@ import {
   Check,
   ChevronLeft,
   Eye,
+  Flag,
   Lock,
-  ShieldAlert,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -18,7 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, Sheet } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { TextareaField } from "@/components/ui/text-field";
+import { useToast } from "@/components/ui/toast";
 import { REPORT_REASONS_UI, reportErrorCopy, type ReportReasonMeta } from "@/lib/copy/errors";
+import { PromptSheet } from "./prompt-sheet";
 
 export interface ReportFlowProps {
   itemId: string;
@@ -50,15 +52,15 @@ function SafetyNoticeBox({ reason }: { reason: ReportReasonMeta }) {
   return (
     <div
       className={[
-        "flex items-start gap-2.5 rounded-[12px] p-3.5 text-[13px] leading-[20px] md:text-[14px] md:leading-[22px]",
-        isDanger ? "bg-danger-soft text-danger" : "bg-warning-soft text-warning",
+        "flex items-start gap-2.5 rounded-[12px] p-3 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]",
+        isDanger ? "bg-danger-soft" : "bg-warning-soft",
       ].join(" ")}
     >
-      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold">{reason.noticeTitle}</p>
-        <p className="mt-0.5 opacity-95">{reason.noticeBody}</p>
-      </div>
+      <ShieldCheck
+        className={["mt-0.5 h-5 w-5 shrink-0", isDanger ? "text-danger" : "text-warning"].join(" ")}
+        aria-hidden="true"
+      />
+      <p className="min-w-0 flex-1">{reason.notice}</p>
     </div>
   );
 }
@@ -73,17 +75,20 @@ function ReasonRadioList({
   name: string;
 }) {
   return (
-    <div className="flex flex-col gap-2" role="radiogroup" aria-label="เหตุผลการรายงาน">
-      {REPORT_REASONS_UI.map((reason) => {
+    <div
+      className="flex flex-col overflow-hidden rounded-[12px] border border-border"
+      role="radiogroup"
+      aria-label="เหตุผลการรายงาน"
+    >
+      {REPORT_REASONS_UI.map((reason, index) => {
         const checked = selectedReason === reason.value;
         return (
           <label
             key={reason.value}
             className={[
-              "flex cursor-pointer items-center gap-3 rounded-[14px] border px-4 py-3 transition-colors",
-              checked
-                ? "border-primary bg-primary-soft/65"
-                : "border-border bg-surface hover:bg-surface-muted",
+              "flex cursor-pointer items-start gap-3 px-3.5 py-3 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-primary",
+              index > 0 ? "border-t border-border" : "",
+              checked ? "bg-primary-soft" : "bg-surface hover:bg-surface-muted",
             ].join(" ")}
           >
             <input
@@ -96,18 +101,23 @@ function ReasonRadioList({
             />
             <span
               className={[
-                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                checked ? "border-primary bg-primary" : "border-border bg-surface",
+                "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface transition-colors",
+                checked ? "border-2 border-primary" : "border-[1.5px] border-text-subtle",
               ].join(" ")}
               aria-hidden="true"
             >
-              {checked ? <span className="h-2 w-2 rounded-full bg-white" /> : null}
+              {checked ? <span className="h-2.5 w-2.5 rounded-full bg-primary" /> : null}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] leading-[22px] font-semibold text-text">
+              <span
+                className={[
+                  "block text-[15px] leading-[24px] font-medium",
+                  checked ? "text-primary" : "text-text",
+                ].join(" ")}
+              >
                 {reason.label}
               </span>
-              <span className="block text-[13px] leading-[18px] text-text-muted md:text-[14px]">
+              <span className="mt-0.5 block text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
                 {reason.subtitle}
               </span>
             </span>
@@ -118,66 +128,50 @@ function ReasonRadioList({
   );
 }
 
-function ReportSubmittedBody({ onDone }: { onDone: () => void }) {
+function AnonymityNote() {
   return (
-    <div className="flex flex-col items-center gap-4 py-2 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success-soft text-success">
-        <Check className="h-7 w-7 stroke-[2.5]" aria-hidden="true" />
-      </div>
-      <div>
-        <h3 className="text-[20px] leading-[28px] font-semibold text-text">
-          ส่งรายงานแล้ว ขอบคุณ
-        </h3>
-        <p className="mt-1.5 text-[14px] leading-[22px] text-text-muted md:text-[15px]">
-          ผู้ดูแลจะตรวจสอบประกาศนี้ ระหว่างนี้อย่าโอนเงินให้ผู้ขายรายนี้
-        </p>
-      </div>
+    <p className="flex items-center gap-2 text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
+      <Lock className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+      ผู้ขายจะไม่เห็นว่าใครเป็นผู้รายงาน
+    </p>
+  );
+}
 
-      <div className="w-full rounded-[14px] border border-border bg-surface-muted/70 p-4 text-left">
-        <p className="text-[14px] leading-[20px] font-semibold text-text">สิ่งที่จะเกิดขึ้นต่อไป</p>
-        <ul className="mt-2.5 flex flex-col gap-2 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
-          <li className="flex items-start gap-2">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-text-subtle" aria-hidden="true" />
-            <span>ผู้ขายจะไม่รู้ว่าคุณเป็นผู้รายงาน</span>
-          </li>
-          <li className="flex items-start gap-2">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-text-subtle" aria-hidden="true" />
-            <span>ผู้ดูแลจะตรวจสอบตามข้อกำหนดการใช้งาน</span>
-          </li>
-          <li className="flex items-start gap-2">
-            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-text-subtle" aria-hidden="true" />
-            <span>หากพบว่าผิดกฎ ประกาศจะถูกนำออกทันที</span>
-          </li>
+const NEXT_STEPS = [
+  { icon: Lock, text: "ผู้ขายจะไม่รู้ว่าใครเป็นผู้รายงาน" },
+  { icon: ShieldCheck, text: "หากพบการละเมิด ผู้ดูแลจะลบประกาศหรือระงับบัญชีผู้ขาย" },
+  { icon: Eye, text: "ประกาศที่ถูกลบจะหายไปจากตลาด เราไม่ส่งผลการตรวจสอบกลับมา" },
+] as const;
+
+function ReportSubmittedSheet({ open, onDone }: { open: boolean; onDone: () => void }) {
+  return (
+    <PromptSheet
+      open={open}
+      onClose={onDone}
+      icon={<Check className="h-7 w-7 stroke-[2.5]" />}
+      tone="success"
+      title="ส่งรายงานแล้ว ขอบคุณ"
+      description="ผู้ดูแลจะตรวจสอบประกาศนี้ ระหว่างนี้อย่าโอนเงินให้ผู้ขายรายนี้"
+    >
+      <div className="flex w-full flex-col gap-2.5 rounded-[12px] bg-bg p-3.5 text-left">
+        <p className="text-[15px] leading-[24px] font-medium text-text">สิ่งที่จะเกิดขึ้นต่อไป</p>
+        <ul className="flex flex-col gap-2.5 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]">
+          {NEXT_STEPS.map(({ icon: Icon, text }) => (
+            <li key={text} className="flex items-start gap-2.5">
+              <Icon className="mt-px h-[18px] w-[18px] shrink-0 text-text-muted" aria-hidden="true" />
+              <span>{text}</span>
+            </li>
+          ))}
         </ul>
       </div>
-
       <Button variant="primary" size="lg" fullWidth onClick={onDone}>
         กลับไปดูประกาศ
       </Button>
-    </div>
+    </PromptSheet>
   );
 }
 
-function AlreadyReportedBody({ onDone }: { onDone: () => void }) {
-  return (
-    <div className="flex flex-col items-center gap-4 py-2 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-info-soft text-info">
-        <ShieldCheck className="h-6 w-6" aria-hidden="true" />
-      </div>
-      <div>
-        <h3 className="text-[18px] leading-[26px] font-semibold text-text">
-          คุณรายงานประกาศนี้แล้ว
-        </h3>
-        <p className="mt-1 text-[14px] leading-[22px] text-text-muted md:text-[15px]">
-          ผู้ดูแลกำลังตรวจสอบประกาศนี้ อยู่ระหว่างดำเนินการ
-        </p>
-      </div>
-      <Button variant="secondary" size="lg" fullWidth onClick={onDone}>
-        เข้าใจแล้ว
-      </Button>
-    </div>
-  );
-}
+const ALREADY_REPORTED_TOAST = "คุณรายงานประกาศนี้ไปแล้ว";
 
 export function ReportFlow({
   itemId,
@@ -188,6 +182,7 @@ export function ReportFlow({
   onMarkedReported,
 }: ReportFlowProps) {
   const { isOffline } = useSiteStatus();
+  const { showToast } = useToast();
   const isDesktop = useIsDesktop();
   const detailsId = useId();
   const radioName = useId();
@@ -223,6 +218,16 @@ export function ReportFlow({
     : null;
   const detailsLen = codePointLength(details);
   const detailsTooLong = detailsLen > LIMITS.reportDetailsMaxChars;
+  const counter = `${detailsLen}/${LIMITS.reportDetailsMaxChars}`;
+
+  // On phones a repeat report is a toast at the top plus the line under the contact card
+  // (Figma 5.6), not a sheet. Desktop shows it in the dialog instead.
+  const toastAlreadyReported = open && view === "already_reported" && !isDesktop;
+  useEffect(() => {
+    if (!toastAlreadyReported) return;
+    showToast(ALREADY_REPORTED_TOAST, { tone: "alert" });
+    onClose();
+  }, [toastAlreadyReported, showToast, onClose]);
 
   async function handleSubmit() {
     if (!selectedReason || submitting || detailsTooLong) return;
@@ -263,47 +268,85 @@ export function ReportFlow({
 
   if (view === "login") {
     return (
-      <Sheet open={open} onClose={onClose} title="เข้าสู่ระบบเพื่อรายงานประกาศ">
-        <div className="flex flex-col gap-4 pb-2">
-          <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-            เฉพาะสมาชิกจึงส่งรายงานได้ เพื่อป้องกันการกลั่นแกล้งและสแปม ผู้ขายจะไม่เห็นว่าใครเป็นผู้รายงาน
-          </p>
-          <GoogleSignInButton href={returnHref} disabled={isOffline} />
-          <p className="text-center text-[12px] leading-[18px] text-text-subtle md:text-[14px]">
-            หลังเข้าสู่ระบบคุณจะกลับมาเพื่อเลือกรายละเอียดการรายงานต่อ
-          </p>
-        </div>
-      </Sheet>
+      <PromptSheet
+        open={open}
+        onClose={onClose}
+        icon={<Flag className="h-[26px] w-[26px]" />}
+        tone="danger"
+        title="เข้าสู่ระบบเพื่อรายงานประกาศ"
+        description="ต้องเข้าสู่ระบบก่อน เพื่อป้องกันการกลั่นแกล้งผู้ขาย ผู้ขายจะไม่เห็นว่าใครเป็นผู้รายงาน"
+      >
+        <GoogleSignInButton href={returnHref} disabled={isOffline} />
+        <Button variant="ghost" size="lg" fullWidth onClick={onClose}>
+          ไว้ทีหลัง
+        </Button>
+      </PromptSheet>
     );
   }
 
   if (view === "submitted") {
-    return isDesktop ? (
-      <Dialog open={open} onClose={onClose} maxWidthClass="max-w-[460px]">
-        <ReportSubmittedBody onDone={onClose} />
-      </Dialog>
-    ) : (
-      <Sheet open={open} onClose={onClose} hideCloseButton headerDivider={false}>
-        <ReportSubmittedBody onDone={onClose} />
-      </Sheet>
-    );
+    return <ReportSubmittedSheet open={open} onDone={onClose} />;
   }
 
   if (view === "already_reported") {
-    return isDesktop ? (
-      <Dialog open={open} onClose={onClose} maxWidthClass="max-w-[420px]">
-        <AlreadyReportedBody onDone={onClose} />
-      </Dialog>
-    ) : (
-      <Sheet open={open} onClose={onClose} hideCloseButton headerDivider={false}>
-        <AlreadyReportedBody onDone={onClose} />
-      </Sheet>
+    if (!isDesktop) return null;
+    return (
+      <PromptSheet
+        open={open}
+        onClose={onClose}
+        icon={<ShieldCheck className="h-[26px] w-[26px]" />}
+        tone="info"
+        title={ALREADY_REPORTED_TOAST}
+        description="ผู้ดูแลกำลังตรวจสอบประกาศนี้"
+      >
+        <Button variant="primary" size="lg" fullWidth onClick={onClose}>
+          ตกลง
+        </Button>
+      </PromptSheet>
+    );
+  }
+
+  const errorBox = errorMessage ? (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]"
+    >
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <p>{errorMessage}</p>
+    </div>
+  ) : null;
+
+  function detailsField(id: string) {
+    return (
+      <TextareaField
+        id={id}
+        label="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
+        placeholder="เช่น ขอโอนมัดจำก่อนนัดเจอ ไม่ยอมให้นัดรับ..."
+        value={details}
+        onChange={(e) => {
+          setDetails(e.target.value);
+          setErrorMessage(null);
+        }}
+        rows={3}
+        className="min-h-[112px]"
+        helperText={counter}
+        error={detailsTooLong ? reportErrorCopy("VALIDATION_FAILED") : undefined}
+      />
     );
   }
 
   if (isDesktop) {
+    // Desktop: both steps in one dialog (Figma 5.9)
     return (
-      <Dialog open={open} onClose={onClose} title="รายงานประกาศ" maxWidthClass="max-w-[540px]">
+      <Dialog
+        open={open}
+        onClose={onClose}
+        title="รายงานประกาศ"
+        subtitle="เลือกเหตุผลที่ตรงที่สุด แล้วเพิ่มรายละเอียดได้ถ้าต้องการ"
+        titleSize="lg"
+        maxWidthClass="max-w-[560px]"
+        paddingClass="p-7"
+      >
         <div className="flex flex-col gap-4">
           <ReasonRadioList
             selectedReason={selectedReason}
@@ -316,63 +359,39 @@ export function ReportFlow({
 
           {selectedMeta ? <SafetyNoticeBox reason={selectedMeta} /> : null}
 
-          <TextareaField
-            id={detailsId}
-            label="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
-            placeholder="เช่น ขอโอนมัดจำก่อนนัดเจอ ไม่ยอมให้นัดรับ..."
-            value={details}
-            onChange={(e) => {
-              setDetails(e.target.value);
-              setErrorMessage(null);
-            }}
-            rows={3}
-            counter={`${detailsLen}/${LIMITS.reportDetailsMaxChars}`}
-            error={detailsTooLong ? reportErrorCopy("VALIDATION_FAILED") : undefined}
-          />
+          {detailsField(detailsId)}
 
-          {errorMessage ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[14px] leading-[20px] text-danger"
+          {errorBox}
+
+          <AnonymityNote />
+
+          <div className="flex items-center justify-end gap-2.5">
+            <Button variant="ghost" size="lg" onClick={onClose} disabled={submitting}>
+              ยกเลิก
+            </Button>
+            <Button
+              variant="danger"
+              size="lg"
+              loading={submitting}
+              disabled={!selectedReason || detailsTooLong || isOffline}
+              onClick={() => void handleSubmit()}
             >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p>{errorMessage}</p>
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <span className="inline-flex items-center gap-1.5 text-[13px] leading-[18px] text-text-muted">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-text-subtle" aria-hidden="true" />
-              ผู้ขายจะไม่เห็นว่าใครเป็นผู้รายงาน
-            </span>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={onClose} disabled={submitting}>
-                ยกเลิก
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                loading={submitting}
-                disabled={!selectedReason || detailsTooLong || isOffline}
-                onClick={() => void handleSubmit()}
-              >
-                ส่งรายงาน
-              </Button>
-            </div>
+              ส่งรายงาน
+            </Button>
           </div>
         </div>
       </Dialog>
     );
   }
 
-  // Mobile 2-step bottom sheet (Figma 5.3 -> 5.4)
+  // Mobile: two-step bottom sheet (Figma 5.3 -> 5.4)
   return (
     <Sheet
       open={open}
       onClose={onClose}
       hideCloseButton
-      headerDivider
-      footerDivider
+      headerDivider={false}
+      footerDivider={false}
       footer={
         view === "step1" ? (
           <Button
@@ -385,11 +404,8 @@ export function ReportFlow({
             ถัดไป
           </Button>
         ) : (
-          <div className="flex flex-col gap-2.5">
-            <p className="flex items-center justify-center gap-1.5 text-[12px] leading-[18px] text-text-muted">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-text-subtle" aria-hidden="true" />
-              ผู้ขายจะไม่เห็นว่าใครเป็นผู้รายงาน
-            </p>
+          <div className="flex flex-col gap-4">
+            <AnonymityNote />
             <Button
               variant="danger"
               size="lg"
@@ -404,7 +420,7 @@ export function ReportFlow({
         )
       }
     >
-      <div className="-mx-4 -mt-4 mb-4 flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+      <div className="mb-4 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {view === "step2" ? (
             <button
@@ -414,13 +430,13 @@ export function ReportFlow({
                 setErrorMessage(null);
               }}
               aria-label="ย้อนกลับไปเลือกเหตุผล"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
+              className="-ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft className="h-6 w-6" />
             </button>
           ) : null}
           <div className="min-w-0">
-            <h2 className="text-[17px] leading-[24px] font-semibold text-text">รายงานประกาศ</h2>
+            <h2 className="text-[20px] leading-[30px] font-semibold text-text">รายงานประกาศ</h2>
             <p className="text-[12px] leading-[18px] text-text-muted">
               {view === "step1"
                 ? "ขั้นที่ 1 จาก 2 · เลือกเหตุผลที่ตรงที่สุด"
@@ -432,9 +448,9 @@ export function ReportFlow({
           type="button"
           onClick={onClose}
           aria-label="ปิด"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
+          className="-mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
         >
-          <X className="h-5 w-5" />
+          <X className="h-6 w-6" />
         </button>
       </div>
 
@@ -448,11 +464,11 @@ export function ReportFlow({
           name={`${radioName}-mobile`}
         />
       ) : selectedMeta ? (
-        <div className="flex flex-col gap-3.5">
-          <div className="flex items-center justify-between gap-3 rounded-[14px] border border-border bg-surface-muted/70 px-3.5 py-2.5">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3 rounded-[12px] bg-bg px-3.5 py-3">
             <div className="min-w-0">
-              <p className="text-[11px] leading-[16px] text-text-muted">เหตุผล</p>
-              <p className="truncate text-[15px] leading-[22px] font-semibold text-text">
+              <p className="text-[12px] leading-[18px] text-text-muted">เหตุผล</p>
+              <p className="truncate text-[15px] leading-[24px] font-medium text-text">
                 {selectedMeta.label}
               </p>
             </div>
@@ -462,7 +478,7 @@ export function ReportFlow({
                 setView("step1");
                 setErrorMessage(null);
               }}
-              className="shrink-0 text-[13px] font-medium text-primary hover:underline cursor-pointer"
+              className="shrink-0 text-[13px] leading-[18px] font-medium text-primary hover:underline cursor-pointer"
             >
               เปลี่ยน
             </button>
@@ -470,29 +486,9 @@ export function ReportFlow({
 
           <SafetyNoticeBox reason={selectedMeta} />
 
-          <TextareaField
-            id={`${detailsId}-mobile`}
-            label="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
-            placeholder="เช่น ขอโอนมัดจำก่อนนัดเจอ ไม่ยอมให้นัดรับ..."
-            value={details}
-            onChange={(e) => {
-              setDetails(e.target.value);
-              setErrorMessage(null);
-            }}
-            rows={4}
-            counter={`${detailsLen}/${LIMITS.reportDetailsMaxChars}`}
-            error={detailsTooLong ? reportErrorCopy("VALIDATION_FAILED") : undefined}
-          />
+          {detailsField(`${detailsId}-mobile`)}
 
-          {errorMessage ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[20px] text-danger"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p>{errorMessage}</p>
-            </div>
-          ) : null}
+          {errorBox}
         </div>
       ) : null}
     </Sheet>

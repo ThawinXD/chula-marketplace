@@ -35,10 +35,10 @@ export const REMOVAL_REASON_LABELS: Readonly<Record<RemovalReason, string>> = {
 };
 
 export const REPORT_REASON_LABELS: Readonly<Record<ReportReason, string>> = {
-  SCAM: "หลอกลวง / โกง",
+  SCAM: "หลอกลวง / มิจฉาชีพ",
   PROHIBITED_ITEM: "สินค้าต้องห้าม",
-  FAKE_CONTACT: "ช่องทางติดต่อไม่ถูกต้อง",
-  SPAM: "สแปม / ลงประกาศซ้ำ",
+  FAKE_CONTACT: "ช่องทางติดต่อปลอม",
+  SPAM: "สแปม / ประกาศซ้ำ",
   OTHER: "อื่น ๆ",
 };
 
@@ -80,6 +80,13 @@ export function contactErrorCopy(
       return "ไม่สามารถดูช่องทางติดต่อได้ในขณะนี้ ลองใหม่อีกครั้ง";
   }
 }
+
+/** The sheet shown when the daily contact-reveal quota is used up. */
+export const CONTACT_LIMIT_COPY = {
+  title: `วันนี้ดูช่องทางติดต่อครบ ${RATE_LIMITS.contact.points} ครั้งแล้ว`,
+  body: (retryAfterSec?: number) =>
+    `เราจำกัดจำนวนครั้งต่อวัน เพื่อปกป้องช่องทางติดต่อของผู้ขาย ดูได้อีกครั้งใน อีก ${hoursFromRetryAfter(retryAfterSec)} ชั่วโมง`,
+} as const;
 
 export const PHOTO_UPLOAD_COPY = {
   unsupportedFormat: "รูปนี้ใช้ไม่ได้ เลือกไฟล์ JPEG หรือ PNG",
@@ -226,56 +233,48 @@ export interface ReportReasonMeta {
   value: ReportReason;
   label: string;
   subtitle: string;
+  /** "danger" for reasons where someone may lose money, "warning" for the rest. */
   noticeTone: "danger" | "warning";
-  noticeTitle: string;
-  noticeBody: string;
+  /** One-sentence safety advice shown under the chosen reason. */
+  notice: string;
 }
 
 export const REPORT_REASONS_UI: readonly ReportReasonMeta[] = [
   {
     value: "SCAM",
     label: REPORT_REASON_LABELS.SCAM,
-    subtitle: "ขอโอนมัดจำ สินค้าปลอม หรือไม่ส่งของ",
+    subtitle: "ขอให้โอนเงินก่อนนัดดูของ ราคาถูกผิดปกติ หรือรูปไม่ตรงกับของจริง",
     noticeTone: "danger",
-    noticeTitle: "อย่าเพิ่งโอนเงินหากสงสัยว่าหลอกลวง",
-    noticeBody:
-      "ตลาดหอไม่รองรับการชำระเงิน หากถูกโกงแล้วเก็บหลักฐานการแชทและสลิปไว้แจ้งความ",
+    notice:
+      "อย่าโอนเงินก่อนเห็นของจริง หากโอนไปแล้ว ให้เก็บแชทและสลิปไว้ แล้วแจ้งความกับตำรวจโดยเร็ว",
   },
   {
     value: "PROHIBITED_ITEM",
     label: REPORT_REASON_LABELS.PROHIBITED_ITEM,
-    subtitle: "บุหรี่ไฟฟ้า แอลกอฮอล์ ยา อาวุธ ฯลฯ",
+    subtitle: "บุหรี่ไฟฟ้า ยา อาวุธ ของปลอม หรือแอลกอฮอล์",
     noticeTone: "danger",
-    noticeTitle: "สินค้าต้องห้ามจะถูกนำออกทันทีหลังตรวจสอบ",
-    noticeBody:
-      "สินค้าต้องห้ามตามกฎหมายหรือนโยบายหอพักไม่สามารถลงขายในตลาดหอได้",
+    notice: "อย่าซื้อหรือนัดรับสินค้าต้องห้าม ผู้ดูแลจะลบประกาศเมื่อตรวจสอบแล้วพบว่าผิดกฎ",
   },
   {
     value: "FAKE_CONTACT",
     label: REPORT_REASON_LABELS.FAKE_CONTACT,
-    subtitle: "ติดต่อไม่ได้ เป็นบัญชีปลอม หรือสวมรอย",
+    subtitle: "LINE / Instagram / Facebook ไม่ใช่ของผู้ขาย หรือติดต่อไม่ได้",
     noticeTone: "warning",
-    noticeTitle: "ช่องทางติดต่อไม่ถูกต้องหรือสวมรอย",
-    noticeBody:
-      "ระบุว่าพบปัญหาที่ LINE, Instagram หรือ Facebook เพื่อให้ผู้ดูแลตรวจสอบได้เร็วขึ้น",
+    notice: "อย่าโอนเงินให้บัญชีที่อ้างว่าเป็นผู้ขาย บอกเราในรายละเอียดว่าช่องทางไหนมีปัญหา",
   },
   {
     value: "SPAM",
     label: REPORT_REASON_LABELS.SPAM,
-    subtitle: "ลงซ้ำหลายครั้ง โฆษณา หรือขายเชิงพาณิชย์",
+    subtitle: "ลงประกาศเดิมซ้ำ ๆ หรือไม่ใช่การขายของ",
     noticeTone: "warning",
-    noticeTitle: "ประกาศซ้ำหรือสแปมจะถูกจัดการโดยผู้ดูแล",
-    noticeBody:
-      "หากพบว่าลงประกาศซ้ำหลายรายการหรือใช้เพื่อโฆษณาเชิงพาณิชย์ ระบุเพิ่มเติมด้านล่างได้",
+    notice: "ใส่ชื่อประกาศที่ซ้ำกันในรายละเอียดได้ เพื่อให้ผู้ดูแลตรวจสอบได้เร็วขึ้น",
   },
   {
     value: "OTHER",
     label: REPORT_REASON_LABELS.OTHER,
-    subtitle: "ปัญหาอื่น ๆ ที่ผิดข้อกำหนด",
+    subtitle: "เหตุผลอื่นที่ไม่อยู่ในรายการ",
     noticeTone: "warning",
-    noticeTitle: "ผู้ดูแลจะตรวจสอบตามข้อกำหนดการใช้งาน",
-    noticeBody:
-      "ระบุรายละเอียดที่ช่วยให้ผู้ดูแลตรวจสอบได้ชัดเจนขึ้น เช่น จุดที่ผิดปกติในประกาศ",
+    notice: "อธิบายสิ่งที่ผิดปกติในประกาศนี้ในรายละเอียด เพื่อให้ผู้ดูแลตรวจสอบได้ตรงจุด",
   },
 ] as const;
 
@@ -285,22 +284,22 @@ export function reportErrorCopy(
 ): string {
   switch (code) {
     case "ALREADY_REPORTED":
-      return "คุณรายงานประกาศนี้แล้ว ผู้ดูแลกำลังตรวจสอบ";
+      return "คุณรายงานประกาศนี้ไปแล้ว ผู้ดูแลจะตรวจสอบ";
     case "RATE_LIMITED": {
       const hours = hoursFromRetryAfter(retryAfterSec);
-      return `วันนี้ส่งรายงานครบ ${RATE_LIMITS.reports.points} ครั้งแล้ว ลองใหม่ได้ในอีก ${hours} ชั่วโมง`;
+      return `วันนี้คุณรายงานครบ ${RATE_LIMITS.reports.points} ครั้งแล้ว ลองใหม่ได้ในอีก ${hours} ชั่วโมง`;
     }
     case "INVALID_STATE":
     case "NOT_FOUND":
-      return "ประกาศนี้ถูกปิดหรือลบไปแล้ว";
+      return "ประกาศนี้ไม่ได้แสดงอยู่แล้ว (ขายแล้ว หมดอายุ หรือถูกซ่อน) จึงรายงานไม่ได้";
     case "VALIDATION_FAILED":
-      return `รายละเอียดยาวได้ไม่เกิน ${LIMITS.reportDetailsMaxChars} ตัวอักษร`;
+      return `รายละเอียดยาวเกิน ${LIMITS.reportDetailsMaxChars} ตัวอักษร`;
     case "FORBIDDEN":
       return "ไม่สามารถรายงานประกาศของตัวเองได้";
     case "UNAUTHENTICATED":
       return "เซสชันหมดอายุ เข้าสู่ระบบอีกครั้งเพื่อส่งรายงาน";
     case "OFFLINE":
-      return "ส่งรายงานไม่ได้ชั่วคราว ลองใหม่ภายหลัง";
+      return "ระบบปิดปรับปรุงชั่วคราว ส่งรายงานไม่ได้ในขณะนี้ ลองใหม่ภายหลัง";
     default:
       return "ไม่สามารถส่งรายงานได้ในขณะนี้ ลองใหม่อีกครั้ง";
   }

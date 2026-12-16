@@ -3,6 +3,8 @@
 import type { ContactLinks, ContactReveal, ContactState, ErrorCode } from "@chula-marketplace/shared";
 import {
   AlertTriangle,
+  BadgeCheck,
+  Clock,
   ExternalLink,
   Lock,
   MessageCircle,
@@ -12,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { endListingAction } from "@/app/me/listings/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
+import { Avatar } from "@/components/ui/avatar";
 import {
   FacebookIcon,
   InstagramIcon,
@@ -21,8 +24,9 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { ConfirmDialog, Sheet } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { useToast } from "@/components/ui/toast";
-import { contactErrorCopy, myListingsErrorCopy } from "@/lib/copy/errors";
-import { useOptionalItemViewer } from "./item-viewer-context";
+import { CONTACT_LIMIT_COPY, contactErrorCopy, myListingsErrorCopy } from "@/lib/copy/errors";
+import { ReportMobileFooter, useOptionalItemViewer } from "./item-viewer-context";
+import { PromptSheet } from "./prompt-sheet";
 
 type CardStatus =
   | { kind: "guest" }
@@ -32,7 +36,19 @@ type CardStatus =
   | { kind: "owner"; links: ContactLinks }
   | { kind: "error"; code: ErrorCode | "OFFLINE" | "UNKNOWN"; retryAfterSec?: number };
 
+export interface ContactSeller {
+  displayName: string;
+  avatarUrl: string | null;
+  verified: boolean;
+}
+
 const emptySubscribe = () => () => {};
+
+/** Below this width the revealed contacts open in a bottom sheet; above it they stay in the card. */
+function isDesktopViewport(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(min-width: 768px)").matches;
+}
 
 function hasSignedInHint(): boolean {
   if (typeof document === "undefined") return false;
@@ -85,7 +101,13 @@ const CHANNEL_STYLE = {
   },
 } as const;
 
-function ContactLinksList({ links }: { links: ContactLinks }) {
+function ContactLinksList({
+  links,
+  className = "gap-2.5",
+}: {
+  links: ContactLinks;
+  className?: string;
+}) {
   const entries: Array<{
     key: "line" | "instagram" | "facebook";
     label: string;
@@ -119,7 +141,7 @@ function ContactLinksList({ links }: { links: ContactLinks }) {
   }
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className={["flex flex-col", className].join(" ")}>
       {entries.map((entry) => {
         const style = CHANNEL_STYLE[entry.key];
         const Icon = style.icon;
@@ -170,7 +192,27 @@ function HiddenContactRows() {
   );
 }
 
-export function ContactCard({ itemId }: { itemId: string }) {
+function SafetyWarning({ variant }: { variant: "card" | "sheet" }) {
+  return (
+    <div className="flex items-start gap-2.5 rounded-[12px] bg-warning-soft p-3 text-[13px] leading-[20px] text-text md:px-3.5 md:text-[15px] md:leading-[22px]">
+      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+      {variant === "sheet" ? (
+        <p>นัดดูของจริงที่หอก่อนโอนเงินผ่านพร้อมเพย์ แพลตฟอร์มนี้ไม่รับชำระเงินและไม่รับประกันการซื้อขาย</p>
+      ) : (
+        <p>
+          <span className="md:hidden">
+            ตรวจสอบสินค้าที่หอก่อนโอนเงินผ่านพร้อมเพย์ทุกครั้ง แพลตฟอร์มนี้ไม่รับชำระเงิน
+          </span>
+          <span className="hidden md:inline">
+            นัดดูของจริงที่หอก่อนโอนเงินผ่านพร้อมเพย์ทุกครั้ง แพลตฟอร์มนี้ไม่รับชำระเงิน
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function ContactCard({ itemId, seller }: { itemId: string; seller?: ContactSeller }) {
   const router = useRouter();
   const { showToast } = useToast();
   const { isOffline } = useSiteStatus();
@@ -179,7 +221,8 @@ export function ContactCard({ itemId }: { itemId: string }) {
   const [fetched, setFetched] = useState<{ itemId: string; status: CardStatus } | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
-  const [limitSheetMessage, setLimitSheetMessage] = useState<string | null>(null);
+  const [contactsSheetOpen, setContactsSheetOpen] = useState(false);
+  const [limitSheet, setLimitSheet] = useState<{ retryAfterSec?: number } | null>(null);
   const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
   const [markingSold, setMarkingSold] = useState(false);
   const [ownerActionError, setOwnerActionError] = useState<string | null>(null);
@@ -308,7 +351,7 @@ export function ContactCard({ itemId }: { itemId: string }) {
           (body && "retryAfterSec" in body ? body.retryAfterSec : undefined) ?? retryAfterSec;
 
         if (code === "RATE_LIMITED") {
-          setLimitSheetMessage(contactErrorCopy("RATE_LIMITED", secs));
+          setLimitSheet({ retryAfterSec: secs });
           return;
         }
         setState({ kind: "error", code, retryAfterSec: secs });
@@ -320,6 +363,8 @@ export function ContactCard({ itemId }: { itemId: string }) {
         links: body.links,
         remainingToday: body.remainingToday,
       });
+      // On phones the links open in a bottom sheet; on desktop the card changes in place.
+      if (!isDesktopViewport()) setContactsSheetOpen(true);
     } catch {
       setState({ kind: "error", code: "OFFLINE" });
     } finally {
@@ -349,19 +394,41 @@ export function ContactCard({ itemId }: { itemId: string }) {
     setOwnerActionError(myListingsErrorCopy(res.code, { action: "end" }));
   }
 
-  const showMobileActionBar = state.kind !== "revealed";
+  const ownerActions = (
+    <>
+      <Link
+        href={`/items/${itemId}/edit`}
+        className={buttonClasses({
+          variant: "secondary",
+          size: "lg",
+          className: isOffline ? "opacity-45 pointer-events-none" : "",
+        })}
+      >
+        แก้ไขประกาศ
+      </Link>
+      <Button
+        variant="primary"
+        size="lg"
+        disabled={isOffline}
+        onClick={() => {
+          setOwnerActionError(null);
+          setConfirmSoldOpen(true);
+        }}
+      >
+        ขายแล้ว
+      </Button>
+    </>
+  );
 
   return (
     <>
       <div className="flex flex-col md:gap-4">
-        <div className="flex flex-col gap-3 bg-surface px-4 pt-4 pb-6 md:gap-4 md:bg-transparent md:p-0">
+        <div className="flex flex-col gap-3 bg-surface p-4 md:gap-4 md:bg-transparent md:p-0">
           <section className="flex flex-col gap-2.5 rounded-[14px] bg-surface-muted p-4 md:gap-3 md:rounded-[16px] md:border md:border-border md:bg-surface md:p-6">
             <div className="flex items-center gap-2">
               {state.kind === "guest" ? (
                 <Lock className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-              ) : state.kind === "ready" || state.kind === "loading" ? (
-                <MessageCircle className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-              ) : state.kind === "owner" ? (
+              ) : state.kind === "ready" || state.kind === "loading" || state.kind === "owner" ? (
                 <MessageCircle
                   className="h-5 w-5 shrink-0 text-primary md:hidden"
                   aria-hidden="true"
@@ -409,8 +476,14 @@ export function ContactCard({ itemId }: { itemId: string }) {
             {state.kind === "ready" ? (
               <>
                 <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
-                  กดปุ่มด้านล่างเพื่อดู LINE, Instagram หรือ Facebook ของผู้ขาย
-                  เปิดดูประกาศเดิมซ้ำภายใน 24 ชั่วโมงไม่นับเพิ่ม
+                  <span className="md:hidden">
+                    กดปุ่มด้านล่างเพื่อดู LINE, Instagram หรือ Facebook ของผู้ขาย
+                    เปิดดูประกาศเดิมซ้ำภายใน 24 ชั่วโมงไม่นับเพิ่ม
+                  </span>
+                  <span className="hidden md:inline">
+                    กดปุ่มเพื่อดู LINE, Instagram หรือ Facebook ของผู้ขาย
+                    เปิดดูประกาศเดิมซ้ำภายใน 24 ชั่วโมงไม่นับเพิ่ม
+                  </span>
                 </p>
                 <HiddenContactRows />
                 <div className="hidden pt-1 md:flex md:flex-col md:gap-2.5">
@@ -424,7 +497,7 @@ export function ContactCard({ itemId }: { itemId: string }) {
                   >
                     {revealing ? "กำลังโหลด…" : "ดูช่องทางติดต่อ"}
                   </Button>
-                  <p className="text-center text-[15px] leading-[22px] text-text-muted">
+                  <p className="text-[15px] leading-[22px] text-text-muted">
                     {isOffline
                       ? contactErrorCopy("OFFLINE")
                       : `วันนี้ดูช่องทางติดต่อได้อีก ${state.remainingToday} ครั้ง`}
@@ -454,7 +527,7 @@ export function ContactCard({ itemId }: { itemId: string }) {
                 {ownerActionError ? (
                   <div
                     role="alert"
-                    className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[20px] text-danger"
+                    className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]"
                   >
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <p>{ownerActionError}</p>
@@ -494,120 +567,64 @@ export function ContactCard({ itemId }: { itemId: string }) {
           </section>
 
           {state.kind === "owner" ? (
-            <div className="hidden grid-cols-2 gap-3 md:grid">
-              <Link
-                href={`/items/${itemId}/edit`}
-                className={buttonClasses({
-                  variant: "secondary",
-                  size: "lg",
-                  className: isOffline ? "opacity-45 pointer-events-none" : "",
-                })}
-              >
-                แก้ไขประกาศ
-              </Link>
-              <Button
-                variant="primary"
-                size="lg"
-                disabled={isOffline}
-                onClick={() => {
-                  setOwnerActionError(null);
-                  setConfirmSoldOpen(true);
-                }}
-              >
-                ขายแล้ว
-              </Button>
-            </div>
+            <div className="hidden grid-cols-2 gap-3 md:grid">{ownerActions}</div>
           ) : null}
 
-          <div
-            className={[
-              "items-start gap-2.5 rounded-[12px] bg-warning-soft px-3.5 py-3 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]",
-              state.kind === "owner" ? "hidden md:flex" : "flex",
-            ].join(" ")}
-          >
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
-            <p>
-              <span className="md:hidden">
-                ตรวจสอบสินค้าที่หอก่อนโอนเงินผ่านพร้อมเพย์ทุกครั้ง แพลตฟอร์มนี้ไม่รับชำระเงิน
-              </span>
-              <span className="hidden md:inline">
-                นัดดูของจริงที่หอก่อนโอนเงินผ่านพร้อมเพย์ทุกครั้ง แพลตฟอร์มนี้ไม่รับชำระเงิน
-              </span>
-            </p>
-          </div>
+          <SafetyWarning variant="card" />
+
+          {state.kind !== "owner" ? <ReportMobileFooter /> : null}
         </div>
 
-        {showMobileActionBar ? (
-          <div className="sticky bottom-0 z-20 border-t border-border bg-surface px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden">
-            {state.kind === "guest" ? (
+        {/* Mobile action bar, pinned to the bottom of the screen for the whole page */}
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden">
+          {state.kind === "guest" ? (
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              disabled={isOffline}
+              onClick={() => setLoginSheetOpen(true)}
+            >
+              เข้าสู่ระบบเพื่อดูช่องทางติดต่อ
+            </Button>
+          ) : state.kind === "loading" ? (
+            <Button variant="primary" size="lg" fullWidth disabled loading>
+              กำลังโหลด…
+            </Button>
+          ) : state.kind === "ready" || state.kind === "revealed" ? (
+            <div className="flex flex-col gap-1.5">
               <Button
                 variant="primary"
                 size="lg"
                 fullWidth
-                disabled={isOffline}
-                onClick={() => setLoginSheetOpen(true)}
+                loading={revealing}
+                disabled={state.kind === "ready" && isOffline}
+                onClick={() =>
+                  state.kind === "revealed" ? setContactsSheetOpen(true) : void handleReveal()
+                }
               >
-                เข้าสู่ระบบเพื่อดูช่องทางติดต่อ
+                {revealing ? "กำลังโหลด…" : "ดูช่องทางติดต่อ"}
               </Button>
-            ) : state.kind === "loading" ? (
-              <Button variant="primary" size="lg" fullWidth disabled loading>
-                กำลังโหลด…
-              </Button>
-            ) : state.kind === "ready" ? (
-              <div className="flex flex-col gap-1.5">
-                <Button
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  loading={revealing}
-                  disabled={isOffline}
-                  onClick={() => void handleReveal()}
-                >
-                  {revealing ? "กำลังโหลด…" : "ดูช่องทางติดต่อ"}
-                </Button>
-                <p className="text-center text-[12px] leading-[18px] text-text-muted">
-                  {isOffline
-                    ? contactErrorCopy("OFFLINE")
-                    : `วันนี้ดูช่องทางติดต่อได้อีก ${state.remainingToday} ครั้ง`}
-                </p>
-              </div>
-            ) : state.kind === "owner" ? (
-              <div className="grid grid-cols-2 gap-3">
-                <Link
-                  href={`/items/${itemId}/edit`}
-                  className={buttonClasses({
-                    variant: "secondary",
-                    size: "lg",
-                    className: isOffline ? "opacity-45 pointer-events-none" : "",
-                  })}
-                >
-                  แก้ไขประกาศ
-                </Link>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  disabled={isOffline}
-                  onClick={() => {
-                    setOwnerActionError(null);
-                    setConfirmSoldOpen(true);
-                  }}
-                >
-                  ขายแล้ว
-                </Button>
-              </div>
-            ) : (
-              <Button
-                variant="secondary"
-                size="lg"
-                fullWidth
-                disabled={isOffline}
-                onClick={() => void handleReveal()}
-              >
-                ลองใหม่
-              </Button>
-            )}
-          </div>
-        ) : null}
+              <p className="text-center text-[12px] leading-[18px] text-text-muted">
+                {state.kind === "ready" && isOffline
+                  ? contactErrorCopy("OFFLINE")
+                  : `วันนี้ดูช่องทางติดต่อได้อีก ${state.remainingToday} ครั้ง`}
+              </p>
+            </div>
+          ) : state.kind === "owner" ? (
+            <div className="grid grid-cols-2 gap-3">{ownerActions}</div>
+          ) : (
+            <Button
+              variant="secondary"
+              size="lg"
+              fullWidth
+              disabled={isOffline}
+              onClick={() => void handleReveal()}
+            >
+              ลองใหม่
+            </Button>
+          )}
+        </div>
       </div>
 
       {state.kind === "owner" ? (
@@ -623,39 +640,73 @@ export function ContactCard({ itemId }: { itemId: string }) {
         />
       ) : null}
 
-      {/* Login sheet for guest contact reveal (Figma 2.3) */}
-      <Sheet
+      {/* Revealed contacts on mobile (Figma 2.2); desktop shows them in the card instead */}
+      {state.kind === "revealed" ? (
+        <Sheet
+          open={contactsSheetOpen}
+          onClose={() => setContactsSheetOpen(false)}
+          title="ช่องทางติดต่อผู้ขาย"
+          titleSize="lg"
+          headerDivider={false}
+        >
+          <div className="flex flex-col gap-4 pb-4">
+            {seller ? (
+              <div className="flex items-center gap-3">
+                <Avatar src={seller.avatarUrl} name={seller.displayName} size={40} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] leading-[24px] font-medium text-text">
+                    {seller.displayName}
+                  </p>
+                  {seller.verified ? (
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-[12px] leading-[18px] text-primary md:text-[15px] md:leading-[22px]">
+                      <BadgeCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>นิสิตจุฬาฯ ยืนยันแล้ว</span>
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
+                      สมาชิกตลาดหอ
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : null}
+            <ContactLinksList links={state.links} className="gap-4" />
+            <SafetyWarning variant="sheet" />
+            <p className="text-center text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
+              วันนี้ดูช่องทางติดต่อได้อีก {state.remainingToday} ครั้ง
+            </p>
+          </div>
+        </Sheet>
+      ) : null}
+
+      {/* Login prompt before revealing contacts (Figma 2.3) */}
+      <PromptSheet
         open={loginSheetOpen}
         onClose={() => setLoginSheetOpen(false)}
+        icon={<Lock className="h-[26px] w-[26px]" />}
+        tone="primary"
         title="เข้าสู่ระบบเพื่อดูช่องทางติดต่อ"
+        description="ผู้ขายแชร์ LINE, Instagram หรือ Facebook ให้เฉพาะผู้ใช้ที่เข้าสู่ระบบ ใช้เวลาไม่ถึงนาที ไม่ต้องตั้งรหัสผ่าน"
       >
-        <div className="flex flex-col gap-4 pb-2">
-          <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-            เราจำกัดการดูช่องทางติดต่อไว้เฉพาะสมาชิกเพื่อป้องกันสแปมและการเก็บข้อมูลผู้ขาย
-            หลังเข้าสู่ระบบคุณจะกลับมาที่ประกาศนี้
-          </p>
-          <GoogleSignInButton href={googleStartHref} disabled={isOffline} />
-          <p className="text-center text-[12px] leading-[18px] text-text-subtle md:text-[15px] md:leading-[22px]">
-            ยังไม่มีบัญชี? ระบบจะสร้างบัญชีให้อัตโนมัติเมื่อเข้าสู่ระบบครั้งแรก
-          </p>
-        </div>
-      </Sheet>
+        <GoogleSignInButton href={googleStartHref} disabled={isOffline} />
+        <Button variant="ghost" size="lg" fullWidth onClick={() => setLoginSheetOpen(false)}>
+          ไว้ทีหลัง
+        </Button>
+      </PromptSheet>
 
-      {/* Rate limit sheet (Figma 2.5) */}
-      <Sheet
-        open={Boolean(limitSheetMessage)}
-        onClose={() => setLimitSheetMessage(null)}
-        title="ดูช่องทางติดต่อครบแล้ววันนี้"
+      {/* Daily reveal limit reached (Figma 2.5) */}
+      <PromptSheet
+        open={limitSheet !== null}
+        onClose={() => setLimitSheet(null)}
+        icon={<Clock className="h-[26px] w-[26px]" />}
+        tone="warning"
+        title={CONTACT_LIMIT_COPY.title}
+        description={CONTACT_LIMIT_COPY.body(limitSheet?.retryAfterSec)}
       >
-        <div className="flex flex-col gap-4 pb-2">
-          <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-            {limitSheetMessage}
-          </p>
-          <Button variant="secondary" size="lg" fullWidth onClick={() => setLimitSheetMessage(null)}>
-            เข้าใจแล้ว
-          </Button>
-        </div>
-      </Sheet>
+        <Button variant="primary" size="lg" fullWidth onClick={() => setLimitSheet(null)}>
+          ตกลง
+        </Button>
+      </PromptSheet>
     </>
   );
 }
