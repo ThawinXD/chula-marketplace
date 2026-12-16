@@ -10,7 +10,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import pg from 'pg';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { configureApp, createFastifyAdapter } from '../src/app-factory.ts';
 import { AppModule } from '../src/app.module.ts';
 import { parseConfig, type Config } from '../src/common/config.ts';
@@ -229,6 +229,11 @@ beforeAll(async () => {
   ]);
   owner = await database.connect();
   app = await createApp(makeConfig(database, storage, search));
+});
+
+beforeEach(async () => {
+  // Fast in-process inject bursts across tests can exceed the 50 req/s global bucket.
+  await app.get<Limiters>(LIMITERS).global.delete('all');
 });
 
 afterAll(async () => {
@@ -819,6 +824,17 @@ describe('reports and concurrent auto-hide', () => {
 describe('data export, account erasure, and audit log immutability', () => {
   it('exports all personal data with attachment headers, policy exemption, audit log, and daily limit', async () => {
     const user = await createAuthedUser(app, 'export-user', { ackPolicies: false });
+    const dataExport = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me',
+          headers: headers({ authorization: `Session ${user.token}` }),
+        })
+      ).json().dataExport;
+
+    // GET /me reports the allowance before any download
+    expect(await dataExport()).toEqual({ left: 3, max: 3, retryAfterSec: null });
 
     // Works before policy ack (@PolicyExempt)
     const exp1 = await app.inject({
@@ -850,6 +866,7 @@ describe('data export, account erasure, and audit log immutability', () => {
       [user.userId],
     );
     expect(expLog.rows[0]!.count).toBe(1);
+    expect(await dataExport()).toEqual({ left: 2, max: 3, retryAfterSec: null });
 
     // 2nd and 3rd succeed; 4th hits 429 RATE_LIMITED with Retry-After
     for (let i = 0; i < 2; i++) {
@@ -860,6 +877,9 @@ describe('data export, account erasure, and audit log immutability', () => {
       });
       expect(ok.statusCode).toBe(200);
     }
+    const usedUp = await dataExport();
+    expect(usedUp.left).toBe(0);
+    expect(usedUp.retryAfterSec).toBeGreaterThan(0);
     const fourth = await app.inject({
       method: 'GET',
       url: '/v1/me/export',

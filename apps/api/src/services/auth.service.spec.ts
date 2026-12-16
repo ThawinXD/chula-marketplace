@@ -1,6 +1,7 @@
 import type { Db } from '@chula-marketplace/db';
 import { describe, expect, it, vi } from 'vitest';
 import type { Config } from '../common/config.ts';
+import { createLimiters } from '../common/limiters.ts';
 import { createPinoLogger } from '../common/logger.ts';
 import type { RequestContext } from '../common/request-context.ts';
 import type { GoogleAuthAdapter } from '../data/adapters/google-auth.adapter.ts';
@@ -82,6 +83,7 @@ function makeAuthHarness(opts: {
     countLiveBySeller: vi.fn(async () => 2),
   } as unknown as ItemsRepository;
   const outboxRepo = { enqueue } as unknown as OutboxRepository;
+  const limiters = createLimiters();
 
   const service = new AuthService(
     db,
@@ -102,6 +104,7 @@ function makeAuthHarness(opts: {
     accessLogsRepo,
     itemsRepo,
     outboxRepo,
+    limiters,
   );
 
   const ctx: RequestContext = {
@@ -110,7 +113,7 @@ function makeAuthHarness(opts: {
     client: { ip: '203.0.113.10', ua: 'Chrome', country: 'TH' },
   };
 
-  return { service, ctx, tx, touchLiveBySeller, enqueue };
+  return { service, ctx, tx, touchLiveBySeller, enqueue, limiters };
 }
 
 describe('userAgentFamily', () => {
@@ -198,5 +201,37 @@ describe('AuthService.getMe', () => {
     });
     expect(me.quota).toEqual({ live: 2, max: 5 });
     expect(me.needsPolicyAck).toBe(false);
+  });
+
+  it('reports how many data downloads are left in the current 24-hour window', async () => {
+    const { service, ctx, limiters } = makeAuthHarness({ existing: { id: 'user-1', isChulaVerified: true } });
+    const meCtx: RequestContext = {
+      ...ctx,
+      actor: {
+        userId: 'user-1',
+        role: 'USER',
+        sessionId: 'sess-1',
+        sessionCreatedAt: new Date(),
+        isChulaVerified: true,
+        userCreatedAt: new Date(),
+      },
+    };
+
+    expect((await service.getMe(meCtx)).dataExport).toEqual({ left: 3, max: 3, retryAfterSec: null });
+
+    await limiters.export.consume('user-1');
+    expect((await service.getMe(meCtx)).dataExport).toEqual({ left: 2, max: 3, retryAfterSec: null });
+
+    await limiters.export.consume('user-1');
+    await limiters.export.consume('user-1');
+    const used = (await service.getMe(meCtx)).dataExport;
+    expect(used.left).toBe(0);
+    expect(used.max).toBe(3);
+    expect(used.retryAfterSec).toBeGreaterThan(86_000);
+    expect(used.retryAfterSec).toBeLessThanOrEqual(86_400);
+
+    // Another user's downloads don't count against this one.
+    await limiters.export.consume('user-2');
+    expect((await service.getMe(meCtx)).dataExport.left).toBe(0);
   });
 });

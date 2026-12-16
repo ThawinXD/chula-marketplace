@@ -382,6 +382,7 @@ describe('Google auth, policy gate, sessions, reauth, and rate limiting', () => 
         isChulaVerified: true,
       },
       quota: { live: 0, max: 5 },
+      dataExport: { left: 3, max: 3, retryAfterSec: null },
       needsPolicyAck: true,
       ackedPolicyVersions: { tos: null, privacy: null },
     });

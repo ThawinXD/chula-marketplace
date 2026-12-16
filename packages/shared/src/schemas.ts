@@ -124,6 +124,17 @@ export interface AckedPolicyVersions {
   privacy: string | null;
 }
 
+/**
+ * Downloads of "my data" left in the current window of the `export` rate limit
+ * (`RATE_LIMITS.export`: 3 per 24 hours from the first download).
+ * `retryAfterSec` is set only when `left` is 0: the seconds until the window resets.
+ */
+export interface DataExportAllowance {
+  left: number;
+  max: number;
+  retryAfterSec: number | null;
+}
+
 export interface MeResponse {
   id: string;
   role: UserRole;
@@ -132,6 +143,7 @@ export interface MeResponse {
   displayName: string | null;
   profile: Profile;
   quota: Quota;
+  dataExport: DataExportAllowance;
   needsPolicyAck: boolean;
   ackedPolicyVersions: AckedPolicyVersions;
 }

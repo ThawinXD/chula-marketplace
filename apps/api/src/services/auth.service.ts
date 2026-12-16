@@ -3,7 +3,9 @@ import type { Db } from '@chula-marketplace/db';
 import {
   LIMITS,
   publicNameOf,
+  RATE_LIMITS,
   type AuthLoginResponse,
+  type DataExportAllowance,
   type GoogleAuthRequest,
   type MeResponse,
   type PolicyAckResponse,
@@ -13,8 +15,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Logger } from 'pino';
 import { AppError } from '../common/app-error.ts';
 import type { Config } from '../common/config.ts';
+import type { Limiters } from '../common/limiters.ts';
 import type { RequestActor, RequestContext } from '../common/request-context.ts';
-import { CONFIG, DB, PINO_LOGGER } from '../common/tokens.ts';
+import { CONFIG, DB, LIMITERS, PINO_LOGGER } from '../common/tokens.ts';
 import { GoogleAuthAdapter } from '../data/adapters/google-auth.adapter.ts';
 import { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import { ConsentsRepository } from '../data/repositories/consents.repository.ts';
@@ -61,6 +64,7 @@ export class AuthService {
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly itemsRepo: ItemsRepository,
     private readonly outboxRepo: OutboxRepository,
+    @Inject(LIMITERS) private readonly limiters: Limiters,
   ) {}
 
   /**
@@ -222,10 +226,11 @@ export class AuthService {
 
   async getMe(ctx: RequestContext): Promise<MeResponse> {
     const userId = ctx.actor!.userId;
-    const [profileRow, liveCount, ackedPolicyVersions] = await Promise.all([
+    const [profileRow, liveCount, ackedPolicyVersions, dataExport] = await Promise.all([
       this.usersRepo.getProfile(this.db, userId),
       this.itemsRepo.countLiveBySeller(this.db, userId),
       this.consentsRepo.findLatestPolicyVersions(this.db, userId),
+      this.dataExportAllowance(userId),
     ]);
 
     if (!profileRow) {
@@ -254,8 +259,25 @@ export class AuthService {
         live: liveCount,
         max: this.config.MAX_ACTIVE_LISTINGS,
       },
+      dataExport,
       needsPolicyAck,
       ackedPolicyVersions,
+    };
+  }
+
+  /**
+   * Reads, without consuming, how many "my data" downloads the user has left in the current
+   * window of the `export` rate limit, which `GET /me/export` consumes. The limiter is in
+   * memory, so an API restart gives everyone a fresh allowance, the same as the limit itself.
+   */
+  private async dataExportAllowance(userId: string): Promise<DataExportAllowance> {
+    const max = RATE_LIMITS.export.points;
+    const res = await this.limiters.export.get(userId);
+    const left = res ? Math.max(0, max - res.consumedPoints) : max;
+    return {
+      left,
+      max,
+      retryAfterSec: left === 0 && res ? Math.max(1, Math.ceil(res.msBeforeNext / 1000)) : null,
     };
   }
 
