@@ -1,6 +1,6 @@
 "use client";
 
-import type { Quota, SellerItem, SellerTab } from "@chula-marketplace/shared";
+import type { Quota, SaleRecord, SellerItem, SellerTab } from "@chula-marketplace/shared";
 import {
   AlertTriangle,
   Check,
@@ -13,7 +13,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { endListingAction, renewListingAction } from "@/app/me/listings/actions";
+import { deleteSaleAction, endListingAction, renewListingAction } from "@/app/me/listings/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -27,13 +27,17 @@ import {
 } from "@/lib/copy/errors";
 import {
   formatPriceThb,
+  formatThaiDate,
   formatThaiShortDate,
   formatTimeRemainingThai,
 } from "@/lib/format";
+import { splitEnded } from "@/lib/sales-history";
 
 export interface MyListingsClientProps {
   activeTab: SellerTab;
   items: SellerItem[];
+  /** The seller's sales history for the Ended tab; null if it couldn't be loaded. */
+  sales?: SaleRecord[] | null;
   quota: Quota;
   tabCounts?: Partial<Record<SellerTab, number>>;
   nowIso: string;
@@ -49,6 +53,7 @@ const TAB_ITEMS: Array<{ key: SellerTab; label: string }> = [
 export function MyListingsClient({
   activeTab,
   items,
+  sales = null,
   quota,
   tabCounts,
   nowIso,
@@ -64,6 +69,12 @@ export function MyListingsClient({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [confirmSoldItem, setConfirmSoldItem] = useState<SellerItem | null>(null);
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<SellerItem | null>(null);
+  const [confirmDeleteSale, setConfirmDeleteSale] = useState<SaleRecord | null>(null);
+
+  // Ended tab (Figma 4.9, 4.21): the sales history, then the other ended listings.
+  const { sold, closed } =
+    activeTab === "ended" ? splitEnded(items, sales) : { sold: [], closed: items };
+  const listItems = activeTab === "ended" ? closed : items;
 
   const atOrOverLimit = quota.live >= quota.max;
   const overLoweredLimit = quota.live > quota.max;
@@ -114,6 +125,27 @@ export function MyListingsClient({
       }
       setErrorBanner(myListingsErrorCopy(res.code, { action: "end" }));
       router.refresh();
+    });
+  }
+
+  function handleDeleteSale(sale: SaleRecord) {
+    setErrorBanner(null);
+    setActionItemId(sale.id);
+    startTransition(async () => {
+      const res = await deleteSaleAction(sale.id);
+      setActionItemId(null);
+      setConfirmDeleteSale(null);
+
+      if (res.ok) {
+        showToast("ลบออกจากประวัติแล้ว");
+        router.refresh();
+        return;
+      }
+      if (res.code === "UNAUTHENTICATED") {
+        router.push("/login?error=UNAUTHENTICATED&next=/me/listings?tab=ended");
+        return;
+      }
+      setErrorBanner(myListingsErrorCopy(res.code, { action: "end" }));
     });
   }
 
@@ -205,8 +237,63 @@ export function MyListingsClient({
         </div>
       ) : null}
 
+      {/* Ended tab, sales history (Figma 4.9, 4.21): title, price and sold date only */}
+      {activeTab === "ended" && sold.length > 0 ? (
+        <section aria-labelledby="sold-history-heading" className="flex flex-col gap-2">
+          <div>
+            <h2
+              id="sold-history-heading"
+              className="text-[15px] leading-[24px] font-medium text-text"
+            >
+              ขายแล้ว ({sold.length})
+            </h2>
+            <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+              ประวัติการขาย เก็บแค่ชื่อ ราคา และวันที่ขาย จนกว่าคุณจะลบ
+            </p>
+          </div>
+          <ul className="overflow-hidden rounded-[14px] border border-border bg-surface divide-y divide-border">
+            {sold.map((sale) => (
+              <li key={sale.id} className="flex min-w-0 items-center gap-3 py-3 pr-2 pl-4 md:px-5">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:flex-row md:items-center md:gap-4">
+                  <p className="min-w-0 truncate text-[14px] leading-[20px] font-medium text-text md:flex-1 md:text-[16px] md:leading-[24px]">
+                    {sale.title}
+                  </p>
+                  <p className="flex items-baseline gap-1.5 md:contents">
+                    <span className="text-[16px] leading-[24px] font-bold text-primary md:w-[120px]">
+                      {formatPriceThb(sale.priceThb)}
+                    </span>
+                    <span className="text-[12px] leading-[18px] text-text-muted md:w-[220px] md:text-[15px] md:leading-[22px]">
+                      <span className="md:hidden">· </span>ขายเมื่อ {formatThaiDate(sale.soldAt)}
+                    </span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`ลบ “${sale.title}” ออกจากประวัติ`}
+                  title="ลบออกจากประวัติ"
+                  disabled={isOffline || (pending && actionItemId === sale.id)}
+                  onClick={() => setConfirmDeleteSale(sale)}
+                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-text-subtle transition-colors hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Trash2 className="h-[18px] w-[18px] md:h-5 md:w-5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {activeTab === "ended" && sold.length > 0 && closed.length > 0 ? (
+        <div className="pt-2">
+          <h2 className="text-[15px] leading-[24px] font-medium text-text">ปิดแล้ว ({closed.length})</h2>
+          <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+            ไม่มีรูปและช่องทางติดต่อแล้ว ระบบจะลบออกหลัง 90 วัน
+          </p>
+        </div>
+      ) : null}
+
       {/* Empty states (Figma 4.14) */}
-      {items.length === 0 ? (
+      {listItems.length === 0 && sold.length > 0 ? null : listItems.length === 0 ? (
         activeTab === "live" ? (
           <div className="flex flex-col items-center rounded-[16px] border border-border bg-surface px-6 py-12 text-center">
             <h2 className="text-[17px] leading-[26px] font-semibold text-text">
@@ -226,12 +313,12 @@ export function MyListingsClient({
           <div className="rounded-[16px] border border-border bg-surface px-6 py-10 text-center text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
             {activeTab === "expired"
               ? "ไม่มีประกาศที่หมดอายุ"
-              : "ประกาศที่ขายแล้วหรือปิดแล้วจะอยู่ที่นี่ 90 วัน"}
+              : "ประกาศที่ขายแล้วจะเก็บเป็นประวัติการขายที่นี่ ส่วนประกาศที่ปิดแล้วอยู่ที่นี่ 90 วัน"}
           </div>
         )
       ) : (
         <div className="flex flex-col gap-3">
-          {items.map((item, idx) => {
+          {listItems.map((item, idx) => {
             const busy = pending && actionItemId === item.id;
             const isUnderReview = item.phase === "UNDER_REVIEW";
             const canRenew =
@@ -242,7 +329,7 @@ export function MyListingsClient({
                 key={item.id}
                 className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-4 sm:flex-row sm:items-start"
               >
-                <div className="flex gap-3.5 sm:flex-1">
+                <div className="flex min-w-0 gap-3.5 sm:flex-1">
                   <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-[12px] bg-surface-muted sm:h-24 sm:w-24">
                     <ListingImage
                       baseUrl={item.coverImageBaseUrl}
@@ -277,12 +364,12 @@ export function MyListingsClient({
                     {item.phase === "LIVE" ? (
                       <Link
                         href={`/items/${item.id}`}
-                        className="mt-1 line-clamp-2 block text-[15px] leading-[22px] font-semibold text-text hover:text-primary transition-colors md:leading-[24px]"
+                        className="mt-1 line-clamp-2 wrap-anywhere block text-[15px] leading-[22px] font-semibold text-text hover:text-primary transition-colors md:leading-[24px]"
                       >
                         {item.title}
                       </Link>
                     ) : (
-                      <h2 className="mt-1 line-clamp-2 text-[15px] leading-[22px] font-semibold text-text md:leading-[24px]">
+                      <h2 className="mt-1 line-clamp-2 wrap-anywhere text-[15px] leading-[22px] font-semibold text-text md:leading-[24px]">
                         {item.title}
                       </h2>
                     )}
@@ -410,6 +497,22 @@ export function MyListingsClient({
         }
         confirmLabel="ขายแล้ว"
         variant="primary"
+        loading={pending}
+      />
+
+      {/* Confirm removing a sale from the history (My listings action copy) */}
+      <ConfirmDialog
+        open={Boolean(confirmDeleteSale)}
+        onClose={() => setConfirmDeleteSale(null)}
+        onConfirm={() => confirmDeleteSale && handleDeleteSale(confirmDeleteSale)}
+        title="ลบออกจากประวัติการขาย?"
+        description={
+          confirmDeleteSale
+            ? `“${confirmDeleteSale.title}” จะหายจากประวัติการขายของคุณ ย้อนกลับไม่ได้`
+            : ""
+        }
+        confirmLabel="ลบออกจากประวัติ"
+        variant="danger"
         loading={pending}
       />
 

@@ -22,6 +22,7 @@ import { MaintenanceRepository } from './repositories/maintenance.repository.ts'
 import { MetaRepository } from './repositories/meta.repository.ts';
 import { OutboxRepository } from './repositories/outbox.repository.ts';
 import { ReportsRepository } from './repositories/reports.repository.ts';
+import { SalesHistoryRepository } from './repositories/sales-history.repository.ts';
 import { SessionsRepository } from './repositories/sessions.repository.ts';
 import { TagsRepository } from './repositories/tags.repository.ts';
 import { TakedownsRepository } from './repositories/takedowns.repository.ts';
@@ -46,6 +47,7 @@ const REPOSITORIES = [
   MetaRepository,
   OutboxRepository,
   ReportsRepository,
+  SalesHistoryRepository,
   SessionsRepository,
   TagsRepository,
   TakedownsRepository,

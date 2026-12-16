@@ -197,7 +197,7 @@ test.describe("05 — Visual OG cards, responsive/a11y spot-checks & security he
   }) => {
     await harness.authenticateContext(context, sellerToken);
 
-    // 1. Desktop 1440x900 checks: no horizontal overflow & keyboard Select on /sell
+    // 1. Desktop 1440x900 checks: no horizontal overflow, single search clear control, & keyboard Select on /sell
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const path of ["/", "/browse", `/items/${stackedItem.id}`, "/sell", "/me/profile"]) {
       await page.goto(path);
@@ -206,6 +206,34 @@ test.describe("05 — Visual OG cards, responsive/a11y spot-checks & security he
       );
       expect(overflow, `desktop overflow on ${path}`).toBeLessThanOrEqual(1);
     }
+
+    await page.goto("/");
+    const searchInput = page.locator('header input[type="search"]').first();
+    await searchInput.fill("พัดลม");
+    const clearBtn = page.locator('header button[aria-label="ล้างคำค้นหา"]');
+    await expect(clearBtn).toHaveCount(1);
+    const hasNativeClearHideRule = await page.evaluate(() =>
+      Array.from(document.styleSheets).some((sheet) => {
+        try {
+          return Array.from(sheet.cssRules).some(
+            (rule) =>
+              rule instanceof CSSStyleRule &&
+              rule.selectorText.includes("-webkit-search-cancel-button") &&
+              rule.style.display === "none",
+          );
+        } catch {
+          return false;
+        }
+      }),
+    );
+    expect(hasNativeClearHideRule).toBe(true);
+    const inputBox = await searchInput.boundingBox();
+    expect(inputBox).not.toBeNull();
+    // Click near the right edge of the input where Blink places native ::-webkit-search-cancel-button
+    await page.mouse.click(inputBox!.x + inputBox!.width - 10, inputBox!.y + inputBox!.height / 2);
+    await expect(searchInput).toHaveValue("พัดลม");
+    await clearBtn.click();
+    await expect(searchInput).toHaveValue("");
 
     // Keyboard navigation on Select (/sell category combobox)
     await page.goto("/sell", { waitUntil: "networkidle" });

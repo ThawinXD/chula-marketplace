@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { migrationsDir, startDatabase, type TestDatabase } from './helpers/db.js';
+import { insertItem, insertUser, migrationsDir, startDatabase, type TestDatabase } from './helpers/db.js';
 
 const migrationFiles = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
 
@@ -49,8 +49,8 @@ describe('dbmate', () => {
     expect(await userTables()).toEqual(
       [
         'access_logs', 'analytics_events', 'announcements', 'categories', 'dorm_buildings', 'erasures',
-        'item_daily_views', 'item_images', 'item_tags', 'items', 'outbox', 'reports', 'sessions', 'tags',
-        'takedown_requests', 'user_avatars', 'user_consents', 'users',
+        'item_daily_views', 'item_images', 'item_tags', 'items', 'outbox', 'reports', 'sales_history', 'sessions',
+        'tags', 'takedown_requests', 'user_avatars', 'user_consents', 'users',
       ].sort(),
     );
   });
@@ -66,6 +66,28 @@ describe('dbmate', () => {
 
     db.dbmate('up');
     expect(db.dbmate('status')).toContain('Pending: 0');
+  });
+
+  it('copies sold listings already in the database into the sales history, except erased sellers', async () => {
+    const seller = await insertUser(c);
+    const erased = await insertUser(c);
+    const ended = { status: 'SOLD', ended_at: new Date('2026-12-01T03:00:00Z'), contact_links: null };
+    const sold = await insertItem(c, seller, { ...ended, title: 'พัดลมตั้งพื้น 16 นิ้ว', price_thb: 350 });
+    await insertItem(c, seller, { ...ended, status: 'REMOVED' });
+    await insertItem(c, erased, ended);
+    await c.query(
+      `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+         status = 'DELETED', deleted_at = NOW() WHERE id = $1`,
+      [erased],
+    );
+
+    db.dbmate('rollback');                                   // only the sales_history migration
+    db.dbmate('up');
+
+    const { rows } = await c.query(`SELECT id, seller_id, title, price_thb, sold_at FROM sales_history`);
+    expect(rows).toEqual([
+      { id: sold, seller_id: seller, title: 'พัดลมตั้งพื้น 16 นิ้ว', price_thb: 350, sold_at: new Date('2026-12-01T03:00:00Z') },
+    ]);
   });
 });
 

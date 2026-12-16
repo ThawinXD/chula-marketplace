@@ -124,6 +124,17 @@ export interface AckedPolicyVersions {
   privacy: string | null;
 }
 
+/**
+ * Downloads of "my data" left in the current window of the `export` rate limit
+ * (`RATE_LIMITS.export`: 3 per 24 hours from the first download).
+ * `retryAfterSec` is set only when `left` is 0: the seconds until the window resets.
+ */
+export interface DataExportAllowance {
+  left: number;
+  max: number;
+  retryAfterSec: number | null;
+}
+
 export interface MeResponse {
   id: string;
   role: UserRole;
@@ -132,6 +143,7 @@ export interface MeResponse {
   displayName: string | null;
   profile: Profile;
   quota: Quota;
+  dataExport: DataExportAllowance;
   needsPolicyAck: boolean;
   ackedPolicyVersions: AckedPolicyVersions;
 }
@@ -206,6 +218,11 @@ export interface DataExportResponse {
     endedAt: string | null;
     createdAt: string;
     images: ItemImageDetail[];
+  }>;
+  salesHistory: Array<{
+    title: string;
+    priceThb: number;
+    soldAt: string;
   }>;
   sessions: Array<{
     createdAt: string;
@@ -457,6 +474,24 @@ export interface SellerItem extends ItemDetail {
   graceEndsAt: string | null;
   endedAt: string | null;
   removalReason: RemovalReason | null;
+}
+
+/**
+ * One entry of the seller's private sales history: only the title, price and sold date of a
+ * listing they marked sold. Kept after the listing itself is deleted (90 days after it ended),
+ * until the seller deletes the entry or the account.
+ */
+export interface SaleRecord {
+  /** The sold listing's id. */
+  id: string;
+  title: string;
+  priceThb: number;
+  soldAt: string;
+}
+
+export interface MySalesResponse {
+  /** Newest first. */
+  sales: SaleRecord[];
 }
 
 export interface BrowseResponse {

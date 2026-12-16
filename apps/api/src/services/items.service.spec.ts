@@ -15,6 +15,7 @@ import type {
 import type { MetaRepository } from '../data/repositories/meta.repository.ts';
 import type { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import type { ReportsRepository } from '../data/repositories/reports.repository.ts';
+import type { SalesHistoryRepository } from '../data/repositories/sales-history.repository.ts';
 import type { TagsRepository } from '../data/repositories/tags.repository.ts';
 import type { UsersRepository } from '../data/repositories/users.repository.ts';
 import type { ViewsRepository } from '../data/repositories/views.repository.ts';
@@ -76,6 +77,7 @@ function createHarness() {
         updateFieldsCalls.push({ tx: txArg, itemId, fields });
       },
     ),
+    end: vi.fn(async () => undefined),
     findOwnedById: vi.fn(async () => ({
       id: 'item-1',
       title: 'Desk Lamp',
@@ -120,6 +122,7 @@ function createHarness() {
     updateDisplayOrder: vi.fn(async () => undefined),
     insertMany: vi.fn(async () => undefined),
     markPendingByIds: vi.fn(async () => undefined),
+    markPendingByItemId: vi.fn(async () => undefined),
   } as unknown as ImagesRepository;
 
   const tagsRepo = {
@@ -150,6 +153,22 @@ function createHarness() {
     }),
   } as unknown as OutboxRepository;
 
+  const reportsRepo = {
+    resolveOpenForItem: vi.fn(async () => undefined),
+  } as unknown as ReportsRepository;
+
+  const purgeService = {
+    purgeItemNow: vi.fn(async () => undefined),
+  } as unknown as PurgeService;
+
+  const salesRepo = {
+    recordSold: vi.fn(async () => undefined),
+    listBySeller: vi.fn(async () => [
+      { id: 'item-9', title: 'พัดลมตั้งพื้น 16 นิ้ว', priceThb: 350, soldAt: new Date('2026-12-13T05:00:00Z') },
+    ]),
+    deleteOwned: vi.fn(async (_db: unknown, id: string) => id === 'item-9'),
+  };
+
   const service = new ItemsService(
     db,
     { IMG_PUBLIC_BASE: 'http://img.localhost:3902' } as Config,
@@ -163,12 +182,13 @@ function createHarness() {
     {} as ConsentsRepository,
     accessLogsRepo,
     outboxRepo,
-    {} as ReportsRepository,
+    reportsRepo,
     {} as ViewsRepository,
     {} as StorageAdapter,
     {} as ImagesService,
-    {} as PurgeService,
+    purgeService,
     { consumeSlots: vi.fn() } as unknown as UploadsService,
+    salesRepo as unknown as SalesHistoryRepository,
   );
 
   return {
@@ -178,8 +198,45 @@ function createHarness() {
     replaceTagsCalls,
     logCalls,
     outboxCalls,
+    salesRepo,
   };
 }
+
+describe('ItemsService.end and the sales history', () => {
+  it('records a sale in the same transaction when a listing is marked sold', async () => {
+    const { tx, service, salesRepo, logCalls } = createHarness();
+
+    await service.end(makeContext(), 'item-1', 'SOLD');
+
+    expect(salesRepo.recordSold).toHaveBeenCalledWith(tx, 'item-1');
+    expect(logCalls.map((c) => c.eventType)).toEqual(['LISTING_SOLD']);
+  });
+
+  it('records nothing when a listing is removed', async () => {
+    const { service, salesRepo } = createHarness();
+
+    await service.end(makeContext(), 'item-1', 'REMOVED');
+
+    expect(salesRepo.recordSold).not.toHaveBeenCalled();
+  });
+
+  it('lists the seller’s own sales with only title, price and sold date', async () => {
+    const { service, salesRepo } = createHarness();
+
+    await expect(service.listMySales(makeContext())).resolves.toEqual({
+      sales: [{ id: 'item-9', title: 'พัดลมตั้งพื้น 16 นิ้ว', priceThb: 350, soldAt: '2026-12-13T05:00:00.000Z' }],
+    });
+    expect(salesRepo.listBySeller).toHaveBeenCalledWith(expect.anything(), 'seller-1');
+  });
+
+  it('deletes only the seller’s own entry, and says NOT_FOUND otherwise', async () => {
+    const { service, salesRepo } = createHarness();
+
+    await service.deleteMySale(makeContext(), 'item-9');
+    expect(salesRepo.deleteOwned).toHaveBeenCalledWith(expect.anything(), 'item-9', 'seller-1');
+    await expect(service.deleteMySale(makeContext(), 'someone-elses')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
 
 describe('ItemsService.edit', () => {
   it('calls itemsRepo.updateFields (bumping updated_at) on image-only edits', async () => {

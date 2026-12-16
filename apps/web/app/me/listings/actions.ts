@@ -2,13 +2,14 @@
 
 import {
   EndItemRequestSchema,
+  UuidSchema,
   type EndOutcome,
   type ErrorCode,
   type Quota,
 } from "@chula-marketplace/shared";
 import { updateTag } from "next/cache";
 import { cookies } from "next/headers";
-import { isApiError, postEndItem, postRenewItem } from "@/lib/api-client";
+import { deleteMySale, isApiError, postEndItem, postRenewItem } from "@/lib/api-client";
 import { getRequestClientContext, getSessionToken } from "@/lib/auth";
 import { clearSessionCookies } from "@/lib/cookies";
 
@@ -83,6 +84,43 @@ export async function endListingAction(
     return { ok: true };
   } catch (error) {
     if (isApiError(error)) {
+      if (error.status === 401) {
+        const store = await cookies();
+        clearSessionCookies(store);
+      }
+      return { ok: false, code: error.isOffline ? "OFFLINE" : error.code };
+    }
+    return { ok: false, code: "OFFLINE" };
+  }
+}
+
+export type DeleteSaleActionResult =
+  | { ok: true }
+  | { ok: false; code: ErrorCode | "OFFLINE" | "UNKNOWN" };
+
+/**
+ * Deletes one entry of the seller's sales history. An entry that is already gone counts as done,
+ * so a second click or another tab never shows an error. The page is private and dynamic, so there
+ * is no cache to expire; the client refreshes it.
+ */
+export async function deleteSaleAction(saleId: string): Promise<DeleteSaleActionResult> {
+  if (!UuidSchema.safeParse(saleId).success) {
+    return { ok: false, code: "VALIDATION_FAILED" };
+  }
+  const token = await getSessionToken();
+  if (!token) {
+    return { ok: false, code: "UNAUTHENTICATED" };
+  }
+  const client = await getRequestClientContext();
+
+  try {
+    await deleteMySale(token, saleId, client);
+    return { ok: true };
+  } catch (error) {
+    if (isApiError(error)) {
+      if (error.code === "NOT_FOUND") {
+        return { ok: true };
+      }
       if (error.status === 401) {
         const store = await cookies();
         clearSessionCookies(store);

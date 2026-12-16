@@ -28,7 +28,7 @@ export function ItemCard({
     <Link
       href={`/items/${item.id}`}
       className={[
-        "group flex flex-col overflow-hidden rounded-[14px] border border-border bg-surface transition-shadow hover:shadow-md",
+        "group flex min-w-0 flex-col overflow-hidden rounded-[14px] border border-border bg-surface transition-shadow hover:shadow-md",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
         className,
       ]
@@ -46,16 +46,17 @@ export function ItemCard({
         {item.sellerVerified ? (
           <span
             title="นิสิตจุฬาฯ ยืนยันแล้ว"
-            className="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface/95 text-primary shadow-sm"
+            className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-primary py-[3px] pl-1.5 pr-2 text-[12px] leading-[16px] font-medium whitespace-nowrap text-on-primary shadow-sm md:gap-[5px] md:pl-2 md:pr-2.5 md:text-[13px] md:leading-[20px]"
           >
-            <BadgeCheck className="h-4 w-4" aria-hidden="true" />
+            <BadgeCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span aria-hidden="true">นิสิตจุฬาฯ</span>
             <span className="sr-only">นิสิตจุฬาฯ ยืนยันแล้ว</span>
           </span>
         ) : null}
       </div>
 
-      <div className="flex flex-1 flex-col justify-between gap-1 px-3 py-2.5">
-        <h3 className="line-clamp-2 min-h-[40px] text-[14px] leading-[20px] font-medium text-text group-hover:text-primary transition-colors md:min-h-[48px] md:text-[16px] md:leading-[24px]">
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 px-3 py-2.5">
+        <h3 className="line-clamp-2 min-h-[40px] wrap-anywhere text-[14px] leading-[20px] font-medium text-text group-hover:text-primary transition-colors md:min-h-[48px] md:text-[16px] md:leading-[24px]">
           {item.title}
         </h3>
         <div className="mt-0.5 flex flex-col gap-1">

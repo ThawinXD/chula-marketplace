@@ -1,5 +1,6 @@
 %% Chula Dorm Marketplace - PostgreSQL 17 Schema, Views, and Role Boundaries
-%% Reflects packages/db/migrations/20261204000001 through 20261213000006.
+%% Reflects packages/db/migrations/20261204000001 through 20261216000007.
+%% Trigger users_erasure_clears_sales_history deletes a user's sales_history rows when users.status becomes DELETED.
 
 erDiagram
     users {
@@ -83,6 +84,15 @@ erDiagram
         timestamptz ended_at "NULL iff ACTIVE or UNDER_REVIEW"
         timestamptz created_at
         timestamptz updated_at
+    }
+
+    sales_history {
+        uuid id PK "Sold listing id, no FK (outlives the item row)"
+        uuid seller_id FK "ON DELETE CASCADE, cleared on erasure by trigger"
+        text title "3..80 chars, copied when marked SOLD"
+        integer price_thb "0..1000000 THB"
+        timestamptz sold_at "items.ended_at"
+        timestamptz created_at "Kept until the seller deletes it or the account"
     }
 
     item_phases {
@@ -231,6 +241,8 @@ erDiagram
     users ||--o{ sessions : "owns"
     users ||--o{ user_avatars : "uploads"
     users ||--o{ items : "sells"
+    users ||--o{ sales_history : "private sales history"
+    items ||..o| sales_history : "copied when SOLD, no FK"
     categories ||--o{ items : "classifies"
     dorm_buildings |o--o{ items : "located at"
     items ||..|| item_phases : "derives phase"

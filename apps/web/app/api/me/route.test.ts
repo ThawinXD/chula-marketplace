@@ -63,6 +63,7 @@ describe("GET /api/me", () => {
             isChulaVerified: true,
           },
           quota: { live: 1, max: 5 },
+          dataExport: { left: 3, max: 3, retryAfterSec: null },
           needsPolicyAck: false,
           ackedPolicyVersions: { tos: "1", privacy: "1" },
         }),

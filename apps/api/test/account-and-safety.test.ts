@@ -10,7 +10,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import pg from 'pg';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { configureApp, createFastifyAdapter } from '../src/app-factory.ts';
 import { AppModule } from '../src/app.module.ts';
 import { parseConfig, type Config } from '../src/common/config.ts';
@@ -229,6 +229,11 @@ beforeAll(async () => {
   ]);
   owner = await database.connect();
   app = await createApp(makeConfig(database, storage, search));
+});
+
+beforeEach(async () => {
+  // Fast in-process inject bursts across tests can exceed the 50 req/s global bucket.
+  await app.get<Limiters>(LIMITERS).global.delete('all');
 });
 
 afterAll(async () => {
@@ -819,6 +824,17 @@ describe('reports and concurrent auto-hide', () => {
 describe('data export, account erasure, and audit log immutability', () => {
   it('exports all personal data with attachment headers, policy exemption, audit log, and daily limit', async () => {
     const user = await createAuthedUser(app, 'export-user', { ackPolicies: false });
+    const dataExport = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me',
+          headers: headers({ authorization: `Session ${user.token}` }),
+        })
+      ).json().dataExport;
+
+    // GET /me reports the allowance before any download
+    expect(await dataExport()).toEqual({ left: 3, max: 3, retryAfterSec: null });
 
     // Works before policy ack (@PolicyExempt)
     const exp1 = await app.inject({
@@ -850,6 +866,7 @@ describe('data export, account erasure, and audit log immutability', () => {
       [user.userId],
     );
     expect(expLog.rows[0]!.count).toBe(1);
+    expect(await dataExport()).toEqual({ left: 2, max: 3, retryAfterSec: null });
 
     // 2nd and 3rd succeed; 4th hits 429 RATE_LIMITED with Retry-After
     for (let i = 0; i < 2; i++) {
@@ -860,6 +877,9 @@ describe('data export, account erasure, and audit log immutability', () => {
       });
       expect(ok.statusCode).toBe(200);
     }
+    const usedUp = await dataExport();
+    expect(usedUp.left).toBe(0);
+    expect(usedUp.retryAfterSec).toBeGreaterThan(0);
     const fourth = await app.inject({
       method: 'GET',
       url: '/v1/me/export',
@@ -1137,5 +1157,73 @@ describe('data export, account erasure, and audit log immutability', () => {
       [user.userId],
     );
     expect(activeAvatars.rows[0]!.count).toBe(0);
+  });
+});
+
+describe('sales history', () => {
+  it('keeps title, price and sold date of sold listings for the seller only, lets them delete entries, and clears on erasure', async () => {
+    const seller = await createAuthedUser(app, 'sales-history-seller');
+    const stranger = await createAuthedUser(app, 'sales-history-stranger');
+    const auth = (token: string) => headers({ authorization: `Session ${token}` });
+    const sales = async (token: string) =>
+      (await app.inject({ method: 'GET', url: '/v1/me/sales', headers: auth(token) })).json().sales;
+
+    const sold = await publishListing(seller.userId, seller.token, { title: 'พัดลมตั้งพื้น 16 นิ้ว', priceThb: 350 });
+    const removed = await publishListing(seller.userId, seller.token, { title: 'ราวตากผ้าสแตนเลส' });
+    for (const [id, outcome] of [[sold.id, 'SOLD'], [removed.id, 'REMOVED']] as const) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/items/${id}/end`,
+        headers: auth(seller.token),
+        payload: { outcome },
+      });
+      expect(res.statusCode).toBe(200);
+    }
+
+    // Only the sold one, with only its title, price and sold date
+    const list = await sales(seller.token);
+    expect(list).toHaveLength(1);
+    expect(Object.keys(list[0]).sort()).toEqual(['id', 'priceThb', 'soldAt', 'title']);
+    expect(list[0]).toMatchObject({ id: sold.id, title: 'พัดลมตั้งพื้น 16 นิ้ว', priceThb: 350 });
+    expect(Date.parse(list[0].soldAt)).toBeGreaterThan(Date.now() - 60_000);
+    expect(await sales(stranger.token)).toEqual([]);
+
+    // Survives the nightly 90-day deletion of the item row
+    await owner.query(`DELETE FROM items WHERE id = $1`, [sold.id]);
+    expect((await sales(seller.token)).map((s: { id: string }) => s.id)).toEqual([sold.id]);
+
+    // In the data download
+    const exported = await app.inject({ method: 'GET', url: '/v1/me/export', headers: auth(seller.token) });
+    expect(exported.json().salesHistory).toEqual([
+      { title: 'พัดลมตั้งพื้น 16 นิ้ว', priceThb: 350, soldAt: list[0].soldAt },
+    ]);
+
+    // Someone else can't delete it; the seller can, once
+    const foreign = await app.inject({ method: 'DELETE', url: `/v1/me/sales/${sold.id}`, headers: auth(stranger.token) });
+    expect(foreign.statusCode).toBe(404);
+    const del = await app.inject({ method: 'DELETE', url: `/v1/me/sales/${sold.id}`, headers: auth(seller.token) });
+    expect(del.statusCode).toBe(204);
+    expect(await sales(seller.token)).toEqual([]);
+    const again = await app.inject({ method: 'DELETE', url: `/v1/me/sales/${sold.id}`, headers: auth(seller.token) });
+    expect(again.statusCode).toBe(404);
+
+    // Erasure clears whatever is left
+    const another = await publishListing(seller.userId, seller.token, { title: 'หนังสือแคลคูลัส 1' });
+    await app.inject({
+      method: 'POST',
+      url: `/v1/items/${another.id}/end`,
+      headers: auth(seller.token),
+      payload: { outcome: 'SOLD' },
+    });
+    expect(await sales(seller.token)).toHaveLength(1);
+    const erased = await app.inject({
+      method: 'DELETE',
+      url: '/v1/me',
+      headers: auth(seller.token),
+      payload: { confirm: 'DELETE MY ACCOUNT' },
+    });
+    expect(erased.statusCode).toBe(200);
+    const left = await owner.query(`SELECT 1 FROM sales_history WHERE seller_id = $1`, [seller.userId]);
+    expect(left.rowCount).toBe(0);
   });
 });

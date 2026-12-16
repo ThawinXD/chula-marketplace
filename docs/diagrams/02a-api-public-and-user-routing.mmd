@@ -1,4 +1,4 @@
-%% Chula Dorm Marketplace - Public & User APIs (29 Endpoints) -> Services -> Data / External Targets
+%% Chula Dorm Marketplace - Public & User APIs (31 Endpoints) -> Services -> Data / External Targets
 %% Every HTTP route under /v1/auth, /v1/meta, /v1/announcements, /v1/health, /v1/uploads, /v1/items, and /v1/me.
 
 flowchart LR
@@ -33,6 +33,8 @@ flowchart LR
         EP_MePolicy["POST /v1/me/policy-acks"]
         EP_MeItems["GET /v1/me/items"]
         EP_MeItem["GET /v1/me/items/{id}"]
+        EP_MeSales["GET /v1/me/sales"]
+        EP_MeSaleDel["DELETE /v1/me/sales/{id}"]
         EP_MeSessList["GET /v1/me/sessions"]
         EP_MeSessRevOthers["DELETE /v1/me/sessions"]
         EP_MeSessRevOne["DELETE /v1/me/sessions/{id}"]
@@ -62,6 +64,7 @@ flowchart LR
         R_Consents["ConsentsRepo + ErasuresRepo"]
         R_ItemsCore["ItemsRepo + ImagesRepo + TagsRepo"]
         R_Avatars["AvatarsRepo"]
+        R_Sales["SalesHistoryRepo"]
         R_MetaViews["MetaRepo + ViewsRepo"]
         R_ReportsAnn["ReportsRepo + AnnouncementsRepo"]
         R_LogsOutbox["AccessLogsRepo + OutboxRepo + AnalyticsRepo + HealthRepo"]
@@ -73,13 +76,13 @@ flowchart LR
     end
 
     subgraph Stores["Databases & External Services"]
-        DB_PG[("PostgreSQL 17 (app_api)<br/>users, sessions, items, item_images,<br/>user_avatars, tags, item_tags, reports,<br/>user_consents, erasures, announcements,<br/>categories, dorm_buildings, item_daily_views,<br/>outbox, access_logs, analytics_events")]
+        DB_PG[("PostgreSQL 17 (app_api)<br/>users, sessions, items, item_images,<br/>user_avatars, tags, item_tags, reports,<br/>user_consents, erasures, sales_history, announcements,<br/>categories, dorm_buildings, item_daily_views,<br/>outbox, access_logs, analytics_events")]
         S3_Uploads[("Garage S3: uploads<br/>{userId}/{uploadId}")]
         S3_Images[("Garage S3: images<br/>items/* and avatars/*")]
         Meili[("Meilisearch<br/>items index")]
         Ext_Google["Google JWKS"]
         Ext_CF["Cloudflare Purge API"]
-        MemTargets[("API Process Memory<br/>contact limiter + view LRU")]
+        MemTargets[("API Process Memory<br/>rate limiters (contact, export, ...) + view LRU")]
     end
 
     %% Route -> Service mappings
@@ -107,6 +110,8 @@ flowchart LR
     EP_End --> SItems
     EP_MeItems --> SItems
     EP_MeItem --> SItems
+    EP_MeSales --> SItems
+    EP_MeSaleDel --> SItems
 
     EP_ContactState --> SContact
     EP_ContactReveal --> SContact
@@ -133,6 +138,7 @@ flowchart LR
     SAuth --> R_Consents
     SAuth --> R_ItemsCore
     SAuth --> R_LogsOutbox
+    SAuth -->|"export allowance (read only)"| MemStore
 
     SMeta --> R_MetaViews
     SAnn --> R_ReportsAnn
@@ -151,6 +157,7 @@ flowchart LR
     SItems --> R_MetaViews
     SItems --> R_UsersSess
     SItems --> R_ItemsCore
+    SItems -->|"record on SOLD, list, delete"| R_Sales
     SItems --> R_Consents
     SItems --> R_ReportsAnn
     SItems --> R_LogsOutbox
@@ -175,6 +182,7 @@ flowchart LR
 
     SExport --> R_UsersSess
     SExport --> R_ItemsCore
+    SExport --> R_Sales
     SExport --> R_Consents
     SExport --> R_ReportsAnn
     SExport --> R_LogsOutbox
@@ -197,6 +205,7 @@ flowchart LR
     R_Consents --> DB_PG
     R_ItemsCore --> DB_PG
     R_Avatars --> DB_PG
+    R_Sales --> DB_PG
     R_MetaViews --> DB_PG
     R_ReportsAnn --> DB_PG
     R_LogsOutbox --> DB_PG

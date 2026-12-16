@@ -10,6 +10,7 @@ import {
   type DeleteAccountResponse,
   type IdParams,
   type MeResponse,
+  type MySalesResponse,
   type PolicyAckResponse,
   type ProfileMutationResponse,
   type ProfileUpdateRequest,
@@ -127,6 +128,25 @@ export class MeController {
     @Param(zod(IdParamsSchema)) { id }: IdParams,
   ): Promise<SellerItem> {
     return this.itemsService.getMine(ctx, id);
+  }
+
+  @Get('sales')
+  @Auth('user')
+  @ApiOperation({ summary: "The seller's sales history: title, price and sold date of each listing they marked sold" })
+  listMySales(@Ctx() ctx: RequestContext): Promise<MySalesResponse> {
+    return this.itemsService.listMySales(ctx);
+  }
+
+  @Delete('sales/:id')
+  @HttpCode(204)
+  @Auth('user')
+  @ApiOperation({ summary: "Delete one entry of the seller's own sales history" })
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  deleteMySale(
+    @Ctx() ctx: RequestContext,
+    @Param(zod(IdParamsSchema)) { id }: IdParams,
+  ): Promise<void> {
+    return this.itemsService.deleteMySale(ctx, id);
   }
 
   @Get('sessions')

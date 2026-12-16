@@ -9,6 +9,7 @@ export interface MarketplaceShellProps {
   initialQuery?: string;
   showBottomNav?: boolean;
   hideMobileHeader?: boolean;
+  mobileFlush?: boolean;
 }
 
 export function MarketplaceShell({
@@ -16,6 +17,7 @@ export function MarketplaceShell({
   initialQuery = "",
   showBottomNav = true,
   hideMobileHeader = false,
+  mobileFlush = false,
 }: MarketplaceShellProps) {
   return (
     <div className="flex min-h-screen flex-col bg-bg">
@@ -23,7 +25,12 @@ export function MarketplaceShell({
         <SiteHeader initialQuery={initialQuery} />
       </div>
       <SiteBanner />
-      <main className={["flex-1", showBottomNav ? "pb-20 md:pb-12" : "pb-12"].join(" ")}>
+      <main
+        className={[
+          "flex-1",
+          showBottomNav ? "pb-20 md:pb-12" : mobileFlush ? "pb-0 md:pb-14" : "pb-12",
+        ].join(" ")}
+      >
         {children}
       </main>
       <SiteFooter />

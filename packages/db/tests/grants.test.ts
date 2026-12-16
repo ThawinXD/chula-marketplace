@@ -139,3 +139,17 @@ describe('other tables', () => {
     await expectPgError(api.query(`ALTER TABLE items DROP CONSTRAINT items_ended_have_no_contacts`), INSUFFICIENT_PRIVILEGE);
   });
 });
+
+describe('sales history', () => {
+  it('may be read, added and deleted, but never changed', async () => {
+    const id = randomUUID();
+    await api.query(
+      `INSERT INTO sales_history (id, seller_id, title, price_thb, sold_at) VALUES ($1, $2, 'ตู้เย็นมินิ Sharp', 1500, NOW())`,
+      [id, userId],
+    );
+    const { rows } = await api.query(`SELECT title FROM sales_history WHERE id = $1`, [id]);
+    expect(rows).toEqual([{ title: 'ตู้เย็นมินิ Sharp' }]);
+    await expectPgError(api.query(`UPDATE sales_history SET price_thb = 1 WHERE id = $1`, [id]), INSUFFICIENT_PRIVILEGE);
+    await api.query(`DELETE FROM sales_history WHERE id = $1`, [id]);
+  });
+});

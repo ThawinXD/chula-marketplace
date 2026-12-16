@@ -116,8 +116,13 @@ export function ReportDesktopButton() {
   if (isOwner) return null;
 
   return (
-    <Button variant="ghost" size="sm" onClick={openReportFlow}>
-      <Flag className="h-4 w-4" aria-hidden="true" />
+    <Button
+      variant="secondary"
+      size="sm"
+      onClick={openReportFlow}
+      className="h-10 rounded-[10px] px-3.5 text-[15px] font-medium"
+    >
+      <Flag className="h-[18px] w-[18px]" aria-hidden="true" />
       <span>{reported ? "รายงานแล้ว" : "รายงาน"}</span>
     </Button>
   );

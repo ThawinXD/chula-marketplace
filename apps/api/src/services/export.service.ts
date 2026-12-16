@@ -10,6 +10,7 @@ import { ConsentsRepository } from '../data/repositories/consents.repository.ts'
 import { ImagesRepository } from '../data/repositories/images.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
 import { ReportsRepository } from '../data/repositories/reports.repository.ts';
+import { SalesHistoryRepository } from '../data/repositories/sales-history.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
 
@@ -31,6 +32,7 @@ export class ExportService {
     private readonly consentsRepo: ConsentsRepository,
     private readonly reportsRepo: ReportsRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
+    private readonly salesRepo: SalesHistoryRepository,
   ) {}
 
   async exportUserData(
@@ -40,9 +42,10 @@ export class ExportService {
     const now = new Date();
     const imgBase = this.config.IMG_PUBLIC_BASE.replace(/\/$/, '');
 
-    const [profileRow, listings, sessions, consents, reports, accessLogs] = await Promise.all([
+    const [profileRow, listings, sales, sessions, consents, reports, accessLogs] = await Promise.all([
       this.usersRepo.findExportProfile(this.db, userId),
       this.itemsRepo.listAllBySellerForExport(this.db, userId),
+      this.salesRepo.listBySeller(this.db, userId),
       this.sessionsRepo.listAllByUserForExport(this.db, userId),
       this.consentsRepo.listByUserForExport(this.db, userId),
       this.reportsRepo.listFiledByUserForExport(this.db, userId),
@@ -104,6 +107,11 @@ export class ExportService {
         endedAt: item.endedAt ? item.endedAt.toISOString() : null,
         createdAt: item.createdAt.toISOString(),
         images: imagesByItem.get(item.id) ?? [],
+      })),
+      salesHistory: sales.map((s) => ({
+        title: s.title,
+        priceThb: s.priceThb,
+        soldAt: s.soldAt.toISOString(),
       })),
       sessions: sessions.map((s) => ({
         createdAt: s.createdAt.toISOString(),

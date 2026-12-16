@@ -2,7 +2,6 @@
 
 import {
   LIMITS,
-  RATE_LIMITS,
   type ErrorCode,
   type MeResponse,
   type MetaResponse,
@@ -31,6 +30,7 @@ import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { TextField } from "@/components/ui/text-field";
 import { useToast } from "@/components/ui/toast";
 import { getPolicyChanges } from "@/content/policy-changes";
+import { dataExportStatus } from "@/lib/copy/data-export";
 import { accountErrorCopy } from "@/lib/copy/errors";
 import { formatIctDateStamp, maskEmail } from "@/lib/format";
 import { clearHeaderProfile } from "@/lib/header-profile";
@@ -73,6 +73,7 @@ export function PrivacyClient({
   );
 
   const maskedEmail = maskEmail(me.email);
+  const exportStatus = dataExportStatus(me.dataExport);
   const policyVersion = me.ackedPolicyVersions.tos ?? meta.policyVersions.tos;
   const policySummary = getPolicyChanges(policyVersion);
   const reauthHref = `/api/auth/google/start?reauth=1${
@@ -123,6 +124,7 @@ export function PrivacyClient({
 
         if (res.status === 429 || code === "RATE_LIMITED") {
           setExportError(accountErrorCopy("EXPORT_RATE_LIMITED", { retryAfterSec: secs }));
+          router.refresh(); // the allowance changed elsewhere (another tab): show the real count
         } else if (res.status >= 500 || code === "OFFLINE") {
           setExportError(accountErrorCopy("OFFLINE"));
         } else {
@@ -144,6 +146,7 @@ export function PrivacyClient({
       anchor.remove();
       URL.revokeObjectURL(objectUrl);
       showToast("ดาวน์โหลดข้อมูลแล้ว");
+      router.refresh(); // re-reads GET /me so the downloads-left text counts this one
     } catch {
       setExportError(accountErrorCopy("OFFLINE"));
     } finally {
@@ -225,14 +228,19 @@ export function PrivacyClient({
               variant="secondary"
               size="lg"
               loading={exporting}
-              disabled={isOffline}
+              disabled={isOffline || exportStatus.exhausted}
               onClick={() => void handleExportData()}
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               <span>ดาวน์โหลด JSON</span>
             </Button>
-            <span className="text-[13px] leading-[20px] text-text-muted md:text-[14px]">
-              ได้วันละ {RATE_LIMITS.export.points} ครั้ง
+            <span
+              className={[
+                "text-[13px] leading-[20px] md:text-[15px] md:leading-[22px]",
+                exportStatus.exhausted ? "text-warning" : "text-text-muted",
+              ].join(" ")}
+            >
+              {exportStatus.label}
             </span>
           </div>
         </section>
@@ -394,7 +402,7 @@ export function PrivacyClient({
                   แนะนำให้{" "}
                   <button
                     type="button"
-                    disabled={exporting || isOffline}
+                    disabled={exporting || isOffline || exportStatus.exhausted}
                     onClick={() => void handleExportData()}
                     className="font-semibold underline hover:opacity-80 disabled:opacity-50 cursor-pointer"
                   >

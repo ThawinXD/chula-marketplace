@@ -40,6 +40,7 @@ import type {
   HealthResponse,
   ItemDetail,
   MeResponse,
+  MySalesResponse,
   MetaResponse,
   PolicyAckResponse,
   ProfileMutationResponse,
@@ -358,6 +359,27 @@ export function fetchMyItems(
 ): Promise<{ items: SellerItem[]; quota: Quota }> {
   return apiRequest<{ items: SellerItem[]; quota: Quota }>("/me/items", {
     query: { tab },
+    sessionToken,
+    clientContext,
+  });
+}
+
+/** The seller's sales history (title, price and sold date of each sold listing), newest first. */
+export function fetchMySales(
+  sessionToken: string,
+  clientContext: ClientContext,
+): Promise<MySalesResponse> {
+  return apiRequest<MySalesResponse>("/me/sales", { sessionToken, clientContext });
+}
+
+/** Deletes one entry of the seller's own sales history. */
+export function deleteMySale(
+  sessionToken: string,
+  saleId: string,
+  clientContext: ClientContext,
+): Promise<void> {
+  return apiRequest<void>(`/me/sales/${encodeURIComponent(saleId)}`, {
+    method: "DELETE",
     sessionToken,
     clientContext,
   });

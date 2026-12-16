@@ -361,7 +361,7 @@ export function AdminTakedownsClient({
                         </>
                       ) : null}
                     </div>
-                    <h2 className="mt-2 text-[20px] leading-[28px] font-semibold text-text">
+                    <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
                       {itemDetail?.title ?? activeTakedown.itemTitle}
                     </h2>
                     {itemDetail ? (

@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
+import { dataExportStatus } from "@/lib/copy/data-export";
 import { maskEmail } from "@/lib/format";
 import { clearHeaderProfile } from "@/lib/header-profile";
 
@@ -33,6 +34,7 @@ export function AccountHub({
 
   const displayName = me.profile.customName ?? me.profile.publicName ?? "สมาชิกตลาดหอ";
   const masked = maskEmail(me.email);
+  const exportStatus = dataExportStatus(me.dataExport);
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -135,7 +137,7 @@ export function AccountHub({
               <span>ดาวน์โหลดข้อมูลของฉัน</span>
             </span>
             <span className="flex items-center gap-2 text-[14px] leading-[20px] text-text-muted">
-              <span>JSON</span>
+              <span className={exportStatus.exhausted ? "text-warning" : undefined}>{exportStatus.short}</span>
               <ChevronRight className="h-4 w-4 text-text-subtle" aria-hidden="true" />
             </span>
           </Link>

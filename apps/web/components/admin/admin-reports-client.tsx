@@ -461,7 +461,7 @@ export function AdminReportsClient({
                         ) : null}
                       </div>
 
-                      <h2 className="mt-2 text-[20px] leading-[28px] font-semibold text-text">
+                      <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
                         {activeOpen.title}
                       </h2>
                       <p className="mt-0.5 text-[18px] leading-[26px] font-bold text-primary">
@@ -494,7 +494,7 @@ export function AdminReportsClient({
                   </div>
 
                   {openDetail?.description ? (
-                    <p className="rounded-[12px] bg-bg px-3.5 py-2.5 text-[14px] leading-[22px] text-text-muted whitespace-pre-line line-clamp-4">
+                    <p className="rounded-[12px] bg-bg px-3.5 py-2.5 wrap-anywhere text-[14px] leading-[22px] text-text-muted whitespace-pre-line line-clamp-4">
                       {openDetail.description}
                     </p>
                   ) : null}
@@ -716,7 +716,7 @@ export function AdminReportsClient({
                         </>
                       ) : null}
                     </div>
-                    <h2 className="mt-2 text-[20px] leading-[28px] font-semibold text-text">
+                    <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
                       {decidedDetail?.title ?? activeDecided.itemTitle}
                     </h2>
                     {decidedDetail ? (

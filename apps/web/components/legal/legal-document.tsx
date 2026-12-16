@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AppBar } from "@/components/layout/app-bar";
 import type { LegalContent } from "@/content/legal/terms";
+import { PUBLIC_ENV } from "@/lib/public-env";
 
 export function LegalDocument({
   activeTab,
@@ -135,6 +136,17 @@ export function LegalDocument({
                     {section.paragraphs.map((para) => (
                       <p key={para}>{para}</p>
                     ))}
+                    {section.contactLabel && PUBLIC_ENV.contactEmail ? (
+                      <p>
+                        {section.contactLabel}{" "}
+                        <a
+                          href={`mailto:${PUBLIC_ENV.contactEmail}`}
+                          className="font-medium text-primary hover:underline wrap-anywhere"
+                        >
+                          {PUBLIC_ENV.contactEmail}
+                        </a>
+                      </p>
+                    ) : null}
                   </div>
                 </section>
               ))}

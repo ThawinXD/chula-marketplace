@@ -3,8 +3,8 @@ import type { SVGProps } from "react";
 export function BrandMark({ size = 32 }: { size?: number }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-[9px] bg-primary text-on-primary"
-      style={{ width: size, height: size }}
+      className="inline-flex shrink-0 items-center justify-center bg-primary text-on-primary"
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }}
       aria-hidden="true"
     >
       <svg

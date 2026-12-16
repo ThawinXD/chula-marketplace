@@ -478,7 +478,7 @@ export function AdminItemsClient({
                       </Badge>
                     ) : null}
                   </div>
-                  <h2 className="mt-2 text-[20px] leading-[28px] font-semibold text-text">
+                  <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
                     {displayItem.title}
                   </h2>
                   <p className="mt-0.5 text-[18px] leading-[26px] font-bold text-primary">
@@ -516,7 +516,7 @@ export function AdminItemsClient({
               ) : activeDetail ? (
                 <>
                   {activeDetail.description ? (
-                    <div className="rounded-[12px] bg-bg px-3.5 py-2.5 text-[14px] leading-[22px] text-text-muted whitespace-pre-line">
+                    <div className="rounded-[12px] bg-bg px-3.5 py-2.5 wrap-anywhere text-[14px] leading-[22px] text-text-muted whitespace-pre-line">
                       {activeDetail.description}
                     </div>
                   ) : null}
