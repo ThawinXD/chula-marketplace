@@ -316,21 +316,23 @@ export function PrivacyClient({
           }}
         >
           {/* Mobile 56px top bar */}
-          <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-surface px-2 md:hidden">
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => setDeleteOpen(false)}
-              aria-label="ย้อนกลับ"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
-            >
-              <ChevronLeft className="h-6 w-6" />
-            </button>
-            <h2 className="text-[17px] leading-[26px] font-semibold text-text">ลบบัญชี</h2>
-            <span className="h-10 w-10" aria-hidden="true" />
+          <div className="shrink-0 border-b border-border bg-surface pt-[env(safe-area-inset-top)] md:hidden">
+            <div className="flex h-14 items-center justify-between px-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteOpen(false)}
+                aria-label="ย้อนกลับ"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
+              >
+                <ChevronLeft className="h-6 w-6" />
+              </button>
+              <h2 className="text-[17px] leading-[26px] font-semibold text-text">ลบบัญชี</h2>
+              <span className="h-10 w-10" aria-hidden="true" />
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 py-5 md:flex-none md:w-full md:max-w-[500px] md:max-h-[90vh] md:rounded-[20px] md:border md:border-border md:bg-surface md:p-6 md:shadow-xl">
+          <div className="flex-1 overflow-y-auto px-4 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:flex-none md:w-full md:max-w-[500px] md:max-h-[90dvh] md:rounded-[20px] md:border md:border-border md:bg-surface md:p-6 md:shadow-xl">
             <div className="mx-auto flex max-w-[460px] flex-col gap-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-danger-soft text-danger">

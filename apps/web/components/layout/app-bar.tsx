@@ -28,28 +28,30 @@ export function AppBar({ title, backHref, rightSlot, borderless = false }: AppBa
   return (
     <div
       className={[
-        "sticky top-0 z-30 flex h-14 items-center justify-between gap-2 bg-surface px-2 md:hidden",
+        "sticky top-0 z-30 bg-surface pt-[env(safe-area-inset-top)] md:hidden",
         borderless ? "" : "border-b border-border",
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <button
-        type="button"
-        onClick={handleBack}
-        aria-label="ย้อนกลับ"
-        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
-      >
-        <ChevronLeft className="h-6 w-6" />
-      </button>
-      {title ? (
-        <h1 className="flex-1 truncate text-center text-[17px] leading-[26px] font-semibold text-text">
-          {title}
-        </h1>
-      ) : (
-        <span className="flex-1" aria-hidden="true" />
-      )}
-      <div className="flex h-10 w-10 shrink-0 items-center justify-end">{rightSlot}</div>
+      <div className="flex h-14 items-center justify-between gap-2 px-2">
+        <button
+          type="button"
+          onClick={handleBack}
+          aria-label="ย้อนกลับ"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
+        >
+          <ChevronLeft className="h-6 w-6" />
+        </button>
+        {title ? (
+          <h1 className="flex-1 truncate text-center text-[17px] leading-[26px] font-semibold text-text">
+            {title}
+          </h1>
+        ) : (
+          <span className="flex-1" aria-hidden="true" />
+        )}
+        <div className="flex h-10 w-10 shrink-0 items-center justify-end">{rightSlot}</div>
+      </div>
     </div>
   );
 }

@@ -47,7 +47,7 @@ export default function WelcomePage(props: PageProps<"/welcome">) {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen flex-col bg-bg lg:flex-row">
+        <div className="flex min-h-dvh flex-col bg-bg lg:flex-row">
           <div className="hidden bg-primary-soft lg:block lg:w-[44.444%] lg:min-w-[380px] lg:max-w-[640px] lg:shrink-0" />
           <div className="flex flex-1 flex-col px-6 pt-8 pb-6 lg:items-center lg:justify-center lg:px-8 lg:py-12">
             <Skeleton className="mx-auto h-[520px] w-full max-w-[520px] rounded-[20px]" />

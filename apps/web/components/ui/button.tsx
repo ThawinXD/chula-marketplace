@@ -1,4 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { resolveDefaultDisplayClass } from "@/lib/ui-classes";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "lg" | "sm";
@@ -38,7 +39,8 @@ export function buttonClasses({
   className?: string;
 }): string {
   return [
-    "inline-flex items-center justify-center whitespace-nowrap transition-colors cursor-pointer",
+    resolveDefaultDisplayClass("inline-flex", className),
+    "items-center justify-center whitespace-nowrap transition-colors cursor-pointer",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
     "disabled:cursor-not-allowed",
     VARIANT_CLASSES[variant],

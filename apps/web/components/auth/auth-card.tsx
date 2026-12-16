@@ -22,7 +22,7 @@ export function AuthCard({ mode, errorCode, nextPath }: AuthCardProps) {
   const errorMessage = loginErrorCopy(errorCode);
 
   return (
-    <div className="flex min-h-screen flex-col bg-bg">
+    <div className="flex min-h-dvh flex-col bg-bg">
       <SiteBanner />
 
       <main className="mx-auto flex w-full max-w-[460px] flex-1 flex-col justify-center px-4 py-8">

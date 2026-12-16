@@ -129,7 +129,7 @@ export function Dialog({
         ref={panelRef}
         tabIndex={-1}
         className={[
-          "relative w-full rounded-[20px] bg-surface p-6 shadow-xl border border-border max-h-[90vh] overflow-y-auto focus:outline-none",
+          "relative w-full rounded-[20px] bg-surface p-6 shadow-xl border border-border max-h-[90dvh] overflow-y-auto focus:outline-none",
           maxWidthClass,
         ].join(" ")}
       >
@@ -182,7 +182,7 @@ export function Sheet({
   headerDivider = true,
   footerDivider = true,
   titleSize = "md",
-  panelMaxHeightClass = "max-h-[88vh]",
+  panelMaxHeightClass = "max-h-[88dvh]",
   children,
   footer,
 }: SheetProps) {
@@ -248,12 +248,21 @@ export function Sheet({
             </div>
           </div>
         ) : null}
-        <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5">{children}</div>
+        <div
+          className={[
+            "flex-1 overflow-y-auto px-4 pt-4 md:px-5 md:py-4",
+            footer ? "pb-4" : "pb-[max(1rem,env(safe-area-inset-bottom))]",
+          ].join(" ")}
+        >
+          {children}
+        </div>
         {footer ? (
           <div
             className={[
-              "bg-surface px-4 py-3.5 rounded-b-[20px] md:px-5",
-              footerDivider ? "border-t border-border" : "pb-6 pt-2",
+              "bg-surface px-4 pt-3.5 rounded-b-[20px] md:px-5",
+              footerDivider
+                ? "border-t border-border pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5"
+                : "pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pb-6",
             ].join(" ")}
           >
             {footer}

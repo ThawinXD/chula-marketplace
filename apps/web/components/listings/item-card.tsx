@@ -3,6 +3,7 @@ import { BadgeCheck, MapPin } from "lucide-react";
 import Link from "next/link";
 import { ListingImage } from "@/components/ui/listing-image";
 import { formatPriceThb, formatRelativeThaiTime, formatThaiShortDate } from "@/lib/format";
+import { resolveDefaultDisplayClass } from "@/lib/ui-classes";
 
 export interface ItemCardProps {
   item: ItemCardData;
@@ -28,7 +29,8 @@ export function ItemCard({
     <Link
       href={`/items/${item.id}`}
       className={[
-        "group flex min-w-0 flex-col overflow-hidden rounded-[14px] border border-border bg-surface transition-shadow hover:shadow-md",
+        "group min-w-0 flex-col overflow-hidden rounded-[14px] border border-border bg-surface transition-shadow hover:shadow-md",
+        resolveDefaultDisplayClass("flex", className),
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
         className,
       ]

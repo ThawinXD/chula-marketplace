@@ -264,7 +264,7 @@ export function Select({
           open={open}
           onClose={() => setOpen(false)}
           title={sheetTitle ?? label ?? placeholder}
-          panelMaxHeightClass="max-h-[70vh]"
+          panelMaxHeightClass="max-h-[70dvh]"
         >
           {optionRows}
         </Sheet>

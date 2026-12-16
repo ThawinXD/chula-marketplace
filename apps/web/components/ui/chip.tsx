@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes } from "react";
+import { resolveDefaultDisplayClass } from "@/lib/ui-classes";
 
 export interface ChipProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   selected?: boolean;
@@ -6,7 +7,8 @@ export interface ChipProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export function chipClasses(selected: boolean, className = ""): string {
   return [
-    "inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] leading-[18px] font-medium transition-colors whitespace-nowrap cursor-pointer md:h-[36px] md:text-[15px] md:leading-[22px]",
+    resolveDefaultDisplayClass("inline-flex", className),
+    "h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] leading-[18px] font-medium transition-colors whitespace-nowrap cursor-pointer md:h-[36px] md:text-[15px] md:leading-[22px]",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
     "disabled:opacity-50 disabled:cursor-not-allowed",
     selected

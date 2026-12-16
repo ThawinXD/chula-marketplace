@@ -32,7 +32,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext value={{ showToast }}>
       {children}
       {message ? (
-        <div className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex justify-center md:bottom-6">
+        <div className="pointer-events-none fixed inset-x-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-50 flex justify-center md:bottom-6">
           <div
             role="status"
             aria-live="polite"

@@ -145,10 +145,12 @@ export function AccountShell({
     <MarketplaceShell hideMobileHeader={hideMobileHeader} showBottomNav={showBottomNav}>
       {appBarTitle ? <AppBar title={appBarTitle} backHref={appBarBackHref} /> : null}
       {!appBarTitle && mobileTopTitle ? (
-        <div className="sticky top-0 z-30 flex h-14 items-center border-b border-border bg-surface px-4 md:hidden">
-          <h1 className="text-[18px] leading-[26px] font-semibold text-text">
-            {mobileTopTitle}
-          </h1>
+        <div className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)] md:hidden">
+          <div className="flex h-14 items-center px-4">
+            <h1 className="text-[18px] leading-[26px] font-semibold text-text">
+              {mobileTopTitle}
+            </h1>
+          </div>
         </div>
       ) : null}
 

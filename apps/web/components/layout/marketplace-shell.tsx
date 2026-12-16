@@ -20,7 +20,7 @@ export function MarketplaceShell({
   mobileFlush = false,
 }: MarketplaceShellProps) {
   return (
-    <div className="flex min-h-screen flex-col bg-bg">
+    <div className="flex min-h-dvh flex-col bg-bg">
       <div className={hideMobileHeader ? "hidden md:block" : ""}>
         <SiteHeader initialQuery={initialQuery} />
       </div>
@@ -28,7 +28,11 @@ export function MarketplaceShell({
       <main
         className={[
           "flex-1",
-          showBottomNav ? "pb-20 md:pb-12" : mobileFlush ? "pb-0 md:pb-14" : "pb-12",
+          showBottomNav
+            ? "pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-12"
+            : mobileFlush
+              ? "pb-0 md:pb-14"
+              : "pb-12",
         ].join(" ")}
       >
         {children}

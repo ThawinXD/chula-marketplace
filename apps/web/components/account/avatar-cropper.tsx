@@ -264,7 +264,7 @@ function AvatarCropperModal({
     >
       <div className="flex h-full w-full flex-col justify-between bg-[#25272B] text-white md:h-auto md:max-w-[440px] md:rounded-[20px] md:border md:border-white/10 md:shadow-2xl">
         {/* Top bar */}
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/10 px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 md:py-3.5">
           <button
             type="button"
             onClick={onCancel}
@@ -360,7 +360,7 @@ function AvatarCropperModal({
         </div>
 
         {/* Footer actions */}
-        <div className="flex items-center gap-3 border-t border-white/10 px-4 py-4">
+        <div className="flex items-center gap-3 border-t border-white/10 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:py-4">
           <input
             ref={fileInputRef}
             type="file"

@@ -46,8 +46,8 @@ function BottomNavItems({ active }: { active: NavKey | null }) {
               aria-disabled="true"
               className="flex flex-col items-center justify-center gap-0.5 py-1 text-text-subtle opacity-50"
             >
-              <Icon className="h-6 w-6" aria-hidden="true" />
-              <span className="text-[11px] leading-[16px] font-medium">{item.label}</span>
+              <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+              <span className="max-w-full truncate px-0.5 text-[11px] leading-[16px] font-medium">{item.label}</span>
             </span>
           );
         }
@@ -61,8 +61,8 @@ function BottomNavItems({ active }: { active: NavKey | null }) {
               colorClass,
             ].join(" ")}
           >
-            <Icon className="h-6 w-6" aria-hidden="true" />
-            <span className="text-[11px] leading-[16px] font-medium">{item.label}</span>
+            <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+            <span className="max-w-full truncate px-0.5 text-[11px] leading-[16px] font-medium">{item.label}</span>
           </Link>
         );
       })}

@@ -86,4 +86,25 @@ describe("SiteHeader", () => {
       expect(accountLink.textContent).toContain("ณ");
     });
   });
+
+  it("keeps desktop-only header buttons hidden on mobile without conflicting inline-flex base class", () => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    globalThis.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ displayName: "Test", avatarUrl: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ) as unknown as typeof fetch;
+
+    render(<SiteHeader />);
+
+    const sellLink = screen.getByRole("link", { name: "ลงขาย" });
+    const myListingsLink = screen.getByRole("link", { name: "ประกาศของฉัน" });
+    for (const el of [sellLink, myListingsLink]) {
+      const tokens = el.className.split(/\s+/);
+      expect(tokens).toContain("hidden");
+      expect(tokens).toContain("md:inline-flex");
+      expect(tokens).not.toContain("inline-flex");
+    }
+  });
 });

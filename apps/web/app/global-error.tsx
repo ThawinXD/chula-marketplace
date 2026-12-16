@@ -9,7 +9,7 @@ export default function GlobalError({
 }) {
   return (
     <html lang="th">
-      <body className="flex min-h-screen items-center justify-center bg-[#faf7f8] p-4 font-sans text-[#1e1a1d]">
+      <body className="flex min-h-dvh items-center justify-center bg-[#faf7f8] p-4 font-sans text-[#1e1a1d]">
         <div className="w-full max-w-[440px] rounded-[20px] border border-[#e7dde2] bg-white p-8 text-center">
           <h1 className="text-[20px] font-semibold">เกิดข้อผิดพลาดขึ้นชั่วคราว</h1>
           <p className="mt-2 text-[14px] text-[#6e6369] md:text-[15px] md:leading-[24px]">

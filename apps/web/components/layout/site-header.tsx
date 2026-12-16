@@ -63,18 +63,18 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-surface">
+    <header className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-[52px] w-full max-w-[1244px] items-center justify-between gap-4 px-4 md:h-[73px] md:px-6">
         <Link href="/" className="inline-flex shrink-0 items-center gap-2">
           <BrandMark size={32} />
-          <span className="text-[20px] leading-[30px] font-semibold text-text">ตลาดหอ</span>
+          <span className="whitespace-nowrap text-[20px] leading-[30px] font-semibold text-text">ตลาดหอ</span>
         </Link>
 
         {/* Desktop search bar */}
         <form
           onSubmit={handleSearchSubmit}
           role="search"
-          className="hidden flex-1 max-w-[560px] md:block"
+          className="hidden min-w-0 flex-1 max-w-[560px] md:block"
         >
           <div
             className={[
@@ -97,7 +97,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
                   : "ค้นหา เช่น พัดลม ตู้เย็น หนังสือแคล"
               }
               aria-label="ค้นหาประกาศ"
-              className="h-full w-full bg-transparent text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:cursor-not-allowed"
+              className="h-full min-w-0 w-full bg-transparent text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:cursor-not-allowed"
             />
             {query && !searchDisabled ? (
               <button

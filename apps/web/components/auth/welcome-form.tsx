@@ -167,7 +167,7 @@ export function WelcomeForm({
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-bg">
+    <div className="flex min-h-dvh flex-col bg-bg">
       <SiteBanner />
 
       <div className="flex flex-1 flex-col lg:flex-row">

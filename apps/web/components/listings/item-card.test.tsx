@@ -58,4 +58,13 @@ describe("ItemCard Chula badge", () => {
     expect(link.className.split(" ")).toContain("min-w-0");
     expect(heading.className.split(" ")).toContain("wrap-anywhere");
   });
+
+  it("omits base flex class when hidden responsive override is passed", () => {
+    render(<ItemCard item={item} className="hidden md:flex" />);
+
+    const tokens = screen.getByRole("link").className.split(/\s+/);
+    expect(tokens).toContain("hidden");
+    expect(tokens).toContain("md:flex");
+    expect(tokens).not.toContain("flex");
+  });
 });

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function AccountDeletedPage() {
   return (
-    <div className="flex min-h-screen flex-col bg-bg">
+    <div className="flex min-h-dvh flex-col bg-bg">
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex h-14 max-w-[1244px] items-center px-4 md:h-[73px] md:px-6">
           <Link href="/" className="inline-flex items-center gap-2">

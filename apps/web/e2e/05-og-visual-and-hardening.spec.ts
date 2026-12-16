@@ -259,14 +259,38 @@ test.describe("05 — Visual OG cards, responsive/a11y spot-checks & security he
     expect(shimmerAnim).toBe("none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
 
-    // 3. Mobile 390x844 checks: no horizontal overflow, FilterSheet keyboard Escape, bottom nav visible
-    await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/", "/browse", `/items/${stackedItem.id}`, "/sell", "/me"]) {
-      await page.goto(path);
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow, `mobile overflow on ${path}`).toBeLessThanOrEqual(1);
+    // 3. Mobile 360x780 & 390x844 checks: viewport-fit=cover, header actions hidden, avatar & bottom nav fit cleanly
+    const viewportContent = await page.locator('meta[name="viewport"]').getAttribute("content");
+    expect(viewportContent).toContain("viewport-fit=cover");
+
+    for (const vp of [
+      { width: 360, height: 780 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(vp);
+      for (const path of ["/", "/browse", `/items/${stackedItem.id}`, "/sell", "/me"]) {
+        await page.goto(path);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `mobile ${vp.width}px overflow on ${path}`).toBeLessThanOrEqual(1);
+      }
+
+      await page.goto("/");
+      const header = page.locator("header").first();
+      await expect(header.getByRole("link", { name: "ลงขาย" })).toBeHidden();
+      await expect(header.getByRole("link", { name: "ประกาศของฉัน" })).toBeHidden();
+      const avatarLink = header.locator('a[href="/me"]');
+      await expect(avatarLink).toBeVisible();
+      const avatarBox = await avatarLink.boundingBox();
+      expect(avatarBox).not.toBeNull();
+      expect(avatarBox!.x + avatarBox!.width).toBeLessThanOrEqual(vp.width);
+
+      const bottomNav = page.locator('nav[aria-label="เมนูหลัก"]');
+      await expect(bottomNav).toBeVisible();
+      const navBox = await bottomNav.boundingBox();
+      expect(navBox).not.toBeNull();
+      expect(navBox!.y + navBox!.height).toBeLessThanOrEqual(vp.height);
     }
 
     // Mobile FilterSheet opens and closes cleanly on Escape
