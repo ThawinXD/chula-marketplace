@@ -219,6 +219,11 @@ export interface DataExportResponse {
     createdAt: string;
     images: ItemImageDetail[];
   }>;
+  salesHistory: Array<{
+    title: string;
+    priceThb: number;
+    soldAt: string;
+  }>;
   sessions: Array<{
     createdAt: string;
     createdIp: string;
@@ -469,6 +474,24 @@ export interface SellerItem extends ItemDetail {
   graceEndsAt: string | null;
   endedAt: string | null;
   removalReason: RemovalReason | null;
+}
+
+/**
+ * One entry of the seller's private sales history: only the title, price and sold date of a
+ * listing they marked sold. Kept after the listing itself is deleted (90 days after it ended),
+ * until the seller deletes the entry or the account.
+ */
+export interface SaleRecord {
+  /** The sold listing's id. */
+  id: string;
+  title: string;
+  priceThb: number;
+  soldAt: string;
+}
+
+export interface MySalesResponse {
+  /** Newest first. */
+  sales: SaleRecord[];
 }
 
 export interface BrowseResponse {

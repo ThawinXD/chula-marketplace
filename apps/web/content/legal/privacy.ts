@@ -55,8 +55,9 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "deletion",
         heading: "6. การลบข้อมูล",
         paragraphs: [
-          "เมื่อประกาศขายแล้ว ถูกลบ หรือพ้นช่วงผ่อนผัน 72 ชั่วโมง รูปสินค้าและช่องทางติดต่อของประกาศนั้นจะถูกลบถาวร เว้นแต่มีการระงับไว้เป็นหลักฐานตามกฎหมาย",
-          "เมื่อคุณลบบัญชี ข้อมูลส่วนตัว รูปโปรไฟล์ ช่องทางติดต่อ และประกาศที่แสดงอยู่จะถูกลบ ส่วนบันทึกการใช้งานจะคงไว้ตามระยะเวลาที่กฎหมายกำหนดและข้อมูลสำรองจะหมดอายุตามรอบภายใน 30 วัน",
+          "เมื่อประกาศขายแล้ว ถูกลบ หรือพ้นช่วงผ่อนผัน 72 ชั่วโมง รูปสินค้าและช่องทางติดต่อของประกาศนั้นจะถูกลบถาวร เว้นแต่มีการระงับไว้เป็นหลักฐานตามกฎหมาย ข้อมูลประกาศที่เหลือถูกลบ 90 วันหลังประกาศสิ้นสุด",
+          "ประกาศที่ขายแล้ว เราเก็บชื่อ ราคา และวันที่ขาย เป็นประวัติการขายในบัญชีของคุณ เห็นได้เฉพาะคุณ และเก็บไว้จนกว่าคุณจะลบเอง ที่หน้าประกาศของฉัน หรือลบบัญชี",
+          "เมื่อคุณลบบัญชี ข้อมูลส่วนตัว รูปโปรไฟล์ ช่องทางติดต่อ ประวัติการขาย และประกาศที่แสดงอยู่จะถูกลบ ส่วนบันทึกการใช้งานจะคงไว้ตามระยะเวลาที่กฎหมายกำหนดและข้อมูลสำรองจะหมดอายุตามรอบภายใน 30 วัน",
         ],
       },
       {
@@ -154,7 +155,9 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "deletion",
         heading: "6. Data Deletion",
         paragraphs: [
-          "Ended listings have their photos and contact links permanently deleted unless under a legal hold. Account deletion removes personal profile fields, uploaded avatars, and active listings immediately; backups age out within 30 days.",
+          "Ended listings have their photos and contact links permanently deleted unless under a legal hold; the rest of the listing is deleted 90 days after it ends.",
+          "For listings you marked sold, we keep the title, price and sold date as your sales history. Only you can see it, and it stays until you delete it on My listings or delete your account.",
+          "Account deletion removes personal profile fields, uploaded avatars, your sales history, and active listings immediately; backups age out within 30 days.",
         ],
       },
       {

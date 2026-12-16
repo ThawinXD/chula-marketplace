@@ -28,7 +28,7 @@ export function ItemCard({
     <Link
       href={`/items/${item.id}`}
       className={[
-        "group flex flex-col overflow-hidden rounded-[14px] border border-border bg-surface transition-shadow hover:shadow-md",
+        "group flex min-w-0 flex-col overflow-hidden rounded-[14px] border border-border bg-surface transition-shadow hover:shadow-md",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
         className,
       ]
@@ -55,8 +55,8 @@ export function ItemCard({
         ) : null}
       </div>
 
-      <div className="flex flex-1 flex-col justify-between gap-1 px-3 py-2.5">
-        <h3 className="line-clamp-2 min-h-[40px] text-[14px] leading-[20px] font-medium text-text group-hover:text-primary transition-colors md:min-h-[48px] md:text-[16px] md:leading-[24px]">
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 px-3 py-2.5">
+        <h3 className="line-clamp-2 min-h-[40px] wrap-anywhere text-[14px] leading-[20px] font-medium text-text group-hover:text-primary transition-colors md:min-h-[48px] md:text-[16px] md:leading-[24px]">
           {item.title}
         </h3>
         <div className="mt-0.5 flex flex-col gap-1">

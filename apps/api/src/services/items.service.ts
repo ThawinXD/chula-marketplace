@@ -9,6 +9,7 @@ import {
   type EditRequest,
   type EndOutcome,
   type ItemDetail,
+  type MySalesResponse,
   type PublishRequest,
   type Quota,
   type SellerItem,
@@ -37,6 +38,7 @@ import {
 import { MetaRepository } from '../data/repositories/meta.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import { ReportsRepository } from '../data/repositories/reports.repository.ts';
+import { SalesHistoryRepository } from '../data/repositories/sales-history.repository.ts';
 import { TagsRepository } from '../data/repositories/tags.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
 import { ViewsRepository } from '../data/repositories/views.repository.ts';
@@ -66,6 +68,7 @@ export class ItemsService {
     private readonly imagesService: ImagesService,
     private readonly purgeService: PurgeService,
     private readonly uploadsService: UploadsService,
+    private readonly salesRepo: SalesHistoryRepository,
   ) {}
 
   async publish(ctx: RequestContext, req: PublishRequest): Promise<SellerItem> {
@@ -473,6 +476,10 @@ export class ItemsService {
       }
 
       await this.itemsRepo.end(tx, itemId, outcome);
+      if (outcome === 'SOLD') {
+        // The seller's sales history keeps the title, price and sold date after the item row goes.
+        await this.salesRepo.recordSold(tx, itemId);
+      }
       await this.reportsRepo.resolveOpenForItem(tx, itemId, 'DISMISSED', null);
       if (!item.legalHold) {
         await this.imagesRepo.markPendingByItemId(tx, itemId);
@@ -490,6 +497,30 @@ export class ItemsService {
 
     if (shouldPurge) {
       await this.purgeService.purgeItemNow(itemId);
+    }
+  }
+
+  /** The seller's own sales history, newest first: only title, price and sold date. */
+  async listMySales(ctx: RequestContext): Promise<MySalesResponse> {
+    const rows = await this.salesRepo.listBySeller(this.db, ctx.actor!.userId);
+    return {
+      sales: rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        priceThb: r.priceThb,
+        soldAt: r.soldAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Deletes one entry of the seller's own sales history. No access-log row: it removes only the
+   * seller's private record and changes nothing anyone else sees.
+   */
+  async deleteMySale(ctx: RequestContext, id: string): Promise<void> {
+    const deleted = await this.salesRepo.deleteOwned(this.db, id, ctx.actor!.userId);
+    if (!deleted) {
+      throw new AppError('NOT_FOUND');
     }
   }
 

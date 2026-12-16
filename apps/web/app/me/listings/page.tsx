@@ -4,8 +4,9 @@ import { io } from "next/cache";
 import { Suspense } from "react";
 import { AccountShell } from "@/components/account/account-nav";
 import { MyListingsClient } from "@/components/sell/my-listings-client";
-import { fetchMyItems } from "@/lib/api-client";
+import { fetchMyItems, fetchMySales } from "@/lib/api-client";
 import { requireAuth } from "@/lib/auth";
+import { splitEnded } from "@/lib/sales-history";
 import MyListingsLoading from "./loading";
 
 export const metadata: Metadata = {
@@ -23,7 +24,7 @@ async function MyListingsContent({
 
   const { token, client } = await requireAuth({ nextPath: `/me/listings?tab=${tab}` });
   await io();
-  const [activeRes, liveCount, expiredCount, endedCount] = await Promise.all([
+  const [activeRes, liveCount, expiredCount, endedItems, sales] = await Promise.all([
     fetchMyItems(token, tab, client),
     tab === "live"
       ? Promise.resolve(null)
@@ -38,14 +39,20 @@ async function MyListingsContent({
     tab === "ended"
       ? Promise.resolve(null)
       : fetchMyItems(token, "ended", client)
-          .then((r) => r.items.length)
+          .then((r) => r.items)
           .catch(() => null),
+    // The sales history outlives the listing rows; null if it couldn't be loaded (splitEnded falls back).
+    fetchMySales(token, client)
+      .then((r) => r.sales)
+      .catch(() => null),
   ]);
   const { items, quota } = activeRes;
+  const ended = tab === "ended" ? items : endedItems;
+  const endedGroups = ended ? splitEnded(ended, sales) : null;
   const tabCounts = {
     live: tab === "live" ? items.length : liveCount ?? undefined,
     expired: tab === "expired" ? items.length : expiredCount ?? undefined,
-    ended: tab === "ended" ? items.length : endedCount ?? undefined,
+    ended: endedGroups ? endedGroups.sold.length + endedGroups.closed.length : undefined,
   };
   const nowIso = new Date().toISOString();
 
@@ -53,6 +60,7 @@ async function MyListingsContent({
     <MyListingsClient
       activeTab={tab}
       items={items}
+      sales={sales}
       quota={quota}
       tabCounts={tabCounts}
       nowIso={nowIso}

@@ -391,3 +391,49 @@ describe('announcements', () => {
     );
   });
 });
+
+describe('sales history', () => {
+  const sale = (sellerId: string, fields: Record<string, unknown> = {}) =>
+    insertRow(c, 'sales_history', {
+      id: randomUUID(),
+      seller_id: sellerId,
+      title: 'พัดลมตั้งพื้น 16 นิ้ว',
+      price_thb: 350,
+      sold_at: new Date(),
+      ...fields,
+    });
+
+  it('keeps a title and price within the listing limits', async () => {
+    const seller = await insertUser(c);
+    await sale(seller);
+    await expectPgError(sale(seller, { price_thb: 1_000_001 }), CHECK_VIOLATION, 'sales_history_price_thb_check');
+    await expectPgError(sale(seller, { title: 'ab' }), CHECK_VIOLATION, 'sales_history_title_check');
+  });
+
+  it('is cleared when the seller is erased (users_erasure_clears_sales_history)', async () => {
+    const seller = await insertUser(c);
+    const other = await insertUser(c);
+    await sale(seller);
+    await sale(seller, { title: 'หนังสือแคลคูลัส 1' });
+    await sale(other);
+    await c.query(
+      `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+         custom_name = NULL, default_dorm_building_id = NULL, default_contact_links = NULL,
+         avatar_url = NULL, status = 'DELETED', deleted_at = NOW()
+       WHERE id = $1`,
+      [seller],
+    );
+    const count = async (id: string) =>
+      (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM sales_history WHERE seller_id = $1`, [id])).rows[0]!.n;
+    expect(await count(seller)).toBe(0);
+    expect(await count(other)).toBe(1);
+  });
+
+  it('goes with the users row when the nightly job deletes it', async () => {
+    const seller = await insertUser(c);
+    await sale(seller);
+    await c.query(`DELETE FROM users WHERE id = $1`, [seller]);
+    const { rows } = await c.query(`SELECT 1 FROM sales_history WHERE seller_id = $1`, [seller]);
+    expect(rows).toEqual([]);
+  });
+});

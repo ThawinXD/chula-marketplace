@@ -170,6 +170,15 @@ export interface Reports {
   status: Generated<ReportStatus>;
 }
 
+export interface SalesHistory {
+  created_at: Generated<Timestamp>;
+  id: string;
+  price_thb: number;
+  seller_id: string;
+  sold_at: Timestamp;
+  title: string;
+}
+
 export interface Sessions {
   created_at: Generated<Timestamp>;
   created_ip: string;
@@ -265,6 +274,7 @@ export interface DB {
   items: Items;
   outbox: Outbox;
   reports: Reports;
+  sales_history: SalesHistory;
   sessions: Sessions;
   tags: Tags;
   takedown_requests: TakedownRequests;

@@ -48,4 +48,14 @@ describe("ItemCard Chula badge", () => {
 
     expect(screen.queryByText(/นิสิตจุฬาฯ/)).toBeNull();
   });
+
+  it("wraps long unbroken titles safely inside grid cards", () => {
+    const unbrokenTitle = "test" + "t".repeat(76);
+    render(<ItemCard item={{ ...item, title: unbrokenTitle }} />);
+
+    const link = screen.getByRole("link");
+    const heading = screen.getByRole("heading", { name: unbrokenTitle });
+    expect(link.className.split(" ")).toContain("min-w-0");
+    expect(heading.className.split(" ")).toContain("wrap-anywhere");
+  });
 });

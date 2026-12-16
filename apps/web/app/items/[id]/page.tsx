@@ -153,7 +153,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
         {/* Main 2-column split on desktop (760px / 444px), stacked on mobile */}
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_400px] lg:grid-cols-[minmax(0,760px)_444px] lg:gap-10">
           {/* Left column: photos + description */}
-          <div className="flex flex-col gap-6">
+          <div className="flex min-w-0 flex-col gap-6">
             <PhotoGallery images={item.images} title={item.title} />
 
             {/* Mobile title/price block (desktop places this in right column) */}
@@ -161,7 +161,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
               <p className="text-[24px] leading-[32px] font-bold text-primary">
                 {formatPriceThb(item.priceThb)}
               </p>
-              <h1 className="text-[20px] leading-[30px] font-semibold text-text">
+              <h1 className="wrap-anywhere text-[20px] leading-[30px] font-semibold text-text">
                 {item.title}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-[13px] leading-[20px] text-text-muted">
@@ -190,7 +190,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
                 รายละเอียด
               </h2>
               {item.description ? (
-                <p className="mt-2.5 whitespace-pre-line break-words text-[15px] leading-[24px] text-text">
+                <p className="mt-2.5 whitespace-pre-line wrap-anywhere text-[15px] leading-[24px] text-text">
                   {item.description}
                 </p>
               ) : (
@@ -207,7 +207,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
                       href={`/browse?tags=${encodeURIComponent(tag)}`}
                       className="rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     >
-                      <Badge tone="pink" className="hover:opacity-85 transition-opacity">
+                      <Badge tone="pink" className="max-w-full wrap-anywhere hover:opacity-85 transition-opacity">
                         #{tag}
                       </Badge>
                     </Link>
@@ -222,7 +222,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
           </div>
 
           {/* Right column: desktop header info, seller card, contact reveal */}
-          <div className="flex flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
             <div className="hidden rounded-[16px] border border-border bg-surface p-5 md:flex md:flex-col md:gap-3">
               <div className="flex items-start justify-between gap-3">
                 <p className="text-[24px] leading-[32px] font-bold text-primary">
@@ -235,7 +235,7 @@ async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "par
                   />
                 </div>
               </div>
-              <h1 className="text-[20px] leading-[30px] font-semibold text-text">
+              <h1 className="wrap-anywhere text-[20px] leading-[30px] font-semibold text-text">
                 {item.title}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-[15px] leading-[22px] text-text-muted">
