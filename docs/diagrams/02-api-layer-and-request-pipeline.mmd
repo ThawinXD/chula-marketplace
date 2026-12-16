@@ -1,5 +1,5 @@
 %% Chula Dorm Marketplace - API Layer Architecture, Guard Pipeline, and Component Wiring
-%% Connects every controller (with all 47 HTTP routes), worker, and CLI job -> Services -> Repositories/Adapters -> Stores.
+%% Connects every controller (with all 49 HTTP routes), worker, and CLI job -> Services -> Repositories/Adapters -> Stores.
 
 flowchart TB
     subgraph RequestPipeline["Fastify + Global HTTP Guard & Pipe Pipeline (/v1 prefix, /docs non-prod)"]
@@ -16,14 +16,14 @@ flowchart TB
         FastifyIn --> G1 --> G2 --> G3 --> G4 --> G5 --> G6 --> Pipe
     end
 
-    subgraph Controllers["Presentation Layer: 10 HttpModule Controllers (47 Routes)"]
+    subgraph Controllers["Presentation Layer: 10 HttpModule Controllers (49 Routes)"]
         CAuth["AuthController (/v1/auth)<br/>POST /google | POST /logout"]
         CMetaAnnHealth["Public Utility Controllers<br/>GET /v1/meta<br/>GET /v1/announcements/current<br/>GET /v1/health"]
         CUploads["UploadsController (/v1/uploads)<br/>POST / | DELETE /{uploadId}"]
         CItems["ItemsController (/v1/items)<br/>GET / | GET /{id} | POST /{id}/views<br/>POST / | PATCH /{id}<br/>POST /{id}/renew | POST /{id}/end"]
         CContact["ContactController (/v1/items)<br/>GET /{id}/contact-state<br/>GET /{id}/contact"]
         CReports["ReportsController (/v1/items)<br/>POST /{id}/reports"]
-        CMe["MeController (/v1/me)<br/>GET / | PATCH /profile<br/>PUT,DELETE /avatar | POST /policy-acks<br/>GET /items, /items/{id}<br/>GET,DELETE /sessions, /sessions/{id}<br/>GET /export | DELETE /"]
+        CMe["MeController (/v1/me)<br/>GET / | PATCH /profile<br/>PUT,DELETE /avatar | POST /policy-acks<br/>GET /items, /items/{id}<br/>GET /sales | DELETE /sales/{id}<br/>GET,DELETE /sessions, /sessions/{id}<br/>GET /export | DELETE /"]
         CAdmin["AdminController (/v1/admin, role=ADMIN)<br/>GET /reports | GET /items, /items/{id}<br/>POST /items/{id}/restore, /remove, /legal-hold<br/>GET /users, /users/{id} | POST /users/{id}/ban, /reset-profile<br/>GET,POST /takedowns, /{id}/decision<br/>GET,POST /announcements, PATCH /{id}, POST /{id}/end<br/>GET /access-logs"]
     end
 
@@ -55,10 +55,10 @@ flowchart TB
         SStartup["StartupChecksService"]
     end
 
-    subgraph DataLayer["Data Access Layer: DataModule (18 Repositories & 6 Adapters)"]
+    subgraph DataLayer["Data Access Layer: DataModule (19 Repositories & 6 Adapters)"]
         subgraph Repos["Kysely SQL Repositories"]
             RAuth["UsersRepo, SessionsRepo,<br/>ConsentsRepo, ErasuresRepo"]
-            RListings["ItemsRepo, ImagesRepo,<br/>AvatarsRepo, TagsRepo,<br/>MetaRepo, ViewsRepo"]
+            RListings["ItemsRepo, ImagesRepo,<br/>AvatarsRepo, TagsRepo,<br/>MetaRepo, ViewsRepo,<br/>SalesHistoryRepo"]
             RSafety["ReportsRepo, TakedownsRepo,<br/>AnnouncementsRepo"]
             ROps["OutboxRepo, AccessLogsRepo,<br/>AnalyticsRepo, HealthRepo,<br/>MaintenanceRepo"]
         end
@@ -74,7 +74,7 @@ flowchart TB
     end
 
     subgraph Targets["Target Databases, Storage, Search & External Systems"]
-        PG[("PostgreSQL 17<br/>17 tables + item_phases view<br/>Partitioned access_logs<br/>Roles: app_api / app_owner")]
+        PG[("PostgreSQL 17<br/>19 tables + item_phases view<br/>Partitioned access_logs<br/>Roles: app_api / app_owner")]
         Garage[("Garage S3 v2.6.0<br/>uploads bucket (private, 1d)<br/>images bucket (public WebP)")]
         Meili[("Meilisearch v1.60.0<br/>items index (tha + eng)")]
         Mem[("In-Memory State<br/>RateLimiterMemory +<br/>ViewDeduplicator LRU")]
@@ -134,6 +134,7 @@ flowchart TB
     SAuth --> RAuth
     SAuth --> RListings
     SAuth --> ROps
+    SAuth -->|"export allowance (read only)"| Mem
     SMeta --> RListings
     SAnn --> RSafety
     SAnn --> ROps

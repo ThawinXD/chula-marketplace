@@ -71,6 +71,7 @@ sequenceDiagram
         API->>DB: Mark unheld item_images & current user_avatars PENDING
         API->>DB: INSERT erasures snapshot (for restore safety)
         API->>DB: Null user_consents.ip_address, scrub users PII (status=DELETED, google_id=NULL)
+        DB->>DB: Trigger users_erasure_clears_sales_history deletes the sales history
         API->>DB: INSERT access_logs (ACCOUNT_DELETED, CCA logs retained >= 90d)
         API->>DB: COMMIT
         API->>Purge: Immediate purge for unheld item_images & user_avatars

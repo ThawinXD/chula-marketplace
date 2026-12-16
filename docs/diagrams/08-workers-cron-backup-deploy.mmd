@@ -15,7 +15,7 @@ flowchart TB
     subgraph Cron["Host Crontab (Asia/Bangkok) via bin/alert-on-fail"]
         CronHourly[":05 Hourly (/tmp/mp-hourly.lock)<br/>docker compose exec api node dist/jobs/hourly.js<br/>1. Claim expired-in-grace reminders (batch 200)<br/>2. Claim >72h expired -> PURGED + images PENDING + SEARCH_SYNC"]
 
-        CronNightly["03:30 Nightly (/tmp/mp-nightly.lock)<br/>docker compose run nightly (role: app_owner)<br/>12 Independent Steps:<br/>1. maintain_access_log_partitions() (drop >90d, +2m)<br/>2. Delete expired/revoked(>1d)/idle sessions<br/>3. Delete unheld ended items (>90d)<br/>4. Delete DELETED users & erasures (>90d)<br/>5. Delete analytics_events (>30d)<br/>6. Delete done outbox (>7d)<br/>7. Delete unused non-predefined tags<br/>8. Search reconcile (Meili vs PG -> SEARCH_SYNC)<br/>9. Orphan Garage images (>24h unretained)<br/>10. Health alerts (stuck >=10 tries / outbox >=15m)<br/>11. Delete old decided takedowns (365d)<br/>12. Delete old announcements (>365d)"]
+        CronNightly["03:30 Nightly (/tmp/mp-nightly.lock)<br/>docker compose run nightly (role: app_owner)<br/>12 Independent Steps:<br/>1. maintain_access_log_partitions() (drop >90d, +2m)<br/>2. Delete expired/revoked(>1d)/idle sessions<br/>3. Delete unheld ended items (>90d; sales_history kept)<br/>4. Delete DELETED users & erasures (>90d)<br/>5. Delete analytics_events (>30d)<br/>6. Delete done outbox (>7d)<br/>7. Delete unused non-predefined tags<br/>8. Search reconcile (Meili vs PG -> SEARCH_SYNC)<br/>9. Orphan Garage images (>24h unretained)<br/>10. Health alerts (stuck >=10 tries / outbox >=15m)<br/>11. Delete old decided takedowns (365d)<br/>12. Delete old announcements (>365d)"]
 
         CronBackup["04:00 Nightly Backup (/tmp/mp-backup.lock, flock -w 600)<br/>pg_dump -> restic (tag: nightly) -> Backblaze B2<br/>restic forget --keep-within 21d --prune --max-unused 0<br/>restic check --read-data-subset=5%"]
 
@@ -36,7 +36,7 @@ flowchart TB
     subgraph DisasterRecovery["Disaster Recovery (infra/backup/restore.sh)"]
         Restore1["1. Stop API container"]
         Restore2["2. TX: Save current public.erasures to TEMP TABLE<br/>DROP SCHEMA public -> pg_restore from restic<br/>Re-insert carried erasures"]
-        Restore3["3. Run nightly dist/jobs/reapply-erasures.js (app_owner)<br/>Re-scrubs users erased after snapshot"]
+        Restore3["3. Run nightly dist/jobs/reapply-erasures.js (app_owner)<br/>Re-scrubs users erased after snapshot<br/>(trigger clears their sales_history)"]
         Restore4["4. Run api dist/jobs/reindex.js<br/>Rebuilds Meilisearch from Postgres -> Start API"]
 
         Restore1 --> Restore2 --> Restore3 --> Restore4
