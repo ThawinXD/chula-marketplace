@@ -8,12 +8,13 @@ export interface AppBarProps {
   title: string;
   backHref?: string;
   rightSlot?: ReactNode;
+  borderless?: boolean;
 }
 
 /**
  * Mobile 56px sub-page header matching the Figma AppBar component.
  */
-export function AppBar({ title, backHref, rightSlot }: AppBarProps) {
+export function AppBar({ title, backHref, rightSlot, borderless = false }: AppBarProps) {
   const router = useRouter();
 
   function handleBack() {
@@ -25,7 +26,14 @@ export function AppBar({ title, backHref, rightSlot }: AppBarProps) {
   }
 
   return (
-    <div className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border bg-surface px-2 md:hidden">
+    <div
+      className={[
+        "sticky top-0 z-30 flex h-14 items-center justify-between gap-2 bg-surface px-2 md:hidden",
+        borderless ? "" : "border-b border-border",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <button
         type="button"
         onClick={handleBack}
@@ -34,9 +42,13 @@ export function AppBar({ title, backHref, rightSlot }: AppBarProps) {
       >
         <ChevronLeft className="h-6 w-6" />
       </button>
-      <h1 className="flex-1 truncate text-center text-[17px] leading-[26px] font-semibold text-text">
-        {title}
-      </h1>
+      {title ? (
+        <h1 className="flex-1 truncate text-center text-[17px] leading-[26px] font-semibold text-text">
+          {title}
+        </h1>
+      ) : (
+        <span className="flex-1" aria-hidden="true" />
+      )}
       <div className="flex h-10 w-10 shrink-0 items-center justify-end">{rightSlot}</div>
     </div>
   );

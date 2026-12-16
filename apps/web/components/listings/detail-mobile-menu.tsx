@@ -1,6 +1,6 @@
 "use client";
 
-import { Flag, MoreHorizontal, Share2 } from "lucide-react";
+import { Flag, MoreVertical, Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useOptionalItemViewer } from "./item-viewer-context";
 import { useShareListing } from "./share-button";
@@ -48,7 +48,7 @@ export function DetailMobileMenu({
           aria-label="ตัวเลือกเพิ่มเติม"
           className="inline-flex h-10 w-10 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
         >
-          <MoreHorizontal className="h-5 w-5" />
+          <MoreVertical className="h-5 w-5" />
         </button>
 
         {open ? (

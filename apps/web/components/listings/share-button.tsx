@@ -14,6 +14,7 @@ export interface ShareButtonProps {
   variant?: "secondary" | "ghost" | "primary";
   size?: "sm" | "lg";
   fullWidth?: boolean;
+  className?: string;
   onAfterTrigger?: () => void;
 }
 
@@ -110,6 +111,7 @@ export function ShareButton({
   variant = "secondary",
   size = "sm",
   fullWidth = false,
+  className = "",
   onAfterTrigger,
 }: ShareButtonProps) {
   const { handleShare, shareFallbackDialog } = useShareListing(item, onAfterTrigger);
@@ -120,9 +122,10 @@ export function ShareButton({
         variant={variant}
         size={size}
         fullWidth={fullWidth}
+        className={className}
         onClick={() => void handleShare()}
       >
-        <Share2 className="h-4 w-4" aria-hidden="true" />
+        <Share2 className="h-[18px] w-[18px]" aria-hidden="true" />
         <span>{label}</span>
       </Button>
       {shareFallbackDialog}

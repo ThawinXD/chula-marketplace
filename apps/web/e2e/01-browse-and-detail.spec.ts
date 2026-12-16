@@ -97,28 +97,26 @@ test.describe("01 — Browse, search, listing detail, report & outage fallback",
     context,
     page,
   }) => {
-    // 1. Guest view: contact is hidden behind guest CTA, clicking opens sign-in prompt, no raw seller email leaked
+    // 1. Guest view: contact is hidden behind guest sign-in CTA, no raw seller email or handle leaked
     await page.goto(`/items/${itemBooks.id}`);
     await expect(page.getByRole("heading", { name: itemBooks.title })).toBeVisible();
-    await expect(page.getByText(/เข้าสู่ระบบเพื่อดู LINE/)).toBeVisible();
+    await expect(page.getByText(/เข้าสู่ระบบด้วยบัญชี Google เพื่อดู LINE/).first()).toBeVisible();
     await expect(page.locator("body")).not.toContainText(seller.email);
     await expect(page.locator("body")).not.toContainText("e2e_seller_line_01");
-    await page.getByRole("button", { name: "ดูช่องทางติดต่อ" }).click();
-    const guestModal = page.getByRole("dialog");
-    await expect(guestModal).toBeVisible();
-    await expect(guestModal.locator(`a[href*="/api/auth/google/start"]`)).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("link", { name: "ลงชื่อเข้าใช้ด้วย Google" }).first(),
+    ).toHaveAttribute("href", new RegExp(`/api/auth/google/start`));
 
     // 2. Signed-in buyer view: reveal seller contact
     await harness.authenticateContext(context, buyerToken);
     await page.goto(`/items/${itemBooks.id}`);
-    const revealBtn = page.getByRole("button", { name: "ดูช่องทางติดต่อ" });
+    const revealBtn = page.getByRole("button", { name: "ดูช่องทางติดต่อ" }).first();
     await expect(revealBtn).toBeVisible();
     await revealBtn.click();
-    const lineContactLink = page.getByRole("link", { name: "ติดต่อทาง LINE" });
+    const lineContactLink = page.getByRole("link", { name: /LINE/ });
     await expect(lineContactLink).toBeVisible();
     await expect(lineContactLink).toHaveAttribute("href", "e2e_seller_line_01");
-    await expect(page.getByText(/เหลือสิทธิ์ดูช่องทางติดต่อวันนี้ 29 ครั้ง/)).toBeVisible();
+    await expect(page.getByText(/วันนี้ดูช่องทางติดต่อได้อีก 29 ครั้ง/).first()).toBeVisible();
     await expect(page.locator("body")).not.toContainText(seller.email);
 
     // 3. Report flow from desktop report button

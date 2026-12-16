@@ -26,7 +26,7 @@ export function PhotoGallery({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="relative aspect-square w-full overflow-hidden rounded-[16px] border border-border bg-surface-muted md:aspect-[4/3]">
+      <div className="relative aspect-[6/5] w-full overflow-hidden bg-surface-muted md:aspect-[4/3] md:rounded-[16px] md:border md:border-border">
         <ListingImage
           baseUrl={current?.baseUrl}
           alt={title}
@@ -41,7 +41,7 @@ export function PhotoGallery({
               type="button"
               onClick={prev}
               aria-label="รูปก่อนหน้า"
-              className="absolute left-3 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface/90 text-text shadow-md hover:bg-surface cursor-pointer"
+              className="absolute left-4 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -49,19 +49,24 @@ export function PhotoGallery({
               type="button"
               onClick={next}
               aria-label="รูปถัดไป"
-              className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface/90 text-text shadow-md hover:bg-surface cursor-pointer"
+              className="absolute right-4 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
-            <span className="absolute bottom-3 right-3 rounded-full bg-text/75 px-2.5 py-0.5 text-[12px] leading-[18px] font-medium text-on-primary md:px-3 md:py-1 md:text-[15px] md:leading-[20px]">
-              {index + 1} / {safeImages.length}
+            <span className="absolute bottom-3 right-3 rounded-full bg-text/85 px-2.5 py-0.5 text-[12px] leading-[16px] font-medium text-on-primary md:bottom-4 md:right-4 md:rounded-[12px] md:px-3 md:py-1 md:text-[15px] md:leading-[20px]">
+              <span className="md:hidden">
+                {index + 1}/{safeImages.length}
+              </span>
+              <span className="hidden md:inline">
+                {index + 1} / {safeImages.length}
+              </span>
             </span>
           </>
         ) : null}
       </div>
 
       {safeImages.length > 1 ? (
-        <div className="flex gap-2.5 overflow-x-auto">
+        <div className="hidden gap-3 overflow-x-auto md:flex">
           {safeImages.map((img, i) => (
             <button
               key={img.id}
@@ -70,14 +75,14 @@ export function PhotoGallery({
               aria-label={`ดูรูปที่ ${i + 1}`}
               aria-current={i === index ? "true" : undefined}
               className={[
-                "relative h-16 w-16 shrink-0 overflow-hidden rounded-[10px] border-2 transition-colors cursor-pointer",
+                "relative h-[90px] w-[120px] shrink-0 overflow-hidden rounded-[10px] border-2 transition-colors cursor-pointer",
                 i === index ? "border-primary" : "border-transparent opacity-75 hover:opacity-100",
               ].join(" ")}
             >
               <ListingImage
                 baseUrl={img.baseUrl}
                 alt={`${title} รูปที่ ${i + 1}`}
-                sizes="64px"
+                sizes="120px"
                 className="h-full w-full"
               />
             </button>
