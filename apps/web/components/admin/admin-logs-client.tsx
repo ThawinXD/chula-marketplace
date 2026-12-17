@@ -8,7 +8,7 @@ import {
   type AccessLogPurpose,
   type AdminAccessLogEntry,
 } from "@chula-marketplace/shared";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useId, useMemo, useState, useTransition } from "react";
 import { queryAdminAccessLogsAction } from "@/app/admin/actions";
@@ -19,6 +19,7 @@ import { TextField } from "@/components/ui/text-field";
 import {
   ACCESS_LOG_EVENT_LABELS,
   ACCESS_LOG_PURPOSE_LABELS,
+  accessLogTargetLabel,
   adminErrorCopy,
   extractItemIdFromInput,
   shortHexId,
@@ -48,6 +49,7 @@ export function AdminLogsClient({
   const targetInputId = useId();
   const fromInputId = useId();
   const toInputId = useId();
+  const rangeLabelId = useId();
 
   const [actorId, setActorId] = useState(initialActorId);
   const [targetId, setTargetId] = useState(initialTargetId);
@@ -158,10 +160,10 @@ export function AdminLogsClient({
         onSubmit={handleSearch}
         className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5"
       >
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <TextField
             id={actorInputId}
-            label="ผู้กระทำ (รหัสผู้ใช้ UUID)"
+            label="ผู้กระทำ (รหัสผู้ใช้)"
             value={actorId}
             onChange={(e) => setActorId(e.target.value)}
             placeholder="ทั้งหมด"
@@ -172,14 +174,26 @@ export function AdminLogsClient({
             label="เป้าหมาย (รหัสประกาศหรือผู้ใช้)"
             value={targetId}
             onChange={(e) => setTargetId(e.target.value)}
-            placeholder="ทั้งหมด หรือวางลิงก์ประกาศ"
+            placeholder="ทั้งหมด"
             disabled={pending}
           />
           <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] leading-[18px] font-medium text-text md:text-[15px] md:leading-[22px]">
-              ช่วงเวลา (ไม่เกิน {LIMITS.accessLogMaxRangeDays} วัน)
+            <span
+              id={rangeLabelId}
+              className="text-[13px] leading-[18px] font-medium text-text md:text-[15px] md:leading-[22px]"
+            >
+              ช่วงเวลา
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            {/* One field-looking box around the two native date inputs. */}
+            <div
+              role="group"
+              aria-labelledby={rangeLabelId}
+              className={[
+                "flex h-12 items-center gap-1 rounded-[12px] border border-border bg-surface px-2.5",
+                "focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15",
+                pending ? "bg-surface-muted opacity-65" : "",
+              ].join(" ")}
+            >
               <input
                 id={fromInputId}
                 type="date"
@@ -187,8 +201,11 @@ export function AdminLogsClient({
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 disabled={pending}
-                className="h-12 w-full rounded-[12px] border border-border bg-surface px-2.5 text-[14px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-text focus:outline-none"
               />
+              <span className="shrink-0 text-[15px] text-text-muted" aria-hidden="true">
+                –
+              </span>
               <input
                 id={toInputId}
                 type="date"
@@ -196,13 +213,13 @@ export function AdminLogsClient({
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 disabled={pending}
-                className="h-12 w-full rounded-[12px] border border-border bg-surface px-2.5 text-[14px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-text focus:outline-none"
               />
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
+        <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-[1fr_1fr_auto]">
           <Select
             label="ประเภทเหตุการณ์"
             placeholder="ทุกประเภท"
@@ -213,16 +230,14 @@ export function AdminLogsClient({
           />
           <Select
             label="วัตถุประสงค์ (บังคับ)"
-            requiredMark
             placeholder="เลือกวัตถุประสงค์"
             value={purpose}
             onChange={setPurpose}
             options={purposeOptions}
             disabled={pending}
           />
-          <Button type="submit" variant="primary" size="lg" loading={pending}>
-            <Search className="h-4 w-4" aria-hidden="true" />
-            <span>ค้นหา</span>
+          <Button type="submit" variant="primary" loading={pending}>
+            ค้นหา
           </Button>
         </div>
 
@@ -240,15 +255,15 @@ export function AdminLogsClient({
       ) : (
         <div className="flex flex-col gap-3">
           <div className="overflow-x-auto rounded-[16px] border border-border bg-surface">
-            <table className="w-full border-collapse text-left text-[14px]">
+            <table className="w-full border-collapse text-left text-[15px] leading-[24px]">
               <thead>
-                <tr className="border-b border-border bg-bg text-[13px] font-semibold text-text-muted">
-                  <th className="px-4 py-3 whitespace-nowrap">เวลา</th>
-                  <th className="px-4 py-3">เหตุการณ์</th>
-                  <th className="px-4 py-3 whitespace-nowrap">ผู้กระทำ</th>
-                  <th className="px-4 py-3 whitespace-nowrap">เป้าหมาย</th>
-                  <th className="px-4 py-3 whitespace-nowrap">IP</th>
-                  <th className="px-4 py-3 whitespace-nowrap">อุปกรณ์</th>
+                <tr className="border-b border-border bg-bg font-medium text-text">
+                  <th className="px-5 py-3 font-medium whitespace-nowrap">เวลา</th>
+                  <th className="px-3 py-3 font-medium">เหตุการณ์</th>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap">ผู้กระทำ</th>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap">เป้าหมาย</th>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap">IP</th>
+                  <th className="px-5 py-3 font-medium whitespace-nowrap">อุปกรณ์</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -269,23 +284,19 @@ export function AdminLogsClient({
                           hasExtraMetadata ? "cursor-pointer hover:bg-surface-muted/50" : "",
                         ].join(" ")}
                       >
-                        <td className="px-4 py-3 whitespace-nowrap text-text-muted">
+                        <td className="px-5 py-[11px] whitespace-nowrap text-text">
                           {formatThaiShortDateTime(row.createdAt)}
                         </td>
-                        <td className="px-4 py-3">
-                          <span className="font-medium text-text">
-                            {evLabel ? `${evLabel} · ` : ""}
-                          </span>
-                          <span className="font-mono text-[12px] text-text-muted">
-                            {row.eventType}
-                          </span>
+                        <td className="px-3 py-[11px] wrap-anywhere text-text">
+                          {evLabel ? `${evLabel} · ` : ""}
+                          {row.eventType}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="px-3 py-[11px] whitespace-nowrap">
                           {row.actorId ? (
                             <Link
                               href={`/admin/users?q=${encodeURIComponent(row.actorId)}&user=${encodeURIComponent(row.actorId)}`}
                               onClick={(e) => e.stopPropagation()}
-                              className="text-primary hover:underline"
+                              className="text-text underline-offset-2 hover:text-primary hover:underline"
                               title={row.actorId}
                             >
                               {shortHexId(row.actorId)}
@@ -294,22 +305,24 @@ export function AdminLogsClient({
                             <span className="text-text-muted">{row.actorType}</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-text-muted">
+                        <td className="px-3 py-[11px] whitespace-nowrap">
                           {row.targetId ? (
-                            <span title={row.targetId}>{shortHexId(row.targetId)}</span>
+                            <span className="text-text" title={row.targetId}>
+                              {accessLogTargetLabel(row.eventType, row.targetId)}
+                            </span>
                           ) : (
-                            "—"
+                            <span className="text-text-muted">—</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap font-mono text-[13px] text-text-muted">
-                          {row.ipAddress ?? "—"}
+                        <td className="px-3 py-[11px] whitespace-nowrap text-text">
+                          {row.ipAddress ?? <span className="text-text-muted">—</span>}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-text-muted">{device}</td>
+                        <td className="px-5 py-[11px] whitespace-nowrap text-text">{device}</td>
                       </tr>
                       {expanded ? (
                         <tr className="bg-bg">
-                          <td colSpan={6} className="px-4 py-2.5">
-                            <pre className="overflow-x-auto font-mono text-[12px] leading-[18px] text-text-muted">
+                          <td colSpan={6} className="px-5 py-2.5">
+                            <pre className="overflow-x-auto font-mono text-[15px] leading-[22px] text-text-muted">
                               {JSON.stringify(row.metadata, null, 2)}
                             </pre>
                           </td>
@@ -323,7 +336,7 @@ export function AdminLogsClient({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px] text-text-muted">
+            <p className="text-[15px] leading-[24px] text-text-muted">
               แสดง {logs.length} รายการ · การค้นหานี้ถูกบันทึกเป็น ADMIN_LOG_ACCESSED
               พร้อมวัตถุประสงค์และช่วงเวลาที่ค้น
             </p>
@@ -338,7 +351,7 @@ export function AdminLogsClient({
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   <span>ก่อนหน้า</span>
                 </Button>
-                <span className="text-[13px] text-text-muted">
+                <span className="text-[15px] text-text-muted">
                   หน้า {page} / {totalPages}
                 </span>
                 <Button

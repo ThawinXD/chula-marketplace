@@ -10,7 +10,7 @@ import type {
   ReportReason,
 } from "@chula-marketplace/shared";
 import { LIMITS } from "@chula-marketplace/shared";
-import { ExternalLink, FilePlus2, FileSearch, Search, User, X } from "lucide-react";
+import { ExternalLink, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
@@ -29,10 +29,19 @@ import {
   AdminRemoveDialog,
 } from "@/components/admin/admin-dialogs";
 import {
+  AdminActionsRow,
   AdminDetailEmpty,
+  AdminDetailHero,
+  AdminDetailPanel,
   AdminDetailRowCard,
+  AdminDivider,
   AdminInfoNotice,
+  AdminListMessage,
+  AdminListPanel,
+  AdminListRow,
   AdminPageHeader,
+  AdminSearchBox,
+  AdminSectionTitle,
   AdminSplitLayout,
 } from "@/components/admin/admin-primitives";
 import { Badge } from "@/components/ui/badge";
@@ -42,9 +51,10 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { ListingImage } from "@/components/ui/listing-image";
 import { useToast } from "@/components/ui/toast";
 import {
-  ADMIN_REMOVAL_REASON_LABELS,
+  ADMIN_REMOVAL_REASON_SHORT,
   LEGAL_HOLD_REASON_LABELS,
   adminErrorCopy,
+  adminItemStateWithDate,
   extractItemIdFromInput,
   shortHexId,
 } from "@/lib/copy/admin";
@@ -377,94 +387,66 @@ export function AdminItemsClient({
 
       <AdminSplitLayout
         listHeader={
-          <form onSubmit={handleSearchSubmit} className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-text-subtle"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="ค้นหาชื่อประกาศหรือรหัสประกาศ"
-              aria-label="ค้นหาชื่อประกาศหรือรหัสประกาศ"
-              className="h-11 w-full rounded-[12px] border border-border bg-surface pr-9 pl-10 text-[15px] text-text placeholder:text-text-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-            />
-            {searchInput ? (
-              <button
-                type="button"
-                aria-label="ล้างคำค้นหา"
-                onClick={() => {
-                  setSearchInput("");
-                  runQuery({ q: "", phase: phaseFilter, held: heldFilter });
-                }}
-                className="absolute top-1/2 right-2.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </form>
+          <AdminSearchBox
+            value={searchInput}
+            onChange={setSearchInput}
+            onSubmit={handleSearchSubmit}
+            onClear={() => {
+              setSearchInput("");
+              runQuery({ q: "", phase: phaseFilter, held: heldFilter });
+            }}
+            placeholder="ค้นหาชื่อประกาศหรือรหัสประกาศ"
+            icon={<Search className="h-5 w-5" aria-hidden="true" />}
+            clearIcon={<X className="h-3.5 w-3.5" />}
+          />
         }
         list={
           searching ? (
-            <div className="rounded-[16px] border border-border bg-surface p-6 text-center text-[14px] text-text-muted">
-              กำลังค้นหาประกาศ…
-            </div>
+            <AdminListMessage>กำลังค้นหาประกาศ…</AdminListMessage>
           ) : items.length === 0 ? (
-            <div className="rounded-[16px] border border-border bg-surface p-6 text-center text-[14px] text-text-muted">
-              ไม่พบประกาศตามเงื่อนไขที่ค้นหา
-            </div>
+            <AdminListMessage>ไม่พบประกาศตามเงื่อนไขที่ค้นหา</AdminListMessage>
           ) : (
-            <div className="overflow-hidden rounded-[16px] border border-border bg-surface divide-y divide-border">
-              {items.map((item) => {
-                const selected = selectedSummary?.id === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectRow(item)}
-                    className={[
-                      "flex w-full items-center gap-3 p-3.5 text-left transition-colors cursor-pointer",
-                      selected ? "bg-primary-soft/70" : "hover:bg-surface-muted/60",
-                    ].join(" ")}
-                  >
+            <AdminListPanel>
+              {items.map((item) => (
+                <AdminListRow
+                  key={item.id}
+                  selected={selectedSummary?.id === item.id}
+                  onClick={() => handleSelectRow(item)}
+                  media={
                     <ListingImage
                       baseUrl={item.coverImageBaseUrl}
                       alt={item.title}
                       sizes="48px"
-                      className="h-12 w-12 shrink-0 rounded-[10px]"
+                      className="h-12 w-12 shrink-0 rounded-[8px]"
                     />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] leading-[22px] font-medium text-text">
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-[13px] leading-[18px] text-text-muted">
-                        {item.sellerName ?? `ผู้ใช้ ${shortHexId(item.sellerId)}`} ·{" "}
-                        {formatPriceThb(item.priceThb)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
+                  }
+                  title={item.title}
+                  subtitle={`${item.sellerName ?? `ผู้ใช้ ${shortHexId(item.sellerId)}`} · ${formatPriceThb(item.priceThb)}`}
+                  status={
+                    <>
                       <AdminItemStatusBadge phase={item.phase} status={item.status} />
                       {item.legalHold ? <Badge tone="blue">ระงับไว้</Badge> : null}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    </>
+                  }
+                />
+              ))}
+            </AdminListPanel>
           )
         }
         detail={
           displayItem ? (
-            <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-              <div className="flex items-start gap-4">
-                <ListingImage
-                  baseUrl={displayItem.coverImageBaseUrl}
-                  alt={displayItem.title}
-                  sizes="112px"
-                  className="h-28 w-28 shrink-0 rounded-[14px]"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+            <AdminDetailPanel>
+              <AdminDetailHero
+                media={
+                  <ListingImage
+                    baseUrl={displayItem.coverImageBaseUrl}
+                    alt={displayItem.title}
+                    sizes="112px"
+                    className="h-28 w-28 shrink-0 rounded-[12px]"
+                  />
+                }
+                badges={
+                  <>
                     <AdminItemStatusBadge phase={displayItem.phase} status={displayItem.status} />
                     {displayItem.legalHold ? <Badge tone="blue">ระงับไว้เป็นหลักฐาน</Badge> : null}
                     <Badge tone="gray">
@@ -477,14 +459,12 @@ export function AdminItemsClient({
                           ?.nameTh ?? ""}
                       </Badge>
                     ) : null}
-                  </div>
-                  <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
-                    {displayItem.title}
-                  </h2>
-                  <p className="mt-0.5 text-[18px] leading-[26px] font-bold text-primary">
-                    {formatPriceThb(displayItem.priceThb)}
-                  </p>
-                  <p className="mt-1 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
+                  </>
+                }
+                title={displayItem.title}
+                price={formatPriceThb(displayItem.priceThb)}
+                meta={
+                  <>
                     ผู้ขาย{" "}
                     {displayItem.sellerName ?? `ผู้ใช้ ${shortHexId(displayItem.sellerId)}`} ·{" "}
                     ลงประกาศ {formatThaiShortDate(displayItem.publishedAt)}
@@ -492,11 +472,19 @@ export function AdminItemsClient({
                       ? ` · ${displayItem.status === "REMOVED_BY_ADMIN" ? "ลบเมื่อ" : "สิ้นสุด"} ${formatThaiShortDate(displayItem.endedAt)}`
                       : ` · หมดอายุ ${formatThaiShortDate(displayItem.expiresAt)}`}
                     {displayItem.removalReason
-                      ? ` (${ADMIN_REMOVAL_REASON_LABELS[displayItem.removalReason]})`
+                      ? ` (${ADMIN_REMOVAL_REASON_SHORT[displayItem.removalReason]})`
                       : ""}
-                  </p>
-                </div>
-              </div>
+                  </>
+                }
+              />
+
+              {activeDetail?.description ? (
+                <p className="line-clamp-4 wrap-anywhere whitespace-pre-line text-[15px] leading-[22px] text-text">
+                  {activeDetail.description}
+                </p>
+              ) : null}
+
+              <AdminDivider />
 
               {displayItem.legalHold ? (
                 <AdminInfoNotice tone="info">
@@ -512,72 +500,33 @@ export function AdminItemsClient({
               ) : null}
 
               {loadingDetail && !activeDetail ? (
-                <p className="text-[14px] text-text-muted">กำลังโหลดรายละเอียดประกาศ…</p>
+                <p className="text-[15px] text-text-muted">กำลังโหลดรายละเอียดประกาศ…</p>
               ) : activeDetail ? (
-                <>
-                  {activeDetail.description ? (
-                    <div className="rounded-[12px] bg-bg px-3.5 py-2.5 wrap-anywhere text-[14px] leading-[22px] text-text-muted whitespace-pre-line">
-                      {activeDetail.description}
-                    </div>
-                  ) : null}
-
-                  <hr className="border-border" />
-
-                  <div className="flex flex-col gap-2.5">
-                    <h3 className="text-[17px] leading-[24px] font-semibold text-text">
-                      ช่องทางติดต่อ{displayItem.legalHold ? " (เก็บไว้ระหว่างระงับ)" : ""}
-                    </h3>
-                    {contactEntries.length > 0 ? (
-                      contactEntries.map((entry) => (
-                        <AdminDetailRowCard
-                          key={entry.channel}
-                          badge={<Badge tone="gray">{entry.channel}</Badge>}
-                          primary={
-                            <span className="break-all font-medium text-text">{entry.value}</span>
-                          }
-                          secondary={`บันทึกไว้ตอนลงประกาศ ${formatThaiShortDate(displayItem.publishedAt)}`}
-                        />
-                      ))
-                    ) : (
-                      <p className="text-[14px] text-text-muted">
-                        ช่องทางติดต่อถูกล้างแล้วเมื่อประกาศสิ้นสุด
-                      </p>
-                    )}
-                  </div>
-                </>
+                <div className="flex flex-col gap-[18px]">
+                  <AdminSectionTitle>
+                    ช่องทางติดต่อ{displayItem.legalHold ? " (เก็บไว้ระหว่างระงับ)" : ""}
+                  </AdminSectionTitle>
+                  {contactEntries.length > 0 ? (
+                    contactEntries.map((entry) => (
+                      <AdminDetailRowCard
+                        key={entry.channel}
+                        badge={<Badge tone="gray">{entry.channel}</Badge>}
+                        primary={<span className="break-all">{entry.value}</span>}
+                        secondary={`บันทึกไว้ตอนลงประกาศ ${formatThaiShortDate(displayItem.publishedAt)}`}
+                      />
+                    ))
+                  ) : (
+                    <p className="text-[15px] leading-[22px] text-text-muted">
+                      ช่องทางติดต่อถูกล้างแล้วเมื่อประกาศสิ้นสุด
+                    </p>
+                  )}
+                </div>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                {displayItem.legalHold ? (
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    disabled={mutating}
-                    onClick={() => {
-                      setDialogError(null);
-                      setReleaseOpen(true);
-                    }}
-                  >
-                    ปลดการระงับ
-                  </Button>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    disabled={mutating}
-                    onClick={() => {
-                      setDialogError(null);
-                      setHoldOpen(true);
-                    }}
-                  >
-                    ระงับไว้เป็นหลักฐาน
-                  </Button>
-                )}
-
+              <AdminActionsRow>
                 {displayItem.status === "UNDER_REVIEW" ? (
                   <Button
                     variant="secondary"
-                    size="lg"
                     disabled={mutating}
                     onClick={() => {
                       setDialogError(null);
@@ -591,7 +540,6 @@ export function AdminItemsClient({
                 {displayItem.status === "ACTIVE" || displayItem.status === "UNDER_REVIEW" ? (
                   <Button
                     variant="danger"
-                    size="lg"
                     disabled={mutating}
                     onClick={() => {
                       setDialogError(null);
@@ -601,45 +549,67 @@ export function AdminItemsClient({
                     ลบประกาศ
                   </Button>
                 ) : null}
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                {displayItem.legalHold ? (
+                  <Button
+                    variant="secondary"
+                    disabled={mutating}
+                    onClick={() => {
+                      setDialogError(null);
+                      setReleaseOpen(true);
+                    }}
+                  >
+                    ปลดการระงับ
+                  </Button>
+                ) : null}
+
                 <Link
                   href={`/admin/users?q=${encodeURIComponent(displayItem.sellerId)}&user=${encodeURIComponent(displayItem.sellerId)}`}
-                  className={buttonClasses({ variant: "ghost", size: "sm" })}
+                  className={buttonClasses({ variant: "secondary" })}
                 >
-                  <User className="h-4 w-4" aria-hidden="true" />
-                  <span>ดูผู้ขาย</span>
+                  ดูผู้ขาย
                 </Link>
+
+                {!displayItem.legalHold ? (
+                  <Button
+                    variant="ghost"
+                    disabled={mutating}
+                    onClick={() => {
+                      setDialogError(null);
+                      setHoldOpen(true);
+                    }}
+                  >
+                    ระงับไว้เป็นหลักฐาน
+                  </Button>
+                ) : null}
+
                 <Link
                   href={`/admin/logs?targetId=${encodeURIComponent(displayItem.id)}`}
-                  className={buttonClasses({ variant: "ghost", size: "sm" })}
+                  className={buttonClasses({ variant: "ghost" })}
                 >
-                  <FileSearch className="h-4 w-4" aria-hidden="true" />
-                  <span>ดูบันทึกการใช้งาน</span>
+                  ดูบันทึกการใช้งาน
                 </Link>
                 <Link
                   href={`/admin/takedowns?recordItem=${encodeURIComponent(displayItem.id)}`}
-                  className={buttonClasses({ variant: "ghost", size: "sm" })}
+                  className={buttonClasses({ variant: "ghost" })}
                 >
-                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  <span>บันทึกคำขอลบเนื้อหา</span>
+                  บันทึกคำขอลบเนื้อหา
                 </Link>
                 {displayItem.phase === "LIVE" ? (
                   <Link
                     href={`/items/${displayItem.id}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={buttonClasses({ variant: "ghost", size: "sm" })}
+                    className={buttonClasses({ variant: "ghost" })}
                   >
-                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
                     <span>เปิดหน้าประกาศ</span>
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
                   </Link>
                 ) : null}
-              </div>
+              </AdminActionsRow>
 
               <AdminAuditFooterNote />
-            </section>
+            </AdminDetailPanel>
           ) : (
             <AdminDetailEmpty />
           )
@@ -678,6 +648,7 @@ export function AdminItemsClient({
                 coverImageBaseUrl: displayItem.coverImageBaseUrl,
                 legalHoldSince: displayItem.legalHoldSince,
                 isEnded,
+                stateLabel: adminItemStateWithDate(displayItem),
               }
             : null
         }

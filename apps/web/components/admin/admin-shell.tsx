@@ -20,7 +20,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 export interface AdminShellProps {
   openReportsCount: number;
   pendingTakedownsCount: number;
-  adminShortId: string;
   children: ReactNode;
 }
 
@@ -29,6 +28,8 @@ interface AdminNavItem {
   label: string;
   icon: typeof Flag;
   badgeCount?: number;
+  /** Pink badge: open reports need attention on every page; other counts stay grey. */
+  badgeTone?: "attention" | "neutral";
 }
 
 function buildAdminNavItems(
@@ -41,6 +42,7 @@ function buildAdminNavItems(
       label: "รายงานที่รอตรวจ",
       icon: Flag,
       badgeCount: openReportsCount,
+      badgeTone: "attention",
     },
     {
       href: "/admin/items",
@@ -57,6 +59,7 @@ function buildAdminNavItems(
       label: "คำขอลบเนื้อหา",
       icon: FileText,
       badgeCount: pendingTakedownsCount,
+      badgeTone: "neutral",
     },
     {
       href: "/admin/announcements",
@@ -91,22 +94,22 @@ function AdminSidebarNavList({
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={[
-              "flex h-11 items-center justify-between gap-2 rounded-[12px] px-3 text-[15px] leading-[22px] transition-colors",
+              "flex h-11 items-center justify-between gap-2.5 rounded-[10px] px-3 text-[15px] leading-[24px] transition-colors",
               active
-                ? "bg-primary-soft font-semibold text-primary"
-                : "font-medium text-text-muted hover:bg-surface-muted hover:text-text",
+                ? "bg-primary-soft font-medium text-primary"
+                : "text-text hover:bg-surface-muted",
             ].join(" ")}
           >
             <span className="flex min-w-0 items-center gap-2.5">
-              <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span className="truncate">{item.label}</span>
             </span>
             {item.badgeCount && item.badgeCount > 0 ? (
               <span
                 className={[
-                  "inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[12px] leading-[16px] font-semibold",
-                  active
-                    ? "bg-primary/15 text-primary"
+                  "inline-flex h-[22px] min-w-[25px] items-center justify-center rounded-[6px] px-2 text-[15px] leading-[20px] font-medium",
+                  item.badgeTone === "attention"
+                    ? "bg-primary-soft text-primary"
                     : "bg-surface-muted text-text-muted",
                 ].join(" ")}
               >
@@ -145,7 +148,6 @@ export function AdminPageSkeleton() {
 export function AdminShell({
   openReportsCount,
   pendingTakedownsCount,
-  adminShortId,
   children,
 }: AdminShellProps) {
   const navItems = buildAdminNavItems(openReportsCount, pendingTakedownsCount);
@@ -178,15 +180,13 @@ export function AdminShell({
 
       {/* Desktop 1024px+ layout */}
       <div className="hidden min-h-screen lg:flex">
-        <aside className="sticky top-0 flex h-screen w-[248px] shrink-0 flex-col justify-between border-r border-border bg-surface p-4">
-          <div className="flex flex-col gap-6">
-            <Link href="/admin/reports" className="flex items-center gap-2.5 px-2 pt-1">
+        <aside className="sticky top-0 flex h-screen w-[240px] shrink-0 flex-col justify-between border-r border-border bg-surface px-3 py-5">
+          <div className="flex flex-col gap-1">
+            <Link href="/admin/reports" className="flex items-center gap-2 px-2 pb-5">
               <BrandMark size={32} />
               <div className="min-w-0">
-                <p className="text-[17px] leading-[22px] font-semibold text-text">ตลาดหอ</p>
-                <p className="text-[12px] leading-[16px] text-text-muted">
-                  ผู้ดูแลระบบ ({adminShortId})
-                </p>
+                <p className="text-[17px] leading-[26px] font-semibold text-text">ตลาดหอ</p>
+                <p className="text-[15px] leading-[22px] text-text-muted">ผู้ดูแลระบบ</p>
               </div>
             </Link>
 
@@ -195,18 +195,17 @@ export function AdminShell({
             </Suspense>
           </div>
 
-          <div className="border-t border-border pt-3">
-            <Link
-              href="/"
-              className="flex h-10 items-center gap-2 rounded-[10px] px-3 text-[14px] font-medium text-text-muted hover:bg-surface-muted hover:text-text transition-colors"
-            >
-              <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>กลับหน้าตลาด</span>
-            </Link>
-          </div>
+          {/* Not in the design, which has no way back to the marketplace other than the browser. */}
+          <Link
+            href="/"
+            className="flex h-11 items-center gap-2.5 rounded-[10px] px-3 text-[15px] leading-[24px] text-text-muted transition-colors hover:bg-surface-muted hover:text-text"
+          >
+            <ArrowLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>กลับหน้าตลาด</span>
+          </Link>
         </aside>
 
-        <main className="min-w-0 flex-1 px-8 py-7">
+        <main className="min-w-0 flex-1 px-8 pt-7 pb-10">
           <div className="mx-auto w-full max-w-[1100px]">{children}</div>
         </main>
       </div>

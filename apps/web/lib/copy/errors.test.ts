@@ -1,6 +1,11 @@
 import { customNameOf, LIMITS } from "@chula-marketplace/shared";
 import { describe, expect, it } from "vitest";
-import { customNameContactKind, customNameErrorCopy } from "./errors";
+import {
+  customNameContactKind,
+  customNameErrorCopy,
+  errorPageBody,
+  OFFLINE_BANNER_COPY,
+} from "./errors";
 
 describe("customNameErrorCopy", () => {
   it("says the length limit for a long name", () => {
@@ -33,5 +38,25 @@ describe("customNameErrorCopy", () => {
 
   it("does not read 'line' inside another word as LINE", () => {
     expect(customNameContactKind("Caroline")).toBeNull();
+  });
+});
+
+describe("errorPageBody", () => {
+  it("ends with the reference code when the error has a digest", () => {
+    expect(errorPageBody("7f3a91c2")).toBe(
+      "ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้ง ถ้ายังไม่ได้ แจ้งทีมพร้อมรหัสอ้างอิง 7f3a91c2",
+    );
+  });
+
+  it("stops before the reference sentence when there is no digest", () => {
+    expect(errorPageBody(undefined)).toBe("ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้ง");
+    expect(errorPageBody("")).toBe("ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้ง");
+  });
+});
+
+describe("OFFLINE_BANNER_COPY", () => {
+  it("describes an outage, not planned maintenance", () => {
+    expect(OFFLINE_BANNER_COPY).not.toContain("ปิดปรับปรุง");
+    expect(OFFLINE_BANNER_COPY).toContain("ยังดูประกาศได้");
   });
 });

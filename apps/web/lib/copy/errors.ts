@@ -224,10 +224,37 @@ export function myListingsErrorCopy(
 }
 
 export const OFFLINE_BANNER_COPY =
-  "ระบบไม่พร้อมใช้งานชั่วคราว ยังดูประกาศที่แคชไว้ได้ แต่ค้นหา ลงขาย และดูช่องทางติดต่อไม่ได้ในขณะนี้";
+  "ระบบไม่พร้อมใช้งานชั่วคราว ยังดูประกาศได้ แต่ค้นหา ลงขาย และดูช่องทางติดต่อไม่ได้ในขณะนี้";
 
 export const DEGRADED_SEARCH_COPY =
   "ค้นหาไม่ได้ชั่วคราว ยังเลือกดูตามหมวดหมู่และตัวกรองได้ตามปกติ";
+
+/** Search results page when the search engine is down for this query. */
+export function searchUnavailableTitle(query: string): string {
+  return `ค้นหา “${query}” ไม่ได้ชั่วคราว`;
+}
+
+export const SEARCH_UNAVAILABLE_BODY =
+  "ระบบค้นหาขัดข้อง ยังดูตามหมวดหมู่ ตึก และราคาได้ตามปกติ";
+
+/** Heading over the listings shown in place of search results while search is down. */
+export const SEARCH_UNAVAILABLE_FALLBACK_HEADING = "ประกาศตามตัวกรองนี้";
+
+export const PAGE_NOT_FOUND_TITLE = "ไม่พบหน้านี้";
+export const PAGE_NOT_FOUND_BODY = "ลิงก์อาจพิมพ์ผิด หรือหน้านี้ถูกย้ายไปแล้ว";
+/** Second line on mobile, where the latest listings follow straight under the message. */
+export const PAGE_NOT_FOUND_HINT = "ลองค้นหาหรือดูประกาศล่าสุดด้านล่าง";
+
+export const ERROR_PAGE_TITLE = "เกิดข้อผิดพลาด";
+
+/**
+ * Body of the error page. The reference code is the error's digest, which matches the server
+ * log entry; without one (an error thrown in the browser) the sentence stops before it.
+ */
+export function errorPageBody(digest?: string | null): string {
+  const base = "ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้ง";
+  return digest ? `${base} ถ้ายังไม่ได้ แจ้งทีมพร้อมรหัสอ้างอิง ${digest}` : base;
+}
 
 export interface ReportReasonMeta {
   value: ReportReason;

@@ -141,9 +141,27 @@ describe("browse-controls", () => {
 
     expect(screen.queryByRole("link", { name: "ทุกตึก" })).toBeNull();
     expect(screen.getByText("ทุกตึก").getAttribute("aria-disabled")).toBe("true");
-    expect((screen.getByRole("button", { name: "ใหม่ล่าสุด" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    const sort = screen.getByRole("button", { name: "ใหม่ล่าสุด" }) as HTMLButtonElement;
+    expect(sort.disabled).toBe(true);
+    // Mobile hides the sort and filter buttons; desktop keeps sort in place, disabled.
+    const toolbarClasses = sort.parentElement?.parentElement?.className.split(" ") ?? [];
+    expect(toolbarClasses).toContain("hidden");
+    expect(toolbarClasses).toContain("md:flex");
+    // The dorm and price groups fade as a whole, headings included.
+    for (const heading of ["ตึก", "ช่วงราคา (บาท)"]) {
+      const section = screen.getByRole("heading", { name: heading }).closest("section");
+      expect(section?.className.split(" ")).toContain("opacity-40");
+    }
+  });
+
+  it("colours the open desktop sort trigger's text, not just its border", () => {
+    render(<BrowseToolbarControls categories={CATEGORIES} dormBuildings={DORMS} filters={{}} />);
+
+    const sort = screen.getByRole("button", { name: "ใหม่ล่าสุด" });
+    expect(sort.className.split(" ")).toContain("text-text");
+    fireEvent.click(sort);
+    expect(sort.className.split(" ")).toContain("text-primary");
+    expect(sort.className.split(" ")).toContain("border-primary");
   });
 
   it("shows full-name active filter chips in mobile search mode", () => {

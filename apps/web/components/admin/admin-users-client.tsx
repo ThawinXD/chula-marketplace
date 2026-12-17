@@ -2,12 +2,13 @@
 
 import type {
   AdminBanRequest,
+  AdminItemSummary,
   AdminUser,
   AdminUserDetail,
   ProfileResetReason,
   UserStatus,
 } from "@chula-marketplace/shared";
-import { BadgeCheck, Check, Copy, FileSearch, Search, X } from "lucide-react";
+import { Check, Copy, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -24,9 +25,18 @@ import {
 } from "@/components/admin/admin-badges";
 import { AdminBanUserDialog, AdminResetProfileDialog } from "@/components/admin/admin-dialogs";
 import {
+  AdminActionsRow,
   AdminDetailEmpty,
+  AdminDetailHero,
+  AdminDetailPanel,
+  AdminDivider,
   AdminInfoNotice,
+  AdminListMessage,
+  AdminListPanel,
+  AdminListRow,
   AdminPageHeader,
+  AdminSearchBox,
+  AdminSectionTitle,
   AdminSplitLayout,
 } from "@/components/admin/admin-primitives";
 import { Avatar } from "@/components/ui/avatar";
@@ -35,7 +45,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { useToast } from "@/components/ui/toast";
 import {
-  ADMIN_REMOVAL_REASON_LABELS,
+  ADMIN_REMOVAL_REASON_SHORT,
   ADMIN_REPORT_REASON_LABELS,
   adminErrorCopy,
   shortHexId,
@@ -47,6 +57,14 @@ import {
   formatThaiDate,
   formatThaiShortDate,
 } from "@/lib/format";
+
+/** "ลบ 4 ธ.ค. (หลอกลวง)", "สิ้นสุด 2 ธ.ค." or "ลงประกาศ 4 ธ.ค." for a row of the user's listings. */
+function userListingDateLine(item: AdminItemSummary): string {
+  if (!item.endedAt) return `ลงประกาศ ${formatThaiShortDate(item.publishedAt)}`;
+  const reason = item.removalReason ? ` (${ADMIN_REMOVAL_REASON_SHORT[item.removalReason]})` : "";
+  const verb = item.status === "REMOVED_BY_ADMIN" ? "ลบ" : "สิ้นสุด";
+  return `${verb} ${formatThaiShortDate(item.endedAt)}${reason}`;
+}
 
 export function AdminUsersClient({
   currentAdminId,
@@ -231,9 +249,6 @@ export function AdminUsersClient({
             <Chip selected={statusFilter === undefined} onClick={() => selectStatusChip(undefined)}>
               ทั้งหมด
             </Chip>
-            <Chip selected={statusFilter === "ACTIVE"} onClick={() => selectStatusChip("ACTIVE")}>
-              ใช้งาน
-            </Chip>
             <Chip selected={statusFilter === "BANNED"} onClick={() => selectStatusChip("BANNED")}>
               ถูกแบน
             </Chip>
@@ -252,142 +267,111 @@ export function AdminUsersClient({
 
       <AdminSplitLayout
         listHeader={
-          <form onSubmit={handleSearchSubmit} className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-text-subtle"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="ค้นหาชื่อหรือรหัสผู้ใช้"
-              aria-label="ค้นหาชื่อหรือรหัสผู้ใช้"
-              className="h-11 w-full rounded-[12px] border border-border bg-surface pr-9 pl-10 text-[15px] text-text placeholder:text-text-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-            />
-            {searchInput ? (
-              <button
-                type="button"
-                aria-label="ล้างคำค้นหา"
-                onClick={() => {
-                  setSearchInput("");
-                  runQuery({ q: "", status: statusFilter });
-                }}
-                className="absolute top-1/2 right-2.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </form>
+          <AdminSearchBox
+            value={searchInput}
+            onChange={setSearchInput}
+            onSubmit={handleSearchSubmit}
+            onClear={() => {
+              setSearchInput("");
+              runQuery({ q: "", status: statusFilter });
+            }}
+            placeholder="ค้นหาชื่อหรือรหัสผู้ใช้"
+            icon={<Search className="h-5 w-5" aria-hidden="true" />}
+            clearIcon={<X className="h-3.5 w-3.5" />}
+          />
         }
         list={
           searching ? (
-            <div className="rounded-[16px] border border-border bg-surface p-6 text-center text-[14px] text-text-muted">
-              กำลังค้นหาผู้ใช้…
-            </div>
+            <AdminListMessage>กำลังค้นหาผู้ใช้…</AdminListMessage>
           ) : users.length === 0 ? (
-            <div className="rounded-[16px] border border-border bg-surface p-6 text-center text-[14px] text-text-muted">
-              ไม่พบผู้ใช้ตามเงื่อนไขที่ค้นหา
-            </div>
+            <AdminListMessage>ไม่พบผู้ใช้ตามเงื่อนไขที่ค้นหา</AdminListMessage>
           ) : (
-            <div className="overflow-hidden rounded-[16px] border border-border bg-surface divide-y divide-border">
+            <AdminListPanel>
               {users.map((user) => {
-                const selected = selectedSummary?.id === user.id;
                 const displayName = user.name ?? `ผู้ใช้ ${shortHexId(user.id)}`;
                 const ageDays = accountAgeDaysFromIso(user.createdAt, nowDate);
-
                 return (
-                  <button
+                  <AdminListRow
                     key={user.id}
-                    type="button"
+                    selected={selectedSummary?.id === user.id}
                     onClick={() => handleSelectRow(user)}
-                    className={[
-                      "flex w-full items-center gap-3 p-3.5 text-left transition-colors cursor-pointer",
-                      selected ? "bg-primary-soft/70" : "hover:bg-surface-muted/60",
-                    ].join(" ")}
-                  >
-                    <Avatar src={user.avatarUrl} name={displayName} size={48} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] leading-[22px] font-medium text-text">
-                        {displayName}
-                      </p>
-                      <p className="mt-0.5 truncate text-[13px] leading-[18px] text-text-muted">
-                        {user.status === "DELETED"
-                          ? `${shortHexId(user.id)} · ลบบัญชีแล้ว`
-                          : user.status === "BANNED"
-                            ? `${shortHexId(user.id)} · ถูกแบน`
-                            : `${shortHexId(user.id)} · ${
-                                user.isChulaVerified
-                                  ? "นิสิตจุฬาฯ"
-                                  : formatAccountAgeDaysThai(ageDays)
-                              } · ประกาศ ${user.liveListings}`}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      <AdminUserStatusBadge status={user.status} />
-                      {user.role === "ADMIN" || user.id === currentAdminId ? (
-                        <Badge tone="blue">ผู้ดูแลระบบ</Badge>
-                      ) : null}
-                    </div>
-                  </button>
+                    media={<Avatar src={user.avatarUrl} name={displayName} size={48} />}
+                    title={displayName}
+                    subtitle={
+                      user.status === "DELETED"
+                        ? "ลบบัญชีแล้ว"
+                        : user.status === "BANNED"
+                          ? `${shortHexId(user.id)} · ถูกแบน`
+                          : `${shortHexId(user.id)} · ${
+                              user.isChulaVerified ? "นิสิตจุฬาฯ" : formatAccountAgeDaysThai(ageDays)
+                            } · ประกาศ ${user.liveListings}`
+                    }
+                    status={
+                      <>
+                        <AdminUserStatusBadge status={user.status} />
+                        {user.role === "ADMIN" || user.id === currentAdminId ? (
+                          <Badge tone="blue">ผู้ดูแลระบบ</Badge>
+                        ) : null}
+                      </>
+                    }
+                  />
                 );
               })}
-            </div>
+            </AdminListPanel>
           )
         }
         detail={
           displayUser ? (
-            <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-              <div className="flex items-start gap-4">
-                <Avatar
-                  src={displayUser.avatarUrl}
-                  name={displayUser.name ?? `ผู้ใช้ ${shortHexId(displayUser.id)}`}
-                  size={80}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+            <AdminDetailPanel>
+              <AdminDetailHero
+                media={
+                  <Avatar
+                    src={displayUser.avatarUrl}
+                    name={displayUser.name ?? `ผู้ใช้ ${shortHexId(displayUser.id)}`}
+                    size={112}
+                  />
+                }
+                badges={
+                  <>
                     <AdminUserStatusBadge status={displayUser.status} />
                     {isDisplayAdmin ? <Badge tone="blue">ผู้ดูแลระบบ</Badge> : null}
                     {displayUser.status !== "DELETED" ? (
                       displayUser.isChulaVerified ? (
-                        <Badge tone="green">
-                          <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>นิสิตจุฬาฯ ยืนยันแล้ว</span>
-                        </Badge>
+                        <Badge tone="green">นิสิตจุฬาฯ ยืนยันแล้ว</Badge>
                       ) : (
                         <Badge tone="gray">ไม่ใช่อีเมลจุฬาฯ</Badge>
                       )
                     ) : null}
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <h2 className="text-[20px] leading-[28px] font-semibold text-text">
-                      {displayUser.name ?? `ผู้ใช้ ${shortHexId(displayUser.id)}`}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyUuid(displayUser.id)}
-                      title="คัดลอก User UUID"
-                      className="inline-flex items-center gap-1 rounded-[8px] border border-border bg-surface-muted/70 px-2 py-0.5 text-[13px] font-medium text-text-muted hover:bg-surface-muted cursor-pointer"
-                    >
-                      <span>{shortHexId(displayUser.id)}</span>
-                      {copiedId === displayUser.id ? (
-                        <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-
-                  <p className="mt-1 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
+                  </>
+                }
+                title={displayUser.name ?? `ผู้ใช้ ${shortHexId(displayUser.id)}`}
+                titleAside={
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUuid(displayUser.id)}
+                    title="คัดลอก User UUID"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] bg-surface-muted px-2 py-0.5 text-[15px] leading-[22px] font-bold text-text-muted hover:bg-border/60"
+                  >
+                    <span>{shortHexId(displayUser.id)}</span>
+                    {copiedId === displayUser.id ? (
+                      <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                }
+                meta={
+                  <>
                     {displayUser.googleShortName
                       ? `ชื่อจาก Google: ${displayUser.googleShortName} · `
                       : ""}
                     สมัคร {formatThaiDate(displayUser.createdAt)} · ใช้งานล่าสุด{" "}
                     {displayUser.lastActiveAt ? formatThaiShortDate(displayUser.lastActiveAt) : "—"}
-                  </p>
-                </div>
-              </div>
+                  </>
+                }
+              />
+
+              <AdminDivider />
 
               {displayUser.status === "BANNED" && displayUser.bannedReason ? (
                 <AdminInfoNotice tone="danger">
@@ -402,39 +386,30 @@ export function AdminUsersClient({
                 </AdminInfoNotice>
               ) : null}
 
-              <hr className="border-border" />
-
-              <div className="flex flex-col gap-2.5">
-                <h3 className="text-[17px] leading-[24px] font-semibold text-text">
+              <div className="flex flex-col gap-[18px]">
+                <AdminSectionTitle>
                   ประกาศ ({loadingDetail && !activeDetail ? "…" : userListings.length})
-                </h3>
+                </AdminSectionTitle>
                 {loadingDetail && !activeDetail ? (
-                  <p className="text-[14px] text-text-muted">กำลังโหลดรายการประกาศ…</p>
+                  <p className="text-[15px] text-text-muted">กำลังโหลดรายการประกาศ…</p>
                 ) : userListings.length === 0 ? (
-                  <p className="text-[14px] text-text-muted">ไม่มีประกาศที่ยังอยู่ในระบบ</p>
+                  <p className="text-[15px] text-text-muted">ไม่มีประกาศที่ยังอยู่ในระบบ</p>
                 ) : (
                   userListings.map((item) => (
                     <Link
                       key={item.id}
                       href={`/admin/items?q=${encodeURIComponent(item.id)}&item=${encodeURIComponent(item.id)}`}
-                      className="flex items-start gap-3 rounded-[12px] bg-bg p-3.5 hover:bg-surface-muted/80 transition-colors"
+                      className="flex items-start gap-3 rounded-[12px] bg-bg px-3.5 py-3 transition-colors hover:bg-surface-muted/80"
                     >
-                      <div className="w-[140px] shrink-0 pt-0.5">
+                      <div className="w-[140px] shrink-0">
                         <AdminItemStatusBadge phase={item.phase} status={item.status} />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14px] leading-[22px] font-medium text-text">
+                        <p className="truncate text-[15px] leading-[22px] text-text">
                           {item.title}
                         </p>
-                        <p className="mt-0.5 text-[13px] leading-[20px] text-text-muted">
-                          {formatPriceThb(item.priceThb)} ·{" "}
-                          {item.endedAt
-                            ? `สิ้นสุด ${formatThaiShortDate(item.endedAt)}${
-                                item.removalReason
-                                  ? ` (${ADMIN_REMOVAL_REASON_LABELS[item.removalReason]})`
-                                  : ""
-                              }`
-                            : `ลงประกาศ ${formatThaiShortDate(item.publishedAt)}`}
+                        <p className="mt-0.5 text-[15px] leading-[22px] text-text-muted">
+                          {formatPriceThb(item.priceThb)} · {userListingDateLine(item)}
                         </p>
                       </div>
                     </Link>
@@ -442,11 +417,10 @@ export function AdminUsersClient({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <AdminActionsRow>
                 {displayUser.status !== "DELETED" ? (
                   <Button
                     variant="secondary"
-                    size="lg"
                     disabled={mutating}
                     onClick={() => {
                       setDialogError(null);
@@ -460,7 +434,6 @@ export function AdminUsersClient({
                 {displayUser.status === "ACTIVE" && !isDisplayAdmin ? (
                   <Button
                     variant="danger"
-                    size="lg"
                     disabled={mutating}
                     onClick={() => {
                       setDialogError(null);
@@ -473,12 +446,11 @@ export function AdminUsersClient({
 
                 <Link
                   href={`/admin/logs?actorId=${encodeURIComponent(displayUser.id)}`}
-                  className={buttonClasses({ variant: "ghost", size: "lg" })}
+                  className={buttonClasses({ variant: "ghost" })}
                 >
-                  <FileSearch className="h-4 w-4" aria-hidden="true" />
-                  <span>ดูบันทึกการใช้งาน</span>
+                  ดูบันทึกการใช้งาน
                 </Link>
-              </div>
+              </AdminActionsRow>
 
               {isDisplayAdmin && displayUser.status === "ACTIVE" ? (
                 <AdminInfoNotice tone="info">
@@ -487,7 +459,7 @@ export function AdminUsersClient({
               ) : null}
 
               <AdminAuditFooterNote />
-            </section>
+            </AdminDetailPanel>
           ) : (
             <AdminDetailEmpty />
           )
@@ -505,6 +477,7 @@ export function AdminUsersClient({
                 liveListings: displayUser.liveListings,
                 upheldReports: displayUser.upheldReports,
                 accountAgeDays: accountAgeDaysFromIso(displayUser.createdAt, nowDate),
+                avatarUrl: displayUser.avatarUrl,
               }
             : null
         }
@@ -523,6 +496,7 @@ export function AdminUsersClient({
                 id: displayUser.id,
                 name: displayUser.name ?? `ผู้ใช้ ${shortHexId(displayUser.id)}`,
                 googleShortName: displayUser.googleShortName,
+                avatarUrl: displayUser.avatarUrl,
               }
             : null
         }

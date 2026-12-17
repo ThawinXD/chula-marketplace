@@ -3,7 +3,6 @@ import { Suspense, type ReactNode } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { fetchAdminReports, fetchAdminTakedowns } from "@/lib/api-client";
 import { requireAdmin } from "@/lib/auth";
-import { shortHexId } from "@/lib/copy/admin";
 
 export const instant = false;
 
@@ -13,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 async function AdminLayoutGate({ children }: { children: ReactNode }) {
-  const { token, client, me } = await requireAdmin("/admin");
+  const { token, client } = await requireAdmin("/admin");
 
   const [reportsRes, takedownsRes] = await Promise.all([
     fetchAdminReports(token, "OPEN", client).catch(() => null),
@@ -27,7 +26,6 @@ async function AdminLayoutGate({ children }: { children: ReactNode }) {
     <AdminShell
       openReportsCount={openReportsCount}
       pendingTakedownsCount={pendingTakedownsCount}
-      adminShortId={shortHexId(me.id)}
     >
       {children}
     </AdminShell>

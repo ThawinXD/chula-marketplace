@@ -3,6 +3,8 @@ import {
   suggestionWord,
   type BrowseResponse,
   type ItemCard as ItemCardData,
+  type BrowseQuery,
+  type MetaResponse,
 } from "@chula-marketplace/shared";
 import type { Metadata } from "next";
 import { io } from "next/cache";
@@ -12,7 +14,10 @@ import { BrowseView } from "@/components/listings/browse-view";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
 import { fetchBrowseItems, isApiError } from "@/lib/api-client";
 import { getRequestClientContext } from "@/lib/auth";
-import { parseBrowseSearchParams, type ActiveFilters } from "@/lib/browse-query";
+import {
+  parseBrowseSearchParams,
+  type ActiveFilters,
+} from "@/lib/browse-query";
 import { getSafeMeta } from "@/lib/cached-data";
 import { BrowseSkeleton } from "../browse/loading";
 
@@ -20,13 +25,25 @@ export const metadata: Metadata = {
   title: "ค้นหาประกาศ",
 };
 
-async function SearchResults({
-  searchParams,
-}: Pick<PageProps<"/search">, "searchParams">) {
-  const raw = await searchParams;
-  const query = parseBrowseSearchParams(raw, { includeQuery: true });
+function filtersOf(query: BrowseQuery): ActiveFilters {
+  return {
+    q: query.q,
+    category: query.category,
+    dorm: query.dorm,
+    tags: query.tags,
+    minPrice: query.minPrice,
+    maxPrice: query.maxPrice,
+    sort: query.sort,
+    page: query.page,
+  };
+}
 
-  const [meta, client] = await Promise.all([getSafeMeta(), getRequestClientContext()]);
+function headingOf(query: BrowseQuery): string {
+  return query.q ? `ผลการค้นหา “${query.q}”` : "ค้นหาประกาศ";
+}
+
+async function SearchResults({ query, meta }: { query: BrowseQuery; meta: MetaResponse }) {
+  const client = await getRequestClientContext();
   await io();
 
   let response: BrowseResponse = {
@@ -107,17 +124,7 @@ async function SearchResults({
     }
   }
 
-  const filters: ActiveFilters = {
-    q: query.q,
-    category: query.category,
-    dorm: query.dorm,
-    tags: query.tags,
-    minPrice: query.minPrice,
-    maxPrice: query.maxPrice,
-    sort: query.sort,
-    page: query.page,
-  };
-
+  const filters = filtersOf(query);
   const nowIso = new Date().toISOString();
 
   return (
@@ -126,7 +133,7 @@ async function SearchResults({
         meta={meta}
         response={response}
         filters={filters}
-        heading={query.q ? `ผลการค้นหา “${query.q}”` : "ค้นหาประกาศ"}
+        heading={headingOf(query)}
         nowIso={nowIso}
         suggestionWordText={suggestedWord}
         otherDormWordText={otherDormWord}
@@ -135,6 +142,43 @@ async function SearchResults({
         apiUnavailable={apiUnavailable}
       />
     </MarketplaceShell>
+  );
+}
+
+/**
+ * Reads the query (and the cached category and dorm lists), then streams the results. While they
+ * load, the page's own controls already show for real, with the term in the search bar and the
+ * heading; only the count and the cards are skeletons. (The route's loading.tsx can't read the
+ * query, so it stays a generic skeleton for the moment before this renders.)
+ */
+async function SearchFrame({ searchParams }: Pick<PageProps<"/search">, "searchParams">) {
+  const raw = await searchParams;
+  const query = parseBrowseSearchParams(raw, { includeQuery: true });
+  const meta = await getSafeMeta();
+  const emptyResponse: BrowseResponse = {
+    items: [],
+    page: query.page,
+    limit: query.limit,
+    total: 0,
+    source: "search",
+  };
+
+  return (
+    <Suspense
+      fallback={
+        <MarketplaceShell initialQuery={query.q ?? ""} hideMobileHeader={Boolean(query.q)}>
+          <BrowseView
+            meta={meta}
+            response={emptyResponse}
+            filters={filtersOf(query)}
+            heading={headingOf(query)}
+            loading
+          />
+        </MarketplaceShell>
+      }
+    >
+      <SearchResults query={query} meta={meta} />
+    </Suspense>
   );
 }
 
@@ -147,7 +191,7 @@ export default function SearchPage(props: PageProps<"/search">) {
         </MarketplaceShell>
       }
     >
-      <SearchResults searchParams={props.searchParams} />
+      <SearchFrame searchParams={props.searchParams} />
     </Suspense>
   );
 }

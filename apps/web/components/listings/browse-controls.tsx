@@ -451,13 +451,14 @@ export function MobileSearchAndCategories({
       <div
         className={[
           "flex h-11 items-center gap-2 rounded-[12px] bg-surface-muted px-3.5",
-          searchDisabled ? "opacity-60" : "",
+          searchDisabled ? "opacity-[0.55]" : "",
         ].join(" ")}
       >
         <Search className="h-5 w-5 shrink-0 text-text-subtle" aria-hidden="true" />
         <input
           type="search"
-          value={query}
+          // While search is down the field shows its "unavailable" placeholder, not the old term.
+          value={searchDisabled ? "" : query}
           onChange={(e) => setQuery(e.target.value)}
           disabled={searchDisabled}
           placeholder={
@@ -702,8 +703,9 @@ export function DesktopFilterSidebar({
         </ul>
       </section>
 
-      {/* Dorm buildings — highlighted option rows matching Figma 1.6 / 1.8 / 1.9 / 1.10 */}
-      <section className="flex flex-col gap-0.5">
+      {/* Dorm buildings: option rows. Offline, the whole group (heading included) fades, since
+          dorm filtering needs the live API. */}
+      <section className={["flex flex-col gap-0.5", isOffline ? "opacity-40" : ""].join(" ")}>
         <h2 className="mb-1 text-[15px] leading-[24px] font-medium text-text">ตึก</h2>
         <ul role="list" aria-label="ตึก" className="flex flex-col gap-0.5">
           <li>
@@ -711,7 +713,7 @@ export function DesktopFilterSidebar({
               <span
                 aria-disabled="true"
                 className={[
-                  "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] opacity-40 cursor-not-allowed",
+                  "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] cursor-not-allowed",
                   !filters.dorm ? "bg-primary-soft font-medium text-primary" : "text-text",
                 ].join(" ")}
               >
@@ -739,7 +741,7 @@ export function DesktopFilterSidebar({
                   <span
                     aria-disabled="true"
                     className={[
-                      "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] opacity-40 cursor-not-allowed",
+                      "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] cursor-not-allowed",
                       active ? "bg-primary-soft font-medium text-primary" : "text-text",
                     ].join(" ")}
                   >
@@ -768,8 +770,8 @@ export function DesktopFilterSidebar({
         </ul>
       </section>
 
-      {/* Price range (Figma 1.6 / 1.8) */}
-      <section className="flex flex-col gap-2.5">
+      {/* Price range: fades as a group while offline, like the dorm rows */}
+      <section className={["flex flex-col gap-2.5", isOffline ? "opacity-40" : ""].join(" ")}>
         <h2 className="text-[15px] leading-[24px] font-medium text-text">ช่วงราคา (บาท)</h2>
         <form onSubmit={applyPrice} noValidate className="flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-2">
@@ -795,7 +797,7 @@ export function DesktopFilterSidebar({
                 placeholder="0"
                 aria-invalid={Boolean(priceError) || undefined}
                 className={[
-                  "h-12 w-full rounded-[12px] border bg-surface px-3.5 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:bg-surface-muted disabled:opacity-60",
+                  "h-12 w-full rounded-[12px] border bg-surface px-3.5 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:cursor-not-allowed",
                   priceError
                     ? "border-danger focus:border-danger"
                     : "border-border focus:border-primary",
@@ -824,7 +826,7 @@ export function DesktopFilterSidebar({
                 placeholder="ไม่จำกัด"
                 aria-invalid={Boolean(priceError) || undefined}
                 className={[
-                  "h-12 w-full rounded-[12px] border bg-surface px-3.5 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:bg-surface-muted disabled:opacity-60",
+                  "h-12 w-full rounded-[12px] border bg-surface px-3.5 text-[15px] leading-[24px] text-text placeholder:text-text-subtle focus:outline-none disabled:cursor-not-allowed",
                   priceError
                     ? "border-danger focus:border-danger"
                     : "border-border focus:border-primary",
@@ -875,12 +877,15 @@ export function BrowseToolbarControls({
   filters,
   totalResults,
   showMobileFilterButton = true,
+  showSort = true,
 }: {
   categories: readonly Lookup[];
   dormBuildings: readonly Lookup[];
   filters: ActiveFilters;
   totalResults?: number;
   showMobileFilterButton?: boolean;
+  /** False with no results: there is nothing to sort. */
+  showSort?: boolean;
 }) {
   const router = useRouter();
   const { isOffline } = useSiteStatus();
@@ -1014,9 +1019,11 @@ export function BrowseToolbarControls({
   );
 
   return (
-    <div className="flex shrink-0 items-center gap-2">
+    // Offline, sorting and filtering need the live API: on mobile the buttons are hidden, on
+    // desktop the sort button stays in place, disabled.
+    <div className={["shrink-0 items-center gap-2", isOffline ? "hidden md:flex" : "flex"].join(" ")}>
       {/* Sort dropdown button (1.1, 1.2, 1.6, 1.7) */}
-      <div ref={sortRef} className="relative">
+      <div ref={sortRef} className={showSort ? "relative" : "hidden"}>
         <button
           ref={sortTriggerRef}
           type="button"
@@ -1026,8 +1033,10 @@ export function BrowseToolbarControls({
           onKeyDown={handleSortTriggerKeyDown}
           onClick={() => (sortOpen ? setSortOpen(false) : openSortMenu())}
           className={[
-            "inline-flex h-[34px] items-center gap-1.5 rounded-full border bg-surface px-[13px] text-[13px] leading-[18px] font-medium text-text transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer md:h-[38px] md:text-[15px] md:leading-[22px]",
-            sortOpen && !isMobile ? "border-primary" : "border-border hover:bg-surface-muted",
+            "inline-flex h-[34px] items-center gap-1.5 rounded-full border bg-surface px-[13px] text-[13px] leading-[18px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer md:h-[38px] md:text-[15px] md:leading-[22px]",
+            sortOpen && !isMobile
+              ? "border-primary text-primary"
+              : "border-border text-text hover:bg-surface-muted",
           ].join(" ")}
         >
           <ArrowUpDown className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1119,7 +1128,7 @@ export function OfflineUpdatedLabel({ nowIso }: { nowIso?: string | null }) {
   const label = formatUpdatedAgoThai(nowIso);
   if (!label) return null;
   return (
-    <span className="text-[13px] leading-[20px] font-normal text-text-muted md:text-[15px] md:leading-[22px]">
+    <span className="shrink-0 text-[12px] leading-[18px] font-normal text-text-muted md:text-[15px] md:leading-[22px]">
       {label}
     </span>
   );

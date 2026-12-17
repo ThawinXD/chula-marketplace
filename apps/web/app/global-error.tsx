@@ -1,5 +1,7 @@
 "use client";
 
+import { ERROR_PAGE_TITLE, errorPageBody } from "@/lib/copy/errors";
+
 export default function GlobalError({
   error,
   reset,
@@ -11,15 +13,10 @@ export default function GlobalError({
     <html lang="th">
       <body className="flex min-h-dvh items-center justify-center bg-[#faf7f8] p-4 font-sans text-[#1e1a1d]">
         <div className="w-full max-w-[440px] rounded-[20px] border border-[#e7dde2] bg-white p-8 text-center">
-          <h1 className="text-[20px] font-semibold">เกิดข้อผิดพลาดขึ้นชั่วคราว</h1>
-          <p className="mt-2 text-[14px] text-[#6e6369] md:text-[15px] md:leading-[24px]">
-            ไม่สามารถแสดงหน้านี้ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง
+          <h1 className="text-[20px] font-semibold">{ERROR_PAGE_TITLE}</h1>
+          <p className="mt-2 text-[15px] leading-[24px] text-[#6e6369] [overflow-wrap:anywhere]">
+            {errorPageBody(error.digest)}
           </p>
-          {error.digest ? (
-            <p className="mt-3 rounded-[8px] bg-[#f3eef1] px-3 py-1 font-mono text-[12px] text-[#6e6369] md:text-[15px] md:leading-[22px]">
-              รหัสอ้างอิง: {error.digest}
-            </p>
-          ) : null}
           <button
             type="button"
             onClick={() => reset()}

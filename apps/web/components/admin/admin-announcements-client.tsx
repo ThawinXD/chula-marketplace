@@ -5,7 +5,7 @@ import {
   type AdminAnnouncement,
   type AnnouncementRequest,
 } from "@chula-marketplace/shared";
-import { AlertTriangle, Megaphone, Plus, X } from "lucide-react";
+import { AlertTriangle, Megaphone, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -15,15 +15,23 @@ import {
   updateAdminAnnouncementAction,
 } from "@/app/admin/actions";
 import { AdminAnnouncementDialog } from "@/components/admin/admin-announcement-dialog";
+import { AdminAnnouncementPreview } from "@/components/admin/admin-announcement-preview";
 import {
   AdminAnnouncementPhaseBadge,
   AdminAuditFooterNote,
 } from "@/components/admin/admin-badges";
 import {
+  AdminActionsRow,
   AdminDetailEmpty,
+  AdminDetailHero,
+  AdminDetailPanel,
   AdminDetailRowCard,
+  AdminDivider,
   AdminInfoNotice,
+  AdminListPanel,
+  AdminListRow,
   AdminPageHeader,
+  AdminSectionTitle,
   AdminSplitLayout,
 } from "@/components/admin/admin-primitives";
 import { Badge } from "@/components/ui/badge";
@@ -204,116 +212,87 @@ export function AdminAnnouncementsClient({
       ) : (
         <AdminSplitLayout
           list={
-            <div className="overflow-hidden rounded-[16px] border border-border bg-surface divide-y divide-border">
+            <AdminListPanel>
               {announcements.map((item) => {
-                const selected = activeAnnouncement?.id === item.id;
                 const isWarning = item.tone === "WARNING";
                 return (
-                  <button
+                  <AdminListRow
                     key={item.id}
-                    type="button"
+                    selected={activeAnnouncement?.id === item.id}
                     onClick={() => {
                       setSelectedId(item.id);
                       setBannerError(null);
                     }}
-                    className={[
-                      "flex w-full items-center gap-3 p-3.5 text-left transition-colors cursor-pointer",
-                      selected ? "bg-primary-soft/70" : "hover:bg-surface-muted/60",
-                    ].join(" ")}
-                  >
-                    <div
-                      className={[
-                        "flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px]",
-                        isWarning ? "bg-warning-soft text-warning" : "bg-info-soft text-info",
-                      ].join(" ")}
-                    >
-                      {isWarning ? (
-                        <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-                      ) : (
-                        <Megaphone className="h-5 w-5" aria-hidden="true" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] leading-[22px] font-medium text-text">
-                        {item.message}
-                      </p>
-                      <p className="mt-0.5 truncate text-[13px] leading-[18px] text-text-muted">
-                        {isWarning ? "เตือน" : "ข้อมูล"} ·{" "}
-                        {formatThaiShortDateTime(item.startsAt)} –{" "}
-                        {formatThaiShortDateTime(item.endsAt)}
-                      </p>
-                    </div>
-                    <AdminAnnouncementPhaseBadge phase={item.phase} />
-                  </button>
+                    media={
+                      <div
+                        className={[
+                          "flex h-12 w-12 shrink-0 items-center justify-center rounded-[8px]",
+                          isWarning ? "bg-warning-soft text-warning" : "bg-info-soft text-info",
+                        ].join(" ")}
+                      >
+                        {isWarning ? (
+                          <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+                        ) : (
+                          <Megaphone className="h-6 w-6" aria-hidden="true" />
+                        )}
+                      </div>
+                    }
+                    title={item.message}
+                    subtitle={`${isWarning ? "เตือน" : "ข้อมูล"} · ${formatThaiShortDateTime(item.startsAt)} – ${formatThaiShortDateTime(item.endsAt)}`}
+                    status={<AdminAnnouncementPhaseBadge phase={item.phase} />}
+                  />
                 );
               })}
-            </div>
+            </AdminListPanel>
           }
           detail={
             activeAnnouncement ? (
-              <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-                <div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <AdminAnnouncementPhaseBadge phase={activeAnnouncement.phase} />
-                    <Badge tone={activeAnnouncement.tone === "WARNING" ? "amber" : "blue"}>
-                      {activeAnnouncement.tone === "WARNING" ? "เตือน" : "ข้อมูล"}
-                    </Badge>
-                    <Badge tone="gray">
-                      {activeAnnouncement.dismissible ? "ปิดได้" : "ปิดไม่ได้"}
-                    </Badge>
-                  </div>
-                  <h2 className="mt-2 text-[20px] leading-[28px] font-semibold text-text">
-                    {activeAnnouncement.phase === "LIVE"
+              <AdminDetailPanel>
+                <AdminDetailHero
+                  badges={
+                    <>
+                      <AdminAnnouncementPhaseBadge phase={activeAnnouncement.phase} />
+                      <Badge tone={activeAnnouncement.tone === "WARNING" ? "amber" : "blue"}>
+                        {activeAnnouncement.tone === "WARNING" ? "เตือน" : "ข้อมูล"}
+                      </Badge>
+                      <Badge tone="gray">
+                        {activeAnnouncement.dismissible ? "ปิดได้" : "ปิดไม่ได้"}
+                      </Badge>
+                    </>
+                  }
+                  title={
+                    activeAnnouncement.phase === "LIVE"
                       ? "ข้อความที่แสดงอยู่ตอนนี้"
                       : activeAnnouncement.phase === "SCHEDULED"
                         ? "ข้อความที่ตั้งเวลาไว้"
                         : activeAnnouncement.phase === "CANCELLED"
                           ? "ข้อความที่ยกเลิกแล้ว"
-                          : "ข้อความที่สิ้นสุดแล้ว"}
-                  </h2>
-                  <p className="mt-0.5 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
-                    {activeAnnouncement.phase === "LIVE"
+                          : "ข้อความที่สิ้นสุดแล้ว"
+                  }
+                  meta={
+                    activeAnnouncement.phase === "LIVE"
                       ? `แสดงใต้ส่วนหัวของทุกหน้า · ${formatTimeUntilThai("หยุดเองในอีก", activeAnnouncement.endsAt, nowDate)}`
                       : activeAnnouncement.phase === "SCHEDULED"
-                        ? `${formatTimeUntilThai("จะเริ่มแสดงอัตโนมัติในอีก", activeAnnouncement.startsAt, nowDate)}`
-                        : "ไม่แสดงในแถบใต้ส่วนหัวของหน้าเว็บแล้ว"}
-                  </p>
-                </div>
+                        ? formatTimeUntilThai(
+                            "จะเริ่มแสดงอัตโนมัติในอีก",
+                            activeAnnouncement.startsAt,
+                            nowDate,
+                          )
+                        : "ไม่แสดงในแถบใต้ส่วนหัวของหน้าเว็บแล้ว"
+                  }
+                />
 
-                {/* Live-styled banner preview */}
-                <div
-                  className={[
-                    "flex items-start gap-2.5 rounded-[12px] px-4 py-3 text-[14px] leading-[22px]",
-                    activeAnnouncement.tone === "WARNING"
-                      ? "bg-warning-soft text-warning"
-                      : "bg-info-soft text-info",
-                  ].join(" ")}
-                >
-                  {activeAnnouncement.tone === "WARNING" ? (
-                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <Megaphone className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                  )}
-                  <p className="flex-1 wrap-break-word font-medium">
-                    {activeAnnouncement.message}
-                    {activeAnnouncement.linkUrl ? (
-                      <>
-                        {" "}
-                        <span className="underline underline-offset-2 font-semibold">
-                          อ่านเพิ่มเติม
-                        </span>
-                      </>
-                    ) : null}
-                  </p>
-                  {activeAnnouncement.dismissible ? (
-                    <X className="mt-0.5 h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
-                  ) : null}
-                </div>
+                <AdminAnnouncementPreview
+                  tone={activeAnnouncement.tone}
+                  message={activeAnnouncement.message}
+                  hasLink={Boolean(activeAnnouncement.linkUrl)}
+                  dismissible={activeAnnouncement.dismissible}
+                />
 
-                <hr className="border-border" />
+                <AdminDivider />
 
-                <div className="flex flex-col gap-2.5">
-                  <h3 className="text-[17px] leading-[24px] font-semibold text-text">รายละเอียด</h3>
+                <div className="flex flex-col gap-[18px]">
+                  <AdminSectionTitle>รายละเอียด</AdminSectionTitle>
 
                   <AdminDetailRowCard
                     badge={<Badge tone="gray">ช่วงเวลา</Badge>}
@@ -331,7 +310,7 @@ export function AdminAnnouncementsClient({
                     badge={<Badge tone="gray">ลิงก์</Badge>}
                     primary={
                       activeAnnouncement.linkUrl ? (
-                        <span className="break-all font-medium">{activeAnnouncement.linkUrl}</span>
+                        <span className="break-all">{activeAnnouncement.linkUrl}</span>
                       ) : (
                         "ไม่มี"
                       )
@@ -355,11 +334,10 @@ export function AdminAnnouncementsClient({
                 </div>
 
                 {activeAnnouncement.phase === "LIVE" || activeAnnouncement.phase === "SCHEDULED" ? (
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <AdminActionsRow>
                     {activeAnnouncement.phase === "SCHEDULED" ? (
                       <Button
                         variant="secondary"
-                        size="lg"
                         disabled={mutating}
                         onClick={() => {
                           setEditing(activeAnnouncement);
@@ -373,7 +351,6 @@ export function AdminAnnouncementsClient({
                     ) : null}
                     <Button
                       variant="danger"
-                      size="lg"
                       disabled={mutating}
                       onClick={() => {
                         setDialogError(null);
@@ -384,11 +361,11 @@ export function AdminAnnouncementsClient({
                         ? "หยุดแสดงตอนนี้"
                         : "ยกเลิกข้อความที่ตั้งเวลาไว้"}
                     </Button>
-                  </div>
+                  </AdminActionsRow>
                 ) : null}
 
                 <AdminAuditFooterNote />
-              </section>
+              </AdminDetailPanel>
             ) : (
               <AdminDetailEmpty />
             )

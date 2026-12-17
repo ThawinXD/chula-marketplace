@@ -15,12 +15,15 @@ import {
   type TakedownRejectReason,
   type TakedownRequester,
 } from "@chula-marketplace/shared";
-import { AlertTriangle, Info } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { fetchAdminItemDetailAction } from "@/app/admin/actions";
-import { AdminItemStatusBadge } from "@/components/admin/admin-badges";
+import {
+  AdminDialog,
+  AdminDialogError,
+  AdminDialogFooter,
+  AdminDialogSummary,
+} from "@/components/admin/admin-dialog-parts";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { ListingImage } from "@/components/ui/listing-image";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { TextField } from "@/components/ui/text-field";
@@ -30,6 +33,7 @@ import {
   TAKEDOWN_REJECT_REASON_LABELS,
   TAKEDOWN_REQUESTER_LABELS,
   adminErrorCopy,
+  adminItemStatusLabel,
   extractItemIdFromInput,
   shortHexId,
 } from "@/lib/copy/admin";
@@ -168,18 +172,11 @@ export function RecordTakedownDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onClose={loading ? () => {} : onClose}
-      dismissible={!loading}
-      title="บันทึกคำขอลบเนื้อหา"
-      maxWidthClass="max-w-[540px]"
-    >
+    <AdminDialog open={open} onClose={onClose} loading={loading} title="บันทึกคำขอลบเนื้อหา">
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <TextField
           id={itemInputId}
           label="ลิงก์หรือรหัสประกาศ"
-          requiredMark
           value={itemInput}
           onChange={(e) => {
             setItemInput(e.target.value);
@@ -191,29 +188,24 @@ export function RecordTakedownDialog({
         />
 
         {previewStatus === "loading" ? (
-          <div className="rounded-[12px] border border-border bg-bg px-3.5 py-2.5 text-[13px] text-text-muted">
+          <div className="rounded-[12px] bg-bg px-3.5 py-3 text-[15px] leading-[22px] text-text-muted">
             กำลังค้นหาประกาศ…
           </div>
         ) : previewStatus === "found" && previewItem ? (
-          <div className="flex items-center gap-3 rounded-[12px] border border-border bg-bg p-3">
-            <ListingImage
-              baseUrl={previewItem.coverImageBaseUrl}
-              alt={previewItem.title}
-              sizes="48px"
-              className="h-12 w-12 shrink-0 rounded-[10px]"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-medium text-text">{previewItem.title}</p>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-text-muted">
-                <span>
-                  ประกาศ {shortHexId(previewItem.id)} · {formatPriceThb(previewItem.priceThb)}
-                </span>
-                <AdminItemStatusBadge phase={previewItem.phase} status={previewItem.status} />
-              </div>
-            </div>
-          </div>
+          <AdminDialogSummary
+            media={
+              <ListingImage
+                baseUrl={previewItem.coverImageBaseUrl}
+                alt={previewItem.title}
+                sizes="48px"
+                className="h-12 w-12 shrink-0 rounded-[8px]"
+              />
+            }
+            title={previewItem.title}
+            line={`ประกาศ ${shortHexId(previewItem.id)} · ${formatPriceThb(previewItem.priceThb)} · ${adminItemStatusLabel(previewItem.phase, previewItem.status)}`}
+          />
         ) : previewStatus === "not_found" ? (
-          <div className="rounded-[12px] bg-warning-soft px-3.5 py-2.5 text-[13px] text-warning">
+          <div className="rounded-[12px] bg-warning-soft px-3.5 py-3 text-[15px] leading-[22px] text-text">
             ไม่พบประกาศนี้ในระบบ (อาจถูกลบถาวรแล้วหลังสิ้นสุดครบ {LIMITS.endedRetentionDays} วัน)
           </div>
         ) : null}
@@ -240,7 +232,7 @@ export function RecordTakedownDialog({
               htmlFor={receivedInputId}
               className="text-[13px] leading-[18px] font-medium text-text md:text-[15px] md:leading-[22px]"
             >
-              วันที่ได้รับ (เวลาไทย)<span className="ml-0.5 text-danger">*</span>
+              วันที่ได้รับ
             </label>
             <input
               id={receivedInputId}
@@ -254,12 +246,12 @@ export function RecordTakedownDialog({
               }}
               disabled={loading}
               className={[
-                "h-12 w-full rounded-[12px] border bg-surface px-3 text-[14px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15",
+                "h-12 w-full rounded-[12px] border bg-surface px-3.5 text-[15px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15",
                 fieldError.receivedAt ? "border-danger" : "border-border",
               ].join(" ")}
             />
             {fieldError.receivedAt ? (
-              <p role="alert" className="text-[13px] text-danger">
+              <p role="alert" className="text-[15px] leading-[22px] text-danger">
                 {fieldError.receivedAt}
               </p>
             ) : null}
@@ -278,7 +270,6 @@ export function RecordTakedownDialog({
         <TextField
           id={refInputId}
           label="เลขอ้างอิง"
-          requiredMark
           value={reference}
           onChange={(e) => {
             setReference(e.target.value);
@@ -291,33 +282,20 @@ export function RecordTakedownDialog({
           disabled={loading}
         />
 
-        {error ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[14px] text-danger"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <p>{error}</p>
-          </div>
-        ) : null}
+        <AdminDialogError message={error} />
 
-        <div className="flex items-center justify-end gap-3 pt-1">
-          <Button variant="secondary" onClick={onClose} disabled={loading}>
-            ยกเลิก
-          </Button>
-          <Button type="submit" variant="primary" loading={loading}>
-            บันทึกคำขอ
-          </Button>
-        </div>
-
-        <p className="flex items-center gap-1.5 border-t border-border pt-3 text-[12px] text-text-muted">
-          <Info className="h-3.5 w-3.5 shrink-0 text-text-subtle" aria-hidden="true" />
-          <span>
-            บันทึกเป็น TAKEDOWN_REQUEST_RECEIVED ใน access log แล้วตัดสินจากหน้ารายการ
-          </span>
-        </p>
+        <AdminDialogFooter
+          onCancel={onClose}
+          loading={loading}
+          auditText="บันทึกเป็น TAKEDOWN_REQUEST_RECEIVED ใน access log แล้วตัดสินจากหน้ารายการ"
+          confirm={
+            <Button type="submit" variant="primary" loading={loading}>
+              บันทึกคำขอ
+            </Button>
+          }
+        />
       </form>
-    </Dialog>
+    </AdminDialog>
   );
 }
 
@@ -352,15 +330,9 @@ export function RejectTakedownDialog({
   }));
 
   return (
-    <Dialog
-      open={open}
-      onClose={loading ? () => {} : onClose}
-      dismissible={!loading}
-      title={`ปฏิเสธคำขอ ${code}?`}
-      maxWidthClass="max-w-[460px]"
-    >
+    <AdminDialog open={open} onClose={onClose} loading={loading} title={`ปฏิเสธคำขอ ${code}?`}>
       <div className="flex flex-col gap-4">
-        <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px]">
+        <p className="text-[15px] leading-[22px] text-text">
           ประกาศยังแสดงตามปกติ ต้องเลือกเหตุผลที่ปฏิเสธ
         </p>
 
@@ -373,29 +345,18 @@ export function RejectTakedownDialog({
           disabled={loading}
         />
 
-        {error ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[14px] text-danger"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <p>{error}</p>
-          </div>
-        ) : null}
+        <AdminDialogError message={error} />
 
-        <div className="flex items-center justify-end gap-3 pt-1">
-          <Button variant="secondary" onClick={onClose} disabled={loading}>
-            ยกเลิก
-          </Button>
-          <Button
-            variant="danger"
-            loading={loading}
-            onClick={() => onSubmit(reason)}
-          >
-            ปฏิเสธคำขอ
-          </Button>
-        </div>
+        <AdminDialogFooter
+          onCancel={onClose}
+          loading={loading}
+          confirm={
+            <Button variant="danger" loading={loading} onClick={() => onSubmit(reason)}>
+              ปฏิเสธคำขอ
+            </Button>
+          }
+        />
       </div>
-    </Dialog>
+    </AdminDialog>
   );
 }

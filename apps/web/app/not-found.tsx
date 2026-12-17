@@ -1,14 +1,16 @@
-import { SearchX } from "lucide-react";
+import { FileText } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
+import { MobilePageSearch } from "@/components/layout/mobile-page-search";
 import { ItemCard } from "@/components/listings/item-card";
 import { buttonClasses } from "@/components/ui/button";
 import { getSafeLatestBrowse, getSafeMeta } from "@/lib/cached-data";
+import { PAGE_NOT_FOUND_BODY, PAGE_NOT_FOUND_HINT, PAGE_NOT_FOUND_TITLE } from "@/lib/copy/errors";
 
 export const metadata: Metadata = {
-  title: "ไม่พบหน้านี้",
+  title: PAGE_NOT_FOUND_TITLE,
   robots: { index: false, follow: false },
 };
 
@@ -18,14 +20,18 @@ async function CachedLatestListings() {
   const dormById = new Map(meta.dormBuildings.map((d) => [d.id, d]));
 
   return (
-    <section className="mt-8 flex flex-col gap-3">
+    <section className="flex flex-col gap-3 md:gap-4">
       <div className="flex items-center justify-between">
         <h2 className="text-[17px] leading-[26px] font-semibold text-text">ประกาศล่าสุด</h2>
-        <Link href="/" className="text-[13px] leading-[18px] font-medium text-primary hover:underline md:text-[15px] md:leading-[22px]">
+        {/* Desktop has "กลับหน้าแรก" right above, so the link is mobile-only. */}
+        <Link
+          href="/"
+          className="text-[12px] leading-[18px] text-primary hover:underline md:hidden"
+        >
           ดูทั้งหมด
         </Link>
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
         {data.items.slice(0, 4).map((item, idx) => (
           <ItemCard
             key={item.id}
@@ -43,18 +49,30 @@ async function CachedLatestListings() {
 export default function GlobalNotFound() {
   return (
     <MarketplaceShell>
-      <div className="mx-auto w-full max-w-[1292px] px-4 pt-8 md:px-6 md:pt-12">
-        <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-[20px] border border-border bg-surface px-6 py-10 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-muted text-text-muted">
-            <SearchX className="h-7 w-7" aria-hidden="true" />
+      <MobilePageSearch />
+
+      <div className="mx-auto flex w-full max-w-[1104px] flex-col gap-3 px-4 pt-4 md:gap-12 md:px-0 md:pt-[52px]">
+        <div className="mx-auto flex w-full flex-col items-center gap-2.5 py-3 text-center md:max-w-[520px] md:gap-3.5 md:rounded-[16px] md:border md:border-border md:bg-surface md:p-8">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-surface-muted text-text-muted">
+            <FileText className="h-[30px] w-[30px]" aria-hidden="true" />
           </div>
-          <h1 className="mt-4 text-[20px] leading-[30px] font-semibold text-text">
-            ไม่พบหน้าที่คุณต้องการ
+          <h1 className="text-[20px] leading-[30px] font-semibold text-text">
+            {PAGE_NOT_FOUND_TITLE}
           </h1>
-          <p className="mt-2 text-[14px] leading-[22px] text-text-muted md:text-[15px] md:leading-[24px]">
-            ลิงก์นี้อาจถูกย้ายหรือไม่มีอยู่ในระบบ
+          <p className="text-[15px] leading-[24px] text-text-muted">
+            {PAGE_NOT_FOUND_BODY}
+            <span className="block md:hidden">{PAGE_NOT_FOUND_HINT}</span>
           </p>
-          <div className="mt-6">
+          <Link
+            href="/"
+            className={buttonClasses({ variant: "secondary", size: "sm", className: "md:hidden" })}
+          >
+            กลับหน้าแรก
+          </Link>
+          <div className="hidden w-full grid-cols-2 gap-2.5 md:grid">
+            <Link href="/browse" className={buttonClasses({ variant: "ghost", size: "lg" })}>
+              ค้นหาประกาศ
+            </Link>
             <Link href="/" className={buttonClasses({ variant: "primary", size: "lg" })}>
               กลับหน้าแรก
             </Link>

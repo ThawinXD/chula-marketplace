@@ -6,6 +6,7 @@ import {
   type AnnouncementPhase,
   type AnnouncementTone,
   type ErrorCode,
+  type ItemStatus,
   type LegalHoldReason,
   type LegalHoldReleaseReason,
   type Phase,
@@ -19,6 +20,7 @@ import {
   type TakedownStatus,
   type UserStatus,
 } from "@chula-marketplace/shared";
+import { formatRelativeThaiTime, formatThaiShortDate } from "@/lib/format";
 
 export const ADMIN_REPORT_REASON_LABELS: Readonly<Record<ReportReason, string>> = {
   SCAM: "หลอกลวง / มิจฉาชีพ",
@@ -27,6 +29,9 @@ export const ADMIN_REPORT_REASON_LABELS: Readonly<Record<ReportReason, string>> 
   SPAM: "สแปม / ประกาศซ้ำ",
   OTHER: "อื่น ๆ",
 };
+
+/** Examples shown under "สินค้าต้องห้าม" in the admin removal reason menu. */
+export const ADMIN_PROHIBITED_ITEM_HINT = "บุหรี่ไฟฟ้า ยา อาวุธ ของปลอม แอลกอฮอล์";
 
 export const ADMIN_REPORT_REASON_SHORT: Readonly<Record<ReportReason, string>> = {
   SCAM: "หลอกลวง",
@@ -57,10 +62,18 @@ export const PROFILE_RESET_REASON_LABELS: Readonly<Record<ProfileResetReason, st
   OTHER: "ผิดข้อกำหนดอื่น ๆ",
 };
 
+/** Channel names for the takedown form's select. */
 export const TAKEDOWN_CHANNEL_LABELS: Readonly<Record<TakedownChannel, string>> = {
-  EMAIL: "ทางอีเมล",
+  EMAIL: "อีเมล",
   LETTER: "จดหมาย",
   OFFICIAL_ORDER: "คำสั่งทางการ",
+};
+
+/** How a takedown request arrived, as read in a sentence ("ได้รับ 4 ธ.ค. ทางอีเมล"). */
+export const TAKEDOWN_CHANNEL_VIA_LABELS: Readonly<Record<TakedownChannel, string>> = {
+  EMAIL: "ทางอีเมล",
+  LETTER: "ทางจดหมาย",
+  OFFICIAL_ORDER: "ตามคำสั่งทางการ",
 };
 
 export const TAKEDOWN_REQUESTER_LABELS: Readonly<Record<TakedownRequester, string>> = {
@@ -130,6 +143,13 @@ export const ADMIN_REMOVAL_REASON_LABELS: Readonly<Record<RemovalReason, string>
   SELLER_BANNED: "บัญชีผู้ขายถูกแบน",
 };
 
+/** Short removal reasons for parentheses after a date, e.g. "ลบ 4 ธ.ค. (หลอกลวง)". */
+export const ADMIN_REMOVAL_REASON_SHORT: Readonly<Record<RemovalReason, string>> = {
+  ...ADMIN_REPORT_REASON_SHORT,
+  LEGAL_TAKEDOWN: "คำขอลบเนื้อหา",
+  SELLER_BANNED: "แบนผู้ขาย",
+};
+
 export const ACCESS_LOG_EVENT_LABELS: Readonly<Record<AccessLogEventType, string>> = {
   AUTH_LOGIN: "เข้าสู่ระบบ",
   AUTH_LOGOUT: "ออกจากระบบ",
@@ -168,6 +188,91 @@ export const ACCESS_LOG_EVENT_LABELS: Readonly<Record<AccessLogEventType, string
 
 export function shortHexId(id: string): string {
   return `#${id.replace(/-/g, "").slice(0, 4)}`;
+}
+
+/** Status label for a listing in the admin console; the badge and the plain-text previews share it. */
+export function adminItemStatusLabel(phase: Phase, status: ItemStatus): string {
+  if (phase === "UNDER_REVIEW") return ADMIN_PHASE_LABELS.UNDER_REVIEW;
+  if (phase === "LIVE") return ADMIN_PHASE_LABELS.LIVE;
+  if (phase === "GRACE") return ADMIN_PHASE_LABELS.GRACE;
+  if (phase === "DUE_FOR_PURGE") return "กำลังลบรูป";
+  if (status === "REMOVED_BY_ADMIN") return "ลบโดยผู้ดูแล";
+  if (status === "SOLD") return "ขายแล้ว";
+  return ADMIN_PHASE_LABELS.ENDED;
+}
+
+/**
+ * Short state of a listing with its date, for dialog summaries and listing rows:
+ * "ลบโดยผู้ดูแล 4 ธ.ค.", "ขายแล้ว 3 ธ.ค.", "สิ้นสุด 2 ธ.ค.", or the live status label.
+ */
+export function adminItemStateWithDate(item: {
+  phase: Phase;
+  status: ItemStatus;
+  endedAt: string | null;
+}): string {
+  const label = adminItemStatusLabel(item.phase, item.status);
+  if (!item.endedAt) return label;
+  if (item.status === "REMOVED_BY_ADMIN" || item.status === "SOLD") {
+    return `${label} ${formatThaiShortDate(item.endedAt)}`;
+  }
+  if (item.phase === "ENDED" || item.phase === "DUE_FOR_PURGE") {
+    return `สิ้นสุด ${formatThaiShortDate(item.endedAt)}`;
+  }
+  return label;
+}
+
+/** "2 ชม.ที่แล้ว", "3 วันที่แล้ว", "เมื่อสักครู่", or a short date after two weeks. */
+export function formatAdminRelativeTime(iso: string, now: Date = new Date()): string {
+  const relative = formatRelativeThaiTime(iso, now);
+  return /(นาที|ชม\.|วัน)$/.test(relative) ? `${relative}ที่แล้ว` : relative;
+}
+
+type AccessLogTargetKind = "ITEM" | "USER" | "TAKEDOWN" | "ANNOUNCEMENT";
+
+const ACCESS_LOG_TARGET_KIND: Partial<Record<AccessLogEventType, AccessLogTargetKind>> = {
+  CONTACT_VIEWED: "ITEM",
+  LISTING_CREATED: "ITEM",
+  LISTING_UPDATED: "ITEM",
+  LISTING_RENEWED: "ITEM",
+  LISTING_SOLD: "ITEM",
+  LISTING_REMOVED: "ITEM",
+  LISTING_RESTORED: "ITEM",
+  LISTING_REMOVED_BY_ADMIN: "ITEM",
+  LISTING_AUTO_HIDDEN: "ITEM",
+  LEGAL_HOLD_SET: "ITEM",
+  LEGAL_HOLD_RELEASED: "ITEM",
+  REPORT_SUBMITTED: "ITEM",
+  POLICY_ACK_RECORDED: "USER",
+  USER_BANNED: "USER",
+  PROFILE_RESET_BY_ADMIN: "USER",
+  PROFILE_UPDATED: "USER",
+  AVATAR_CHANGED: "USER",
+  AVATAR_REMOVED: "USER",
+  DEFAULT_CONTACTS_SAVED: "USER",
+  ACCOUNT_DATA_EXPORTED: "USER",
+  ACCOUNT_DELETED: "USER",
+  TAKEDOWN_REQUEST_RECEIVED: "TAKEDOWN",
+  TAKEDOWN_DECIDED: "TAKEDOWN",
+  ANNOUNCEMENT_CREATED: "ANNOUNCEMENT",
+  ANNOUNCEMENT_UPDATED: "ANNOUNCEMENT",
+  ANNOUNCEMENT_ENDED: "ANNOUNCEMENT",
+};
+
+const ACCESS_LOG_TARGET_PREFIX: Readonly<Record<AccessLogTargetKind, string>> = {
+  ITEM: "ประกาศ",
+  USER: "ผู้ใช้",
+  TAKEDOWN: "คำขอ",
+  ANNOUNCEMENT: "ข้อความ",
+};
+
+/**
+ * Target cell of the access log table: "ประกาศ #c3d0" when the event type says what the target
+ * is, otherwise just the short ID (sessions, and events whose target can be either kind).
+ */
+export function accessLogTargetLabel(eventType: string, targetId: string): string {
+  const kind = ACCESS_LOG_TARGET_KIND[eventType as AccessLogEventType];
+  const short = shortHexId(targetId);
+  return kind ? `${ACCESS_LOG_TARGET_PREFIX[kind]} ${short}` : short;
 }
 
 /**

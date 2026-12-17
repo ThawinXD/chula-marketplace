@@ -11,13 +11,12 @@ import type {
   ReportReason,
 } from "@chula-marketplace/shared";
 import { LIMITS } from "@chula-marketplace/shared";
-import { BadgeCheck, ExternalLink, FileSearch, User } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   banAdminUserAction,
-  fetchAdminItemDetailAction,
   fetchAdminUserDetailAction,
   removeAdminItemAction,
   restoreAdminItemAction,
@@ -35,12 +34,23 @@ import {
   AdminRemoveDialog,
 } from "@/components/admin/admin-dialogs";
 import {
+  AdminActionsRow,
   AdminDetailEmpty,
+  AdminDetailHero,
+  AdminDetailPanel,
   AdminDetailRowCard,
+  AdminDivider,
   AdminInfoNotice,
+  AdminListPanel,
+  AdminListRow,
   AdminPageHeader,
+  AdminSectionTitle,
   AdminSplitLayout,
 } from "@/components/admin/admin-primitives";
+import {
+  MAX_BACKGROUND_DETAILS,
+  useAdminItemDetails,
+} from "@/components/admin/use-admin-item-details";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { chipClasses } from "@/components/ui/chip";
@@ -52,13 +62,14 @@ import {
   ADMIN_REPORT_REASON_LABELS,
   ADMIN_REPORT_REASON_SHORT,
   adminErrorCopy,
+  adminItemStateWithDate,
+  formatAdminRelativeTime,
   shortHexId,
 } from "@/lib/copy/admin";
 import {
   accountAgeDaysFromIso,
   formatAccountAgeDaysThai,
   formatPriceThb,
-  formatRelativeThaiTime,
   formatThaiShortDate,
   formatThaiShortDateTime,
   formatTimeUntilThai,
@@ -93,6 +104,38 @@ function groupDecidedReports(items: readonly AdminDecidedReportItem[]): DecidedG
     });
   }
   return Array.from(map.values());
+}
+
+function sellerLabel(sellerName: string | null, sellerId: string): string {
+  return sellerName ?? `ผู้ใช้ ${shortHexId(sellerId)}`;
+}
+
+function sellerProfileHref(sellerId: string): string {
+  return `/admin/users?q=${encodeURIComponent(sellerId)}&user=${encodeURIComponent(sellerId)}`;
+}
+
+/** "ผู้รายงานยืนยันแล้ว" for Chula-verified reporters, otherwise the reporter's account age. */
+function reporterLine(report: { reporterVerified: boolean; reporterAccountAgeDays: number }) {
+  return report.reporterVerified
+    ? "ผู้รายงานยืนยันแล้ว"
+    : formatAccountAgeDaysThai(report.reporterAccountAgeDays);
+}
+
+function ListThumb({ baseUrl, alt }: { baseUrl: string; alt: string }) {
+  return (
+    <ListingImage baseUrl={baseUrl} alt={alt} sizes="48px" className="h-12 w-12 shrink-0 rounded-[8px]" />
+  );
+}
+
+function HeroThumb({ baseUrl, alt }: { baseUrl: string; alt: string }) {
+  return (
+    <ListingImage
+      baseUrl={baseUrl}
+      alt={alt}
+      sizes="112px"
+      className="h-28 w-28 shrink-0 rounded-[12px]"
+    />
+  );
 }
 
 export function AdminReportsClient({
@@ -140,7 +183,19 @@ export function AdminReportsClient({
     [decidedGroups, selectedDecidedId],
   );
 
-  const [itemDetailMap, setItemDetailMap] = useState<Record<string, AdminItemDetail | "missing">>({});
+  const currentItemId = activeTab === "OPEN" ? activeOpen?.itemId : activeDecided?.itemId;
+
+  // The decided list carries only the title, so the rows' cover, seller and price come from
+  // each listing's admin detail. The selected listing is fetched first.
+  const detailIds = useMemo(() => {
+    const ids: string[] = currentItemId ? [currentItemId] : [];
+    if (activeTab === "DECIDED") {
+      ids.push(...decidedGroups.slice(0, MAX_BACKGROUND_DETAILS).map((g) => g.itemId));
+    }
+    return ids;
+  }, [activeTab, currentItemId, decidedGroups]);
+  const itemDetails = useAdminItemDetails(detailIds);
+
   const [userDetailMap, setUserDetailMap] = useState<Record<string, AdminUserDetail | "missing">>({});
   const [bannerError, setBannerError] = useState<string | null>(null);
 
@@ -153,24 +208,13 @@ export function AdminReportsClient({
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [mutating, startTransition] = useTransition();
 
-  const currentItemId = activeTab === "OPEN" ? activeOpen?.itemId : activeDecided?.itemId;
-  const currentSellerId = activeTab === "OPEN" ? activeOpen?.sellerId : undefined;
+  const openDetail = activeOpen ? itemDetails.get(activeOpen.itemId) : null;
+  const decidedDetail: AdminItemDetail | null = activeDecided
+    ? itemDetails.get(activeDecided.itemId)
+    : null;
 
-  useEffect(() => {
-    if (!currentItemId) return;
-    if (itemDetailMap[currentItemId] !== undefined) return;
-    let cancelled = false;
-    fetchAdminItemDetailAction(currentItemId).then((res) => {
-      if (cancelled) return;
-      setItemDetailMap((prev) => ({
-        ...prev,
-        [currentItemId]: res.ok ? res.data : "missing",
-      }));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentItemId, itemDetailMap]);
+  const currentSellerId =
+    activeTab === "OPEN" ? activeOpen?.sellerId : (decidedDetail?.sellerId ?? undefined);
 
   useEffect(() => {
     if (!currentSellerId) return;
@@ -188,12 +232,14 @@ export function AdminReportsClient({
     };
   }, [currentSellerId, userDetailMap]);
 
+  function sellerDetail(sellerId: string | null | undefined): AdminUserDetail | null {
+    if (!sellerId) return null;
+    const value = userDetailMap[sellerId];
+    return value && value !== "missing" ? value : null;
+  }
+
   function invalidateCachedItem(itemId: string, sellerId?: string) {
-    setItemDetailMap((prev) => {
-      const next = { ...prev };
-      delete next[itemId];
-      return next;
-    });
+    itemDetails.invalidate(itemId);
     if (sellerId) {
       setUserDetailMap((prev) => {
         const next = { ...prev };
@@ -320,26 +366,18 @@ export function AdminReportsClient({
     });
   }
 
-  const openDetail =
-    activeOpen && itemDetailMap[activeOpen.itemId] && itemDetailMap[activeOpen.itemId] !== "missing"
-      ? (itemDetailMap[activeOpen.itemId] as AdminItemDetail)
-      : null;
-  const openSeller =
-    activeOpen &&
-    userDetailMap[activeOpen.sellerId] &&
-    userDetailMap[activeOpen.sellerId] !== "missing"
-      ? (userDetailMap[activeOpen.sellerId] as AdminUserDetail)
-      : null;
+  const openSeller = activeOpen ? sellerDetail(activeOpen.sellerId) : null;
+  const decidedSeller = decidedDetail ? sellerDetail(decidedDetail.sellerId) : null;
   const isSellerAdmin = activeOpen
     ? activeOpen.sellerId === currentAdminId || openSeller?.user.role === "ADMIN"
     : false;
 
-  const decidedDetail =
-    activeDecided &&
-    itemDetailMap[activeDecided.itemId] &&
-    itemDetailMap[activeDecided.itemId] !== "missing"
-      ? (itemDetailMap[activeDecided.itemId] as AdminItemDetail)
-      : null;
+  function categoryName(categoryId: number): string {
+    return meta.categories.find((c) => c.id === categoryId)?.nameTh ?? "หมวดหมู่";
+  }
+  function dormName(dormBuildingId: number): string {
+    return meta.dormBuildings.find((d) => d.id === dormBuildingId)?.nameTh ?? "";
+  }
 
   return (
     <div>
@@ -380,154 +418,103 @@ export function AdminReportsClient({
         ) : (
           <AdminSplitLayout
             list={
-              <div className="overflow-hidden rounded-[16px] border border-border bg-surface divide-y divide-border">
-                {openGroups.map((group) => {
-                  const selected = activeOpen?.itemId === group.itemId;
-                  return (
-                    <button
-                      key={group.itemId}
-                      type="button"
-                      onClick={() => {
-                        setSelectedOpenId(group.itemId);
-                        setBannerError(null);
-                      }}
-                      className={[
-                        "flex w-full items-center gap-3 p-3.5 text-left transition-colors cursor-pointer",
-                        selected ? "bg-primary-soft/70" : "hover:bg-surface-muted/60",
-                      ].join(" ")}
-                    >
-                      <ListingImage
-                        baseUrl={group.coverImageBaseUrl}
-                        alt={group.title}
-                        sizes="48px"
-                        className="h-12 w-12 shrink-0 rounded-[10px]"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[15px] leading-[22px] font-medium text-text">
-                          {group.title}
-                        </p>
-                        <p className="mt-0.5 truncate text-[13px] leading-[18px] text-text-muted">
-                          {group.sellerName ?? `ผู้ใช้ ${shortHexId(group.sellerId)}`} ·{" "}
-                          {formatPriceThb(group.priceThb)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
+              <AdminListPanel>
+                {openGroups.map((group) => (
+                  <AdminListRow
+                    key={group.itemId}
+                    selected={activeOpen?.itemId === group.itemId}
+                    onClick={() => {
+                      setSelectedOpenId(group.itemId);
+                      setBannerError(null);
+                    }}
+                    media={<ListThumb baseUrl={group.coverImageBaseUrl} alt={group.title} />}
+                    title={group.title}
+                    subtitle={`${sellerLabel(group.sellerName, group.sellerId)} · ${formatPriceThb(group.priceThb)}`}
+                    status={
+                      <>
                         <Badge tone="red">{group.openReportCount} รายงาน</Badge>
                         {group.phase === "UNDER_REVIEW" ? (
                           <Badge tone="amber">ซ่อนอัตโนมัติ</Badge>
                         ) : (
                           <Badge tone="green">แสดงอยู่</Badge>
                         )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      </>
+                    }
+                  />
+                ))}
+              </AdminListPanel>
             }
             detail={
               activeOpen ? (
-                <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-                  <div className="flex items-start gap-4">
-                    <ListingImage
-                      baseUrl={activeOpen.coverImageBaseUrl}
-                      alt={activeOpen.title}
-                      sizes="112px"
-                      className="h-28 w-28 shrink-0 rounded-[14px]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                <AdminDetailPanel>
+                  <AdminDetailHero
+                    media={<HeroThumb baseUrl={activeOpen.coverImageBaseUrl} alt={activeOpen.title} />}
+                    badges={
+                      <>
                         {activeOpen.phase === "UNDER_REVIEW" ? (
                           <Badge tone="amber">ซ่อนอัตโนมัติ</Badge>
                         ) : (
-                          <AdminItemStatusBadge
-                            phase={activeOpen.phase}
-                            status={activeOpen.status}
-                          />
+                          <AdminItemStatusBadge phase={activeOpen.phase} status={activeOpen.status} />
                         )}
                         {activeOpen.legalHold ? <Badge tone="blue">ระงับไว้เป็นหลักฐาน</Badge> : null}
                         {openDetail ? (
                           <>
-                            <Badge tone="gray">
-                              {meta.categories.find((c) => c.id === openDetail.categoryId)?.nameTh ??
-                                "หมวดหมู่"}
-                            </Badge>
+                            <Badge tone="gray">{categoryName(openDetail.categoryId)}</Badge>
                             {openDetail.dormBuildingId ? (
-                              <Badge tone="blue">
-                                {meta.dormBuildings.find((d) => d.id === openDetail.dormBuildingId)
-                                  ?.nameTh ?? ""}
-                              </Badge>
+                              <Badge tone="blue">{dormName(openDetail.dormBuildingId)}</Badge>
                             ) : null}
                           </>
                         ) : null}
-                      </div>
-
-                      <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
-                        {activeOpen.title}
-                      </h2>
-                      <p className="mt-0.5 text-[18px] leading-[26px] font-bold text-primary">
-                        {formatPriceThb(activeOpen.priceThb)}
-                      </p>
-                      <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
-                        <span>
-                          ผู้ขาย{" "}
-                          {activeOpen.sellerName ?? `ผู้ใช้ ${shortHexId(activeOpen.sellerId)}`}
-                        </span>
-                        {openSeller?.user.isChulaVerified ? (
-                          <span className="inline-flex items-center gap-1 text-primary font-medium">
-                            · <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                            นิสิตจุฬาฯ ยืนยันแล้ว
-                          </span>
-                        ) : null}
-                        {openSeller ? (
-                          <span>
-                            ·{" "}
-                            {formatAccountAgeDaysThai(
-                              accountAgeDaysFromIso(openSeller.user.createdAt, nowDate),
-                            )}
-                          </span>
-                        ) : null}
-                        {openDetail ? (
-                          <span>· {formatTimeUntilThai("หมดอายุใน", openDetail.expiresAt, nowDate)}</span>
-                        ) : null}
-                      </p>
-                    </div>
-                  </div>
+                      </>
+                    }
+                    title={activeOpen.title}
+                    price={formatPriceThb(activeOpen.priceThb)}
+                    meta={[
+                      `ผู้ขาย ${sellerLabel(activeOpen.sellerName, activeOpen.sellerId)}`,
+                      openSeller?.user.isChulaVerified ? "นิสิตจุฬาฯ ยืนยันแล้ว" : null,
+                      openSeller
+                        ? formatAccountAgeDaysThai(
+                            accountAgeDaysFromIso(openSeller.user.createdAt, nowDate),
+                          )
+                        : null,
+                      openDetail
+                        ? formatTimeUntilThai("หมดอายุใน", openDetail.expiresAt, nowDate)
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  />
 
                   {openDetail?.description ? (
-                    <p className="rounded-[12px] bg-bg px-3.5 py-2.5 wrap-anywhere text-[14px] leading-[22px] text-text-muted whitespace-pre-line line-clamp-4">
+                    <p className="line-clamp-4 wrap-anywhere whitespace-pre-line text-[15px] leading-[22px] text-text">
                       {openDetail.description}
                     </p>
                   ) : null}
 
-                  <hr className="border-border" />
+                  <AdminDivider />
 
-                  <div className="flex flex-col gap-2.5">
-                    <h3 className="text-[17px] leading-[24px] font-semibold text-text">
-                      รายงาน ({activeOpen.reports.length})
-                    </h3>
+                  <div className="flex flex-col gap-[18px]">
+                    <AdminSectionTitle>รายงาน ({activeOpen.reports.length})</AdminSectionTitle>
                     {activeOpen.reports.map((rep) => (
                       <AdminDetailRowCard
                         key={rep.id}
                         badge={<AdminReportReasonBadge reason={rep.reason} />}
                         primary={rep.details || "ไม่มีรายละเอียดเพิ่มเติม"}
-                        secondary={
-                          <>
-                            {rep.reporterVerified
-                              ? "ผู้รายงานยืนยันแล้ว"
-                              : formatAccountAgeDaysThai(rep.reporterAccountAgeDays)}
-                            {!rep.countsTowardAutoHide ? " · ไม่นับรวมซ่อนอัตโนมัติ" : ""} ·{" "}
-                            {formatRelativeThaiTime(rep.createdAt, nowDate)}
-                          </>
-                        }
+                        secondary={[
+                          reporterLine(rep),
+                          rep.countsTowardAutoHide ? null : "ไม่นับรวมซ่อนอัตโนมัติ",
+                          formatAdminRelativeTime(rep.createdAt, nowDate),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       />
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <AdminActionsRow>
                     {activeOpen.phase === "UNDER_REVIEW" ? (
                       <Button
                         variant="secondary"
-                        size="lg"
                         disabled={mutating}
                         onClick={() => {
                           setDialogError(null);
@@ -539,7 +526,6 @@ export function AdminReportsClient({
                     ) : null}
                     <Button
                       variant="danger"
-                      size="lg"
                       disabled={mutating}
                       onClick={() => {
                         setDialogError(null);
@@ -551,7 +537,6 @@ export function AdminReportsClient({
                     {!isSellerAdmin ? (
                       <Button
                         variant="secondary"
-                        size="lg"
                         disabled={mutating}
                         onClick={() => {
                           setDialogError(null);
@@ -564,7 +549,6 @@ export function AdminReportsClient({
                     {activeOpen.legalHold ? (
                       <Button
                         variant="secondary"
-                        size="lg"
                         disabled={mutating}
                         onClick={() => {
                           setDialogError(null);
@@ -575,8 +559,7 @@ export function AdminReportsClient({
                       </Button>
                     ) : (
                       <Button
-                        variant="secondary"
-                        size="lg"
+                        variant="ghost"
                         disabled={mutating}
                         onClick={() => {
                           setDialogError(null);
@@ -586,38 +569,33 @@ export function AdminReportsClient({
                         ระงับไว้เป็นหลักฐาน
                       </Button>
                     )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                     <Link
-                      href={`/admin/users?q=${encodeURIComponent(activeOpen.sellerId)}&user=${encodeURIComponent(activeOpen.sellerId)}`}
-                      className={buttonClasses({ variant: "ghost", size: "sm" })}
+                      href={sellerProfileHref(activeOpen.sellerId)}
+                      className={buttonClasses({ variant: "ghost" })}
                     >
-                      <User className="h-4 w-4" aria-hidden="true" />
-                      <span>ดูผู้ขาย</span>
+                      ดูผู้ขาย
                     </Link>
                     <Link
                       href={`/admin/logs?targetId=${encodeURIComponent(activeOpen.itemId)}`}
-                      className={buttonClasses({ variant: "ghost", size: "sm" })}
+                      className={buttonClasses({ variant: "ghost" })}
                     >
-                      <FileSearch className="h-4 w-4" aria-hidden="true" />
-                      <span>ดูบันทึกการใช้งาน</span>
+                      ดูบันทึกการใช้งาน
                     </Link>
                     {activeOpen.phase === "LIVE" ? (
                       <Link
                         href={`/items/${activeOpen.itemId}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={buttonClasses({ variant: "ghost", size: "sm" })}
+                        className={buttonClasses({ variant: "ghost" })}
                       >
-                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
                         <span>เปิดหน้าประกาศ</span>
+                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
                       </Link>
                     ) : null}
-                  </div>
+                  </AdminActionsRow>
 
                   <AdminAuditFooterNote />
-                </section>
+                </AdminDetailPanel>
               ) : (
                 <AdminDetailEmpty />
               )
@@ -631,66 +609,55 @@ export function AdminReportsClient({
       ) : (
         <AdminSplitLayout
           list={
-            <div className="overflow-hidden rounded-[16px] border border-border bg-surface divide-y divide-border">
+            <AdminListPanel>
               {decidedGroups.map((group) => {
-                const selected = activeDecided?.itemId === group.itemId;
+                const detail = itemDetails.get(group.itemId);
                 return (
-                  <button
+                  <AdminListRow
                     key={group.itemId}
-                    type="button"
+                    selected={activeDecided?.itemId === group.itemId}
                     onClick={() => {
                       setSelectedDecidedId(group.itemId);
                       setBannerError(null);
                     }}
-                    className={[
-                      "flex w-full items-center gap-3 p-3.5 text-left transition-colors cursor-pointer",
-                      selected ? "bg-primary-soft/70" : "hover:bg-surface-muted/60",
-                    ].join(" ")}
-                  >
-                    <ListingImage
-                      baseUrl=""
-                      alt={group.itemTitle}
-                      sizes="48px"
-                      className="h-12 w-12 shrink-0 rounded-[10px]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] leading-[22px] font-medium text-text">
-                        {group.itemTitle}
-                      </p>
-                      <p className="mt-0.5 truncate text-[13px] leading-[18px] text-text-muted">
-                        {group.reports.length} รายงาน
-                        {group.resolvedBy ? ` · ผู้ดูแล ${shortHexId(group.resolvedBy)}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      {group.status === "UPHELD" ? (
-                        <Badge tone="red">
-                          ลบ · {ADMIN_REPORT_REASON_SHORT[group.primaryReason]}
-                        </Badge>
-                      ) : (
-                        <Badge tone="green">คืนสถานะ</Badge>
-                      )}
-                      {group.resolvedAt ? (
-                        <Badge tone="gray">{formatThaiShortDate(group.resolvedAt)}</Badge>
-                      ) : null}
-                    </div>
-                  </button>
+                    media={<ListThumb baseUrl={detail?.coverImageBaseUrl ?? ""} alt={group.itemTitle} />}
+                    title={group.itemTitle}
+                    subtitle={
+                      detail
+                        ? `${sellerLabel(detail.sellerName, detail.sellerId)} · ${formatPriceThb(detail.priceThb)}`
+                        : `${group.reports.length} รายงาน`
+                    }
+                    status={
+                      <>
+                        {group.status === "UPHELD" ? (
+                          <Badge tone="red">
+                            ลบ · {ADMIN_REPORT_REASON_SHORT[group.primaryReason]}
+                          </Badge>
+                        ) : (
+                          <Badge tone="green">คืนสถานะ</Badge>
+                        )}
+                        {group.resolvedAt ? (
+                          <Badge tone="gray">{formatThaiShortDate(group.resolvedAt)}</Badge>
+                        ) : null}
+                      </>
+                    }
+                  />
                 );
               })}
-            </div>
+            </AdminListPanel>
           }
           detail={
             activeDecided ? (
-              <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-                <div className="flex items-start gap-4">
-                  <ListingImage
-                    baseUrl={decidedDetail?.coverImageBaseUrl ?? ""}
-                    alt={activeDecided.itemTitle}
-                    sizes="112px"
-                    className="h-28 w-28 shrink-0 rounded-[14px]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+              <AdminDetailPanel>
+                <AdminDetailHero
+                  media={
+                    <HeroThumb
+                      baseUrl={decidedDetail?.coverImageBaseUrl ?? ""}
+                      alt={activeDecided.itemTitle}
+                    />
+                  }
+                  badges={
+                    <>
                       {decidedDetail ? (
                         <AdminItemStatusBadge
                           phase={decidedDetail.phase}
@@ -703,44 +670,39 @@ export function AdminReportsClient({
                       )}
                       {decidedDetail ? (
                         <>
-                          <Badge tone="gray">
-                            {meta.categories.find((c) => c.id === decidedDetail.categoryId)
-                              ?.nameTh ?? "หมวดหมู่"}
-                          </Badge>
+                          <Badge tone="gray">{categoryName(decidedDetail.categoryId)}</Badge>
                           {decidedDetail.dormBuildingId ? (
-                            <Badge tone="blue">
-                              {meta.dormBuildings.find((d) => d.id === decidedDetail.dormBuildingId)
-                                ?.nameTh ?? ""}
-                            </Badge>
+                            <Badge tone="blue">{dormName(decidedDetail.dormBuildingId)}</Badge>
                           ) : null}
                         </>
                       ) : null}
-                    </div>
-                    <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
-                      {decidedDetail?.title ?? activeDecided.itemTitle}
-                    </h2>
-                    {decidedDetail ? (
-                      <>
-                        <p className="mt-0.5 text-[18px] leading-[26px] font-bold text-primary">
-                          {formatPriceThb(decidedDetail.priceThb)}
-                        </p>
-                        <p className="mt-1 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
-                          ผู้ขาย{" "}
-                          {decidedDetail.sellerName ??
-                            `ผู้ใช้ ${shortHexId(decidedDetail.sellerId)}`}
-                          {decidedDetail.endedAt
-                            ? ` · สิ้นสุด ${formatThaiShortDate(decidedDetail.endedAt)}`
-                            : ""}
-                          {!decidedDetail.legalHold && decidedDetail.endedAt
-                            ? " · รูปภาพถูกลบแล้ว"
-                            : ""}
-                        </p>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
+                    </>
+                  }
+                  title={decidedDetail?.title ?? activeDecided.itemTitle}
+                  price={decidedDetail ? formatPriceThb(decidedDetail.priceThb) : undefined}
+                  meta={
+                    decidedDetail
+                      ? [
+                          `ผู้ขาย ${sellerLabel(decidedDetail.sellerName, decidedDetail.sellerId)}`,
+                          decidedSeller
+                            ? formatAccountAgeDaysThai(
+                                accountAgeDaysFromIso(decidedSeller.user.createdAt, nowDate),
+                              )
+                            : null,
+                          decidedDetail.endedAt
+                            ? `สิ้นสุด ${formatThaiShortDate(decidedDetail.endedAt)}`
+                            : null,
+                          !decidedDetail.legalHold && decidedDetail.endedAt
+                            ? "รูปภาพถูกลบแล้ว"
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : undefined
+                  }
+                />
 
-                <hr className="border-border" />
+                <AdminDivider />
 
                 <AdminInfoNotice tone="info">
                   {activeDecided.status === "UPHELD" ? "ลบ" : "คืนสถานะ"}
@@ -757,40 +719,58 @@ export function AdminReportsClient({
                       : ""}
                 </AdminInfoNotice>
 
-                <div className="flex flex-col gap-2.5">
-                  <h3 className="text-[17px] leading-[24px] font-semibold text-text">
+                <div className="flex flex-col gap-[18px]">
+                  <AdminSectionTitle>
                     รายงาน ({activeDecided.reports.length}) ·{" "}
                     {activeDecided.status === "UPHELD" ? "ยืนยันการละเมิด" : "ไม่พบการละเมิด"}
-                  </h3>
-                  {activeDecided.reports.map((rep) => (
-                    <AdminDetailRowCard
-                      key={rep.id}
-                      badge={<AdminReportReasonBadge reason={rep.reason} />}
-                      primary={rep.details || "ไม่มีรายละเอียดเพิ่มเติม"}
-                      secondary={`ส่งรายงาน ${formatThaiShortDate(rep.createdAt)}`}
-                    />
-                  ))}
+                  </AdminSectionTitle>
+                  {activeDecided.reports.map((rep) => {
+                    const entry = decidedDetail?.reports.find((r) => r.id === rep.id);
+                    return (
+                      <AdminDetailRowCard
+                        key={rep.id}
+                        badge={<AdminReportReasonBadge reason={rep.reason} />}
+                        primary={rep.details || "ไม่มีรายละเอียดเพิ่มเติม"}
+                        secondary={
+                          entry
+                            ? `${reporterLine(entry)} · ${formatThaiShortDate(rep.createdAt)}`
+                            : `ส่งรายงาน ${formatThaiShortDate(rep.createdAt)}`
+                        }
+                      />
+                    );
+                  })}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <AdminActionsRow>
                   {decidedDetail ? (
                     <Link
-                      href={`/admin/users?q=${encodeURIComponent(decidedDetail.sellerId)}&user=${encodeURIComponent(decidedDetail.sellerId)}`}
-                      className={buttonClasses({ variant: "secondary", size: "lg" })}
+                      href={sellerProfileHref(decidedDetail.sellerId)}
+                      className={buttonClasses({ variant: "secondary" })}
                     >
                       ดูผู้ขาย
                     </Link>
                   ) : null}
                   <Link
                     href={`/admin/logs?targetId=${encodeURIComponent(activeDecided.itemId)}`}
-                    className={buttonClasses({ variant: "ghost", size: "lg" })}
+                    className={buttonClasses({ variant: "ghost" })}
                   >
                     ดูบันทึกการใช้งาน
                   </Link>
-                </div>
+                  {decidedDetail?.phase === "LIVE" ? (
+                    <Link
+                      href={`/items/${decidedDetail.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonClasses({ variant: "ghost" })}
+                    >
+                      <span>เปิดหน้าประกาศ</span>
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </AdminActionsRow>
 
                 <AdminAuditFooterNote />
-              </section>
+              </AdminDetailPanel>
             ) : (
               <AdminDetailEmpty />
             )
@@ -798,7 +778,7 @@ export function AdminReportsClient({
         />
       )}
 
-      {/* Restore confirmation (Figma 90:5552) */}
+      {/* Restore confirmation */}
       <ConfirmDialog
         open={Boolean(restoreTarget)}
         onClose={() => {
@@ -828,9 +808,7 @@ export function AdminReportsClient({
           removeTarget
             ? !(
                 removeTarget.sellerId === currentAdminId ||
-                (userDetailMap[removeTarget.sellerId] !== undefined &&
-                  userDetailMap[removeTarget.sellerId] !== "missing" &&
-                  (userDetailMap[removeTarget.sellerId] as AdminUserDetail).user.role === "ADMIN")
+                sellerDetail(removeTarget.sellerId)?.user.role === "ADMIN"
               )
             : true
         }
@@ -847,12 +825,13 @@ export function AdminReportsClient({
           banTarget
             ? {
                 id: banTarget.sellerId,
-                name: banTarget.sellerName ?? `ผู้ใช้ ${shortHexId(banTarget.sellerId)}`,
+                name: sellerLabel(banTarget.sellerName, banTarget.sellerId),
                 liveListings: openSeller?.user.liveListings ?? 1,
                 upheldReports: openSeller?.user.upheldReports,
                 accountAgeDays: openSeller
                   ? accountAgeDaysFromIso(openSeller.user.createdAt, nowDate)
                   : undefined,
+                avatarUrl: openSeller?.user.avatarUrl ?? null,
               }
             : null
         }
@@ -897,6 +876,11 @@ export function AdminReportsClient({
                 coverImageBaseUrl: releaseTarget.coverImageBaseUrl,
                 legalHoldSince: openDetail?.legalHoldSince ?? null,
                 isEnded: false,
+                stateLabel: openDetail
+                  ? adminItemStateWithDate(openDetail)
+                  : releaseTarget.phase === "UNDER_REVIEW"
+                    ? "ซ่อนอัตโนมัติ"
+                    : undefined,
               }
             : null
         }

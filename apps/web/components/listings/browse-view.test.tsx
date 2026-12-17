@@ -1,0 +1,152 @@
+import {
+  LIMITS,
+  type BrowseResponse,
+  type ItemCard as ItemCardData,
+  type MetaResponse,
+} from "@chula-marketplace/shared";
+import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const status = vi.hoisted(() => ({ isOffline: false }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: ReactNode; [key: string]: unknown }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@/components/ui/listing-image", () => ({
+  ListingImage: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />,
+}));
+
+vi.mock("@/components/layout/banner-placement", () => ({ MobileBannerSlot: () => null }));
+
+vi.mock("@/components/layout/status-provider", () => ({
+  useSiteStatus: () => ({
+    status: status.isOffline ? "down" : "ok",
+    isOffline: status.isOffline,
+    isSearchDegraded: false,
+    maintenanceBanner: null,
+    announcement: null,
+    dismissAnnouncement: vi.fn(),
+  }),
+}));
+
+const { BrowseView } = await import("./browse-view");
+
+const META: MetaResponse = {
+  categories: [
+    { id: 2, slug: "appliances", nameTh: "เครื่องใช้ไฟฟ้า", shortNameTh: "เครื่องใช้ไฟฟ้า", nameEn: "Appliances" },
+  ],
+  dormBuildings: [
+    { id: 1, slug: "champi", nameTh: "ตึกจำปี", shortNameTh: "จำปี", nameEn: "Champi" },
+    { id: 2, slug: "champa", nameTh: "ตึกจำปา", shortNameTh: "จำปา", nameEn: "Champa" },
+  ],
+  predefinedTags: [],
+  limits: { ...LIMITS, maxActiveListings: 5 },
+  policyVersions: { tos: "1", privacy: "1" },
+};
+
+const ITEM: ItemCardData = {
+  id: "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+  title: "ตู้เย็นมินิ 1.7 คิว",
+  priceThb: 2300,
+  categoryId: 2,
+  dormBuildingId: 2,
+  coverImageBaseUrl: "https://img.example.test/items/x/y",
+  sellerVerified: false,
+  publishedAt: "2026-12-16T08:00:00.000Z",
+};
+
+function responseOf(items: ItemCardData[]): BrowseResponse {
+  return { items, page: 1, limit: 24, total: items.length, source: "search" };
+}
+
+describe("BrowseView", () => {
+  beforeEach(() => {
+    status.isOffline = false;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+  });
+  afterEach(cleanup);
+
+  it("shows an empty search without a count, a sort button or a card, then other dorms after a divider", () => {
+    const { container } = render(
+      <BrowseView
+        meta={META}
+        response={responseOf([])}
+        filters={{ q: "ตู้เย็นสองประตู", dorm: "champi", maxPrice: 1000 }}
+        heading="ผลการค้นหา “ตู้เย็นสองประตู”"
+        suggestionWordText="ตู้เย็น"
+        otherDormWordText="ตู้เย็น"
+        otherDormItems={[ITEM]}
+      />,
+    );
+
+    expect(screen.queryByText(/^พบ /)).toBeNull();
+    expect(screen.queryByRole("button", { name: /เกี่ยวข้องที่สุด/ })).toBeNull();
+    expect(screen.getByRole("heading", { name: "ไม่พบ “ตู้เย็นสองประตู”" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "ล้างตัวกรอง" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "ค้นหา “ตู้เย็น”" })).toBeTruthy();
+    expect(container.querySelector(".rounded-\\[16px\\]")).toBeNull();
+    expect(container.querySelector('[role="presentation"].bg-border')).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "ตู้เย็นในตึกอื่น" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "ดูทั้งหมด" })).toBeNull();
+    // The desktop summary still counts the (zero) results.
+    expect(screen.getByText("ตึกจำปี · ไม่เกิน ฿1,000 · 0 รายการ")).toBeTruthy();
+  });
+
+  it("shows search-unavailable as a message over the filtered listings, keeping the search heading", () => {
+    render(
+      <BrowseView
+        meta={META}
+        response={{ ...responseOf([ITEM]), source: "database" }}
+        filters={{ q: "พัดลม", dorm: "champi", maxPrice: 1000 }}
+        heading="ผลการค้นหา “พัดลม”"
+        searchUnavailable
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "ค้นหา “พัดลม” ไม่ได้ชั่วคราว" })).toBeTruthy();
+    expect(screen.getByText("ระบบค้นหาขัดข้อง ยังดูตามหมวดหมู่ ตึก และราคาได้ตามปกติ")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "ลองใหม่" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "ดูโดยไม่ใช้คำค้น" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "ประกาศตามตัวกรองนี้" })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { name: "ผลการค้นหา “พัดลม”" }).length).toBeGreaterThan(0);
+    expect(screen.getByText("ตึกจำปี · ไม่เกิน ฿1,000")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /ใหม่ล่าสุด|เกี่ยวข้องที่สุด/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /ตู้เย็นมินิ/ })).toBeTruthy();
+  });
+
+  it("while loading, keeps the real heading and sort button and only skeletons the count and cards", () => {
+    render(
+      <BrowseView
+        meta={META}
+        response={responseOf([])}
+        filters={{ q: "พัดลม" }}
+        heading="ผลการค้นหา “พัดลม”"
+        loading
+      />,
+    );
+
+    expect(screen.getAllByRole("heading", { name: "ผลการค้นหา “พัดลม”" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /เกี่ยวข้องที่สุด/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/รายการ/)).toBeNull();
+    expect(screen.queryByText(/ไม่พบ/)).toBeNull();
+    expect(screen.getByRole("searchbox", { name: "ค้นหาประกาศ" })).toHaveProperty("value", "พัดลม");
+  });
+});

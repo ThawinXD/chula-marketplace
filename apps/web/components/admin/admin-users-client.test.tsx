@@ -101,4 +101,22 @@ describe("AdminUsersClient admin protection", () => {
     expect(screen.queryByText("ผู้ดูแลระบบ")).toBeNull();
     expect(screen.getByRole("button", { name: "แบนผู้ใช้" })).toBeTruthy();
   });
+
+  it("offers only the ทั้งหมด / ถูกแบน / ลบบัญชีแล้ว filters", () => {
+    const regularUser = makeAdminUser({});
+
+    render(
+      <AdminUsersClient
+        initialUsers={[regularUser]}
+        initialDetail={{ user: regularUser, listings: [] }}
+        initialQuery={{ q: "" }}
+        nowIso="2026-12-15T12:00:00.000Z"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "ทั้งหมด" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ถูกแบน" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ลบบัญชีแล้ว" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "ใช้งาน" })).toBeNull();
+  });
 });

@@ -1,21 +1,19 @@
 "use client";
 
 import type {
-  AdminItemDetail,
   AdminLegalHoldRequest,
   MetaResponse,
   TakedownCreateRequest,
   TakedownRejectReason,
   TakedownRequestItem,
 } from "@chula-marketplace/shared";
-import { FileSearch, FileText, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   createAdminTakedownAction,
   decideAdminTakedownAction,
-  fetchAdminItemDetailAction,
   setAdminLegalHoldAction,
 } from "@/app/admin/actions";
 import {
@@ -25,16 +23,27 @@ import {
 } from "@/components/admin/admin-badges";
 import { AdminLegalHoldDialog, AdminReleaseHoldDialog } from "@/components/admin/admin-dialogs";
 import {
+  AdminActionsRow,
   AdminDetailEmpty,
+  AdminDetailHero,
+  AdminDetailPanel,
   AdminDetailRowCard,
+  AdminDivider,
   AdminInfoNotice,
+  AdminListPanel,
+  AdminListRow,
   AdminPageHeader,
+  AdminSectionTitle,
   AdminSplitLayout,
 } from "@/components/admin/admin-primitives";
 import {
   RecordTakedownDialog,
   RejectTakedownDialog,
 } from "@/components/admin/admin-takedown-dialogs";
+import {
+  MAX_BACKGROUND_DETAILS,
+  useAdminItemDetails,
+} from "@/components/admin/use-admin-item-details";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { chipClasses } from "@/components/ui/chip";
@@ -42,17 +51,19 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { ListingImage } from "@/components/ui/listing-image";
 import { useToast } from "@/components/ui/toast";
 import {
-  TAKEDOWN_CHANNEL_LABELS,
+  TAKEDOWN_CHANNEL_VIA_LABELS,
   TAKEDOWN_GROUND_LABELS,
   TAKEDOWN_REJECT_REASON_LABELS,
   TAKEDOWN_REQUESTER_LABELS,
   adminErrorCopy,
+  adminItemStateWithDate,
   shortHexId,
 } from "@/lib/copy/admin";
 import {
   formatPriceThb,
   formatThaiShortDate,
   formatThaiShortDateTime,
+  formatTimeUntilThai,
 } from "@/lib/format";
 
 export function AdminTakedownsClient({
@@ -79,7 +90,6 @@ export function AdminTakedownsClient({
     [takedowns, selectedId],
   );
 
-  const [itemDetailMap, setItemDetailMap] = useState<Record<string, AdminItemDetail | "missing">>({});
   const [bannerError, setBannerError] = useState<string | null>(null);
 
   // Dialog states
@@ -92,36 +102,22 @@ export function AdminTakedownsClient({
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [mutating, startTransition] = useTransition();
 
-  const activeItemId = activeTakedown?.itemId;
-  useEffect(() => {
-    if (!activeItemId) return;
-    if (itemDetailMap[activeItemId] !== undefined) return;
-    let cancelled = false;
-    fetchAdminItemDetailAction(activeItemId).then((res) => {
-      if (cancelled) return;
-      setItemDetailMap((prev) => ({
-        ...prev,
-        [activeItemId]: res.ok ? res.data : "missing",
-      }));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeItemId, itemDetailMap]);
+  const nowDate = useMemo(() => new Date(nowIso), [nowIso]);
 
-  const itemDetail =
-    activeTakedown &&
-    itemDetailMap[activeTakedown.itemId] &&
-    itemDetailMap[activeTakedown.itemId] !== "missing"
-      ? (itemDetailMap[activeTakedown.itemId] as AdminItemDetail)
-      : null;
+  // The register carries only the listing's ID and title, so covers and listing details come
+  // from each listing's admin detail. The selected request's listing is fetched first.
+  const detailIds = useMemo(
+    () => [
+      ...(activeTakedown ? [activeTakedown.itemId] : []),
+      ...takedowns.slice(0, MAX_BACKGROUND_DETAILS).map((t) => t.itemId),
+    ],
+    [activeTakedown, takedowns],
+  );
+  const itemDetails = useAdminItemDetails(detailIds);
+  const itemDetail = itemDetails.get(activeTakedown?.itemId);
 
   function invalidateItem(itemId: string) {
-    setItemDetailMap((prev) => {
-      const next = { ...prev };
-      delete next[itemId];
-      return next;
-    });
+    itemDetails.invalidate(itemId);
   }
 
   function handleRecordSubmit(body: TakedownCreateRequest) {
@@ -288,62 +284,47 @@ export function AdminTakedownsClient({
       ) : (
         <AdminSplitLayout
           list={
-            <div className="overflow-hidden rounded-[16px] border border-border bg-surface divide-y divide-border">
+            <AdminListPanel>
               {takedowns.map((td) => {
-                const selected = activeTakedown?.id === td.id;
+                const detail = itemDetails.get(td.itemId);
                 return (
-                  <button
+                  <AdminListRow
                     key={td.id}
-                    type="button"
+                    selected={activeTakedown?.id === td.id}
                     onClick={() => {
                       setSelectedId(td.id);
                       setBannerError(null);
                     }}
-                    className={[
-                      "flex w-full items-center gap-3 p-3.5 text-left transition-colors cursor-pointer",
-                      selected ? "bg-primary-soft/70" : "hover:bg-surface-muted/60",
-                    ].join(" ")}
-                  >
-                    <div
-                      className={[
-                        "flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px]",
-                        td.status === "PENDING"
-                          ? "bg-warning-soft text-warning"
-                          : td.status === "REMOVED"
-                            ? "bg-danger-soft text-danger"
-                            : "bg-surface-muted text-text-muted",
-                      ].join(" ")}
-                    >
-                      <FileText className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] leading-[22px] font-medium text-text">
-                        {td.code} · {TAKEDOWN_GROUND_LABELS[td.grounds]}
-                      </p>
-                      <p className="mt-0.5 truncate text-[13px] leading-[18px] text-text-muted">
-                        {TAKEDOWN_REQUESTER_LABELS[td.requester]} · ได้รับ{" "}
-                        {formatThaiShortDate(td.receivedAt)} ·{" "}
-                        {TAKEDOWN_CHANNEL_LABELS[td.channel]}
-                      </p>
-                    </div>
-                    <AdminTakedownStatusBadge status={td.status} />
-                  </button>
+                    media={
+                      <ListingImage
+                        baseUrl={detail?.coverImageBaseUrl ?? ""}
+                        alt={td.itemTitle}
+                        sizes="48px"
+                        className="h-12 w-12 shrink-0 rounded-[8px]"
+                      />
+                    }
+                    title={`${td.code} · ${TAKEDOWN_GROUND_LABELS[td.grounds]}`}
+                    subtitle={`${TAKEDOWN_REQUESTER_LABELS[td.requester]} · ได้รับ ${formatThaiShortDate(td.receivedAt)} ${TAKEDOWN_CHANNEL_VIA_LABELS[td.channel]}`}
+                    status={<AdminTakedownStatusBadge status={td.status} />}
+                  />
                 );
               })}
-            </div>
+            </AdminListPanel>
           }
           detail={
             activeTakedown ? (
-              <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-surface p-5">
-                <div className="flex items-start gap-4">
-                  <ListingImage
-                    baseUrl={itemDetail?.coverImageBaseUrl ?? ""}
-                    alt={activeTakedown.itemTitle}
-                    sizes="112px"
-                    className="h-28 w-28 shrink-0 rounded-[14px]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+              <AdminDetailPanel>
+                <AdminDetailHero
+                  media={
+                    <ListingImage
+                      baseUrl={itemDetail?.coverImageBaseUrl ?? ""}
+                      alt={activeTakedown.itemTitle}
+                      sizes="112px"
+                      className="h-28 w-28 shrink-0 rounded-[12px]"
+                    />
+                  }
+                  badges={
+                    <>
                       <AdminTakedownStatusBadge status={activeTakedown.status} />
                       {itemDetail ? (
                         <>
@@ -360,36 +341,27 @@ export function AdminTakedownsClient({
                           </Badge>
                         </>
                       ) : null}
-                    </div>
-                    <h2 className="mt-2 wrap-anywhere text-[20px] leading-[28px] font-semibold text-text">
-                      {itemDetail?.title ?? activeTakedown.itemTitle}
-                    </h2>
-                    {itemDetail ? (
-                      <>
-                        <p className="mt-0.5 text-[18px] leading-[26px] font-bold text-primary">
-                          {formatPriceThb(itemDetail.priceThb)}
-                        </p>
-                        <p className="mt-1 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
-                          ผู้ขาย{" "}
-                          {itemDetail.sellerName ??
-                            `ผู้ใช้ ${shortHexId(itemDetail.sellerId)}`}{" "}
-                          · ลงประกาศ {formatThaiShortDate(itemDetail.publishedAt)}
-                        </p>
-                      </>
-                    ) : (
-                      <p className="mt-1 text-[13px] text-text-muted">
-                        ประกาศ {shortHexId(activeTakedown.itemId)}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                    </>
+                  }
+                  title={itemDetail?.title ?? activeTakedown.itemTitle}
+                  price={itemDetail ? formatPriceThb(itemDetail.priceThb) : undefined}
+                  meta={
+                    itemDetail
+                      ? [
+                          `ผู้ขาย ${itemDetail.sellerName ?? `ผู้ใช้ ${shortHexId(itemDetail.sellerId)}`}`,
+                          `ลงประกาศ ${formatThaiShortDate(itemDetail.publishedAt)}`,
+                          itemDetail.endedAt
+                            ? adminItemStateWithDate(itemDetail)
+                            : formatTimeUntilThai("หมดอายุใน", itemDetail.expiresAt, nowDate),
+                        ].join(" · ")
+                      : `ประกาศ ${shortHexId(activeTakedown.itemId)}`
+                  }
+                />
 
-                <hr className="border-border" />
+                <AdminDivider />
 
-                <div className="flex flex-col gap-2.5">
-                  <h3 className="text-[17px] leading-[24px] font-semibold text-text">
-                    คำขอ {activeTakedown.code}
-                  </h3>
+                <div className="flex flex-col gap-[18px]">
+                  <AdminSectionTitle>คำขอ {activeTakedown.code}</AdminSectionTitle>
 
                   <AdminDetailRowCard
                     badge={<Badge tone="gray">เหตุ</Badge>}
@@ -399,7 +371,7 @@ export function AdminTakedownsClient({
 
                   <AdminDetailRowCard
                     badge={<Badge tone="gray">ผู้ยื่น</Badge>}
-                    primary={`${TAKEDOWN_REQUESTER_LABELS[activeTakedown.requester]} · ${TAKEDOWN_CHANNEL_LABELS[activeTakedown.channel]} · ได้รับ ${formatThaiShortDateTime(activeTakedown.receivedAt)}`}
+                    primary={`${TAKEDOWN_REQUESTER_LABELS[activeTakedown.requester]} · ${TAKEDOWN_CHANNEL_VIA_LABELS[activeTakedown.channel]} · ได้รับ ${formatThaiShortDateTime(activeTakedown.receivedAt)}`}
                     secondary={`เลขอ้างอิง: ${activeTakedown.reference}`}
                   />
 
@@ -434,80 +406,74 @@ export function AdminTakedownsClient({
                   ) : null}
                 </div>
 
-                {activeTakedown.status === "PENDING" ? (
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                    <Button
-                      variant="danger"
-                      size="lg"
-                      disabled={mutating}
-                      onClick={() => {
-                        setDialogError(null);
-                        setRemoveConfirmOpen(true);
-                      }}
-                    >
-                      ลบประกาศตามคำขอ
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="lg"
-                      disabled={mutating}
-                      onClick={() => {
-                        setDialogError(null);
-                        setRejectOpen(true);
-                      }}
-                    >
-                      ปฏิเสธคำขอ
-                    </Button>
-                    {itemDetail ? (
-                      itemDetail.legalHold ? (
-                        <Button
-                          variant="secondary"
-                          size="lg"
-                          disabled={mutating}
-                          onClick={() => {
-                            setDialogError(null);
-                            setReleaseOpen(true);
-                          }}
-                        >
-                          ปลดการระงับ
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="secondary"
-                          size="lg"
-                          disabled={mutating}
-                          onClick={() => {
-                            setDialogError(null);
-                            setHoldOpen(true);
-                          }}
-                        >
-                          ระงับไว้เป็นหลักฐาน
-                        </Button>
-                      )
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                <AdminActionsRow>
+                  {activeTakedown.status === "PENDING" ? (
+                    <>
+                      <Button
+                        variant="danger"
+                        disabled={mutating}
+                        onClick={() => {
+                          setDialogError(null);
+                          setRemoveConfirmOpen(true);
+                        }}
+                      >
+                        ลบประกาศตามคำขอ
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={mutating}
+                        onClick={() => {
+                          setDialogError(null);
+                          setRejectOpen(true);
+                        }}
+                      >
+                        ปฏิเสธคำขอ
+                      </Button>
+                      {itemDetail ? (
+                        itemDetail.legalHold ? (
+                          <Button
+                            variant="secondary"
+                            disabled={mutating}
+                            onClick={() => {
+                              setDialogError(null);
+                              setReleaseOpen(true);
+                            }}
+                          >
+                            ปลดการระงับ
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            disabled={mutating}
+                            onClick={() => {
+                              setDialogError(null);
+                              setHoldOpen(true);
+                            }}
+                          >
+                            ระงับไว้เป็นหลักฐาน
+                          </Button>
+                        )
+                      ) : null}
+                    </>
+                  ) : null}
                   {itemDetail ? (
                     <Link
                       href={`/admin/items?q=${encodeURIComponent(itemDetail.id)}&item=${encodeURIComponent(itemDetail.id)}`}
-                      className={buttonClasses({ variant: "ghost", size: "sm" })}
+                      className={buttonClasses({ variant: "ghost" })}
                     >
-                      <span>ดูข้อมูลประกาศ</span>
+                      ดูข้อมูลประกาศ
                     </Link>
                   ) : null}
                   <Link
                     href={`/admin/logs?targetId=${encodeURIComponent(activeTakedown.id)}`}
-                    className={buttonClasses({ variant: "ghost", size: "sm" })}
+                    className={buttonClasses({ variant: "ghost" })}
                   >
-                    <FileSearch className="h-4 w-4" aria-hidden="true" />
-                    <span>ดูบันทึกการใช้งาน</span>
+                    ดูบันทึกการใช้งาน
                   </Link>
-                </div>
+                </AdminActionsRow>
 
                 <AdminAuditFooterNote />
-              </section>
+              </AdminDetailPanel>
             ) : (
               <AdminDetailEmpty />
             )
@@ -595,6 +561,7 @@ export function AdminTakedownsClient({
                 legalHoldSince: itemDetail.legalHoldSince,
                 isEnded:
                   itemDetail.status !== "ACTIVE" && itemDetail.status !== "UNDER_REVIEW",
+                stateLabel: adminItemStateWithDate(itemDetail),
               }
             : null
         }

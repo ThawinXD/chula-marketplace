@@ -1,14 +1,20 @@
 import type { BrowseResponse, ItemCard as ItemCardData, MetaResponse } from "@chula-marketplace/shared";
-import { AlertTriangle, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { RefreshOnReturn } from "@/components/listings/refresh-on-return";
 import { buttonClasses } from "@/components/ui/button";
+import { ItemCardSkeleton, Skeleton } from "@/components/ui/skeleton";
 import {
   buildFilterHref,
   formatPriceRangeLabel,
   type ActiveFilters,
 } from "@/lib/browse-query";
-import { DEGRADED_SEARCH_COPY } from "@/lib/copy/errors";
+import {
+  SEARCH_UNAVAILABLE_BODY,
+  SEARCH_UNAVAILABLE_FALLBACK_HEADING,
+  searchUnavailableTitle,
+} from "@/lib/copy/errors";
 import {
   ActiveFilterChips,
   BrowseToolbarControls,
@@ -29,6 +35,11 @@ export interface BrowseViewProps {
   otherDormItems?: ItemCardData[];
   searchUnavailable?: boolean;
   apiUnavailable?: boolean;
+  /**
+   * Results still loading: the page's own controls render for real (search bar, chips, sidebar,
+   * heading, sort) and only the count and the cards are skeletons.
+   */
+  loading?: boolean;
 }
 
 export function BrowseView({
@@ -42,6 +53,7 @@ export function BrowseView({
   otherDormItems = [],
   searchUnavailable = false,
   apiUnavailable = false,
+  loading = false,
 }: BrowseViewProps) {
   const dormById = new Map(meta.dormBuildings.map((d) => [d.id, d]));
   const totalPages = Math.max(1, Math.ceil(response.total / response.limit));
@@ -75,16 +87,31 @@ export function BrowseView({
   }
 
   const otherDormLabel = otherDormWordText ?? suggestionWordText;
+  const isEmpty = !loading && response.items.length === 0;
+  // With no results (or no search at all) there is nothing to count or sort.
+  const resultsHaveHeader = loading || (!isEmpty && !searchUnavailable);
+  const countLabel = `${response.total.toLocaleString("th-TH")} รายการ`;
+
+  const toolbar = (opts: { showMobileFilterButton?: boolean; showSort?: boolean } = {}) => (
+    <BrowseToolbarControls
+      categories={meta.categories}
+      dormBuildings={meta.dormBuildings}
+      filters={filters}
+      totalResults={loading ? undefined : response.total}
+      showMobileFilterButton={opts.showMobileFilterButton}
+      showSort={opts.showSort}
+    />
+  );
 
   return (
     <>
       {/* Reloads the listings after 5+ minutes away from the tab, or when this cached copy is out of date */}
-      <RefreshOnReturn renderedAt={nowIso} />
+      {loading ? null : <RefreshOnReturn renderedAt={nowIso} />}
       <MobileSearchAndCategories
         categories={meta.categories}
         dormBuildings={meta.dormBuildings}
         filters={filters}
-        totalResults={response.total}
+        totalResults={loading ? undefined : response.total}
       />
 
       <div className="mx-auto flex w-full max-w-[1292px] gap-8 px-4 pt-4 md:px-6 md:pt-7">
@@ -96,71 +123,36 @@ export function BrowseView({
           liveTotalCount={meta.liveTotalCount}
         />
 
-        <div className="min-w-0 flex-1 flex flex-col gap-4">
-          {searchUnavailable ? (
-            <div className="rounded-[16px] border border-border bg-warning-soft/60 p-4">
-              <div className="flex items-start gap-2.5 text-warning">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                <div className="flex-1">
-                  <p className="text-[15px] leading-[22px] font-semibold">
-                    {DEGRADED_SEARCH_COPY}
-                  </p>
-                  <p className="mt-1 text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
-                    ไม่สามารถค้นหาคำว่า “{filters.q}” ได้ในขณะนี้ แสดงประกาศตามตัวกรองอื่นแทน
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Link
-                      href={buildFilterHref(filters)}
-                      className={buttonClasses({ variant: "secondary", size: "sm" })}
-                    >
-                      ลองใหม่
-                    </Link>
-                    <Link
-                      href={buildFilterHref({ ...filters, q: undefined, sort: "newest", page: 1 })}
-                      className={buttonClasses({ variant: "ghost", size: "sm" })}
-                    >
-                      ดูโดยไม่ใช้คำค้น
-                    </Link>
-                  </div>
+        <div className="min-w-0 flex-1 flex flex-col gap-4 md:gap-5">
+          {/* Mobile results header (1.1 / 1.2). A search with no results, or with search down,
+              goes straight to the message: the search bar above already shows the term. */}
+          {filters.q ? (
+            <>
+              <h1 className="sr-only">{heading}</h1>
+              {resultsHaveHeader ? (
+                <div className="flex items-center justify-between gap-3 md:hidden">
+                  {loading ? (
+                    <Skeleton className="h-4 w-[150px]" />
+                  ) : (
+                    <p className="min-w-0 truncate text-[13px] leading-[20px] text-text-muted">
+                      พบ {countLabel} สำหรับ “{filters.q}”
+                    </p>
+                  )}
+                  {toolbar({ showMobileFilterButton: false })}
                 </div>
-              </div>
+              ) : null}
+            </>
+          ) : (
+            <div className="flex items-center justify-between gap-3 md:hidden">
+              {/* Wraps rather than truncating: the sort and filter buttons leave little room. */}
+              <h1 className="line-clamp-2 min-w-0 text-[17px] leading-[26px] font-semibold text-text">
+                {heading}
+              </h1>
+              {!hasFilters ? <OfflineUpdatedLabel nowIso={nowIso} /> : null}
+              {/* The filter button stays with no results: it is how to widen the filters. */}
+              {toolbar({ showSort: !isEmpty })}
             </div>
-          ) : null}
-
-          {/* Mobile results header (1.1 / 1.2) */}
-          <div className="flex items-center justify-between gap-3 md:hidden">
-            {filters.q && !searchUnavailable ? (
-              <>
-                <h1 className="sr-only">{heading}</h1>
-                <p className="min-w-0 truncate text-[13px] leading-[20px] text-text-muted">
-                  พบ {response.total.toLocaleString("th-TH")} รายการ สำหรับ “{filters.q}”
-                </p>
-                <BrowseToolbarControls
-                  categories={meta.categories}
-                  dormBuildings={meta.dormBuildings}
-                  filters={filters}
-                  totalResults={response.total}
-                  showMobileFilterButton={false}
-                />
-              </>
-            ) : (
-              <>
-                <div className="min-w-0 flex flex-col">
-                  {/* Wraps rather than truncating: the sort and filter buttons leave little room. */}
-                  <h1 className="line-clamp-2 text-[17px] leading-[26px] font-semibold text-text">
-                    {searchUnavailable ? "ประกาศตามตัวกรองนี้" : heading}
-                  </h1>
-                  {!hasFilters ? <OfflineUpdatedLabel nowIso={nowIso} /> : null}
-                </div>
-                <BrowseToolbarControls
-                  categories={meta.categories}
-                  dormBuildings={meta.dormBuildings}
-                  filters={filters}
-                  totalResults={response.total}
-                />
-              </>
-            )}
-          </div>
+          )}
 
           {/* Mobile active chips when browsing without search query */}
           {!filters.q && hasFilters ? (
@@ -173,30 +165,28 @@ export function BrowseView({
             />
           ) : null}
 
-          {/* Desktop results header (1.6 / 1.8 / 1.10) */}
+          {/* Desktop results header (1.6 / 1.8 / 1.9 / 1.10) */}
           <div className="hidden items-center justify-between gap-4 md:flex">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-              <h1 className="text-[20px] leading-[30px] font-semibold text-text">
-                {searchUnavailable ? "ประกาศตามตัวกรองนี้" : heading}
-              </h1>
-              {filters.q || hasFilters ? (
+              <h1 className="text-[20px] leading-[30px] font-semibold text-text">{heading}</h1>
+              {loading ? (
+                <Skeleton className="h-4 w-[220px] self-center" />
+              ) : searchUnavailable ? (
+                summaryParts.length > 0 ? (
+                  <p className="text-[15px] leading-[22px] text-text-muted">
+                    {summaryParts.join(" · ")}
+                  </p>
+                ) : null
+              ) : filters.q || hasFilters ? (
                 <p className="text-[15px] leading-[22px] text-text-muted">
-                  {[
-                    ...summaryParts,
-                    `${response.total.toLocaleString("th-TH")} รายการ`,
-                  ].join(" · ")}
+                  {[...summaryParts, countLabel].join(" · ")}
                 </p>
               ) : (
                 <OfflineUpdatedLabel nowIso={nowIso} />
               )}
             </div>
 
-            <BrowseToolbarControls
-              categories={meta.categories}
-              dormBuildings={meta.dormBuildings}
-              filters={filters}
-              totalResults={response.total}
-            />
+            {resultsHaveHeader ? toolbar() : null}
           </div>
 
           {/* Desktop removable tag chips (sidebar covers category/dorm/price) */}
@@ -210,7 +200,46 @@ export function BrowseView({
             />
           ) : null}
 
-          {response.items.length > 0 ? (
+          {searchUnavailable ? (
+            <>
+              <EmptyMessage
+                title={searchUnavailableTitle(filters.q ?? "")}
+                body={SEARCH_UNAVAILABLE_BODY}
+                actions={
+                  <>
+                    <Link
+                      href={buildFilterHref(filters)}
+                      className={buttonClasses({ variant: "secondary", size: "sm" })}
+                    >
+                      ลองใหม่
+                    </Link>
+                    <Link
+                      href={buildFilterHref({ ...filters, q: undefined, sort: "newest", page: 1 })}
+                      className={buttonClasses({ variant: "ghost", size: "sm" })}
+                    >
+                      ดูโดยไม่ใช้คำค้น
+                    </Link>
+                  </>
+                }
+              />
+              {response.items.length > 0 ? (
+                <>
+                  <div role="presentation" className="h-px bg-border" />
+                  <h2 className="text-[17px] leading-[26px] font-semibold text-text">
+                    {SEARCH_UNAVAILABLE_FALLBACK_HEADING}
+                  </h2>
+                </>
+              ) : null}
+            </>
+          ) : null}
+
+          {loading ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 md:gap-6">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <ItemCardSkeleton key={i} />
+              ))}
+            </div>
+          ) : response.items.length > 0 ? (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 md:gap-6">
                 {response.items.map((item, idx) => (
@@ -273,95 +302,111 @@ export function BrowseView({
                 </nav>
               ) : null}
             </>
-          ) : (
-            <div className="flex flex-col items-center rounded-[16px] border border-border bg-surface px-6 py-12 text-center">
-              <div className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-surface-muted text-text-muted">
-                <Search className="h-8 w-8" aria-hidden="true" />
-              </div>
-              <h2 className="mt-3 text-[17px] leading-[26px] font-semibold text-text">
-                {apiUnavailable
-                  ? "ยังโหลดรายการประกาศไม่ได้ในขณะนี้"
-                  : filters.q
-                    ? `ไม่พบ “${filters.q}”`
-                    : "ยังไม่มีประกาศที่ตรงกับตัวกรองนี้"}
-              </h2>
-              <p className="mt-1 max-w-[420px] text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
-                {apiUnavailable
-                  ? "กรุณาลองใหม่อีกครั้งเมื่อระบบกลับมาพร้อมใช้งาน"
-                  : suggestionWordText
-                    ? `ลองใช้คำค้นที่สั้นลง เช่น “${suggestionWordText}” หรือล้างตัวกรองบางรายการ`
-                    : "ลองใช้คำค้นที่สั้นลง หรือล้างตัวกรองบางรายการ"}
-              </p>
+          ) : searchUnavailable ? null : (
+            <>
+              <EmptyMessage
+                title={
+                  apiUnavailable
+                    ? "ยังโหลดรายการประกาศไม่ได้ในขณะนี้"
+                    : filters.q
+                      ? `ไม่พบ “${filters.q}”`
+                      : "ยังไม่มีประกาศที่ตรงกับตัวกรองนี้"
+                }
+                body={
+                  apiUnavailable
+                    ? "กรุณาลองใหม่อีกครั้งเมื่อระบบกลับมาพร้อมใช้งาน"
+                    : suggestionWordText
+                      ? `ลองใช้คำค้นที่สั้นลง เช่น “${suggestionWordText}” หรือล้างตัวกรองบางรายการ`
+                      : "ลองใช้คำค้นที่สั้นลง หรือล้างตัวกรองบางรายการ"
+                }
+                actions={
+                  apiUnavailable || (!hasFilters && !filters.q && !suggestionWordText) ? null : (
+                    <>
+                      {hasFilters ? (
+                        <Link
+                          href={buildFilterHref({ q: filters.q })}
+                          className={buttonClasses({ variant: "secondary", size: "sm" })}
+                        >
+                          ล้างตัวกรอง
+                        </Link>
+                      ) : filters.q ? (
+                        <Link
+                          href="/"
+                          className={buttonClasses({ variant: "secondary", size: "sm" })}
+                        >
+                          ดูประกาศทั้งหมด
+                        </Link>
+                      ) : null}
+                      {suggestionWordText ? (
+                        <Link
+                          href={buildFilterHref({
+                            ...filters,
+                            q: suggestionWordText,
+                            page: 1,
+                          })}
+                          className={buttonClasses({ variant: "ghost", size: "sm" })}
+                        >
+                          ค้นหา “{suggestionWordText}”
+                        </Link>
+                      ) : null}
+                    </>
+                  )
+                }
+              />
 
-              {!apiUnavailable ? (
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                  {hasFilters ? (
-                    <Link
-                      href={buildFilterHref({ q: filters.q })}
-                      className={buttonClasses({ variant: "secondary", size: "sm" })}
-                    >
-                      ล้างตัวกรอง
-                    </Link>
-                  ) : filters.q ? (
-                    <Link
-                      href="/"
-                      className={buttonClasses({ variant: "secondary", size: "sm" })}
-                    >
-                      ดูประกาศทั้งหมด
-                    </Link>
-                  ) : null}
-                  {suggestionWordText ? (
-                    <Link
-                      href={buildFilterHref({
-                        ...filters,
-                        q: suggestionWordText,
-                        page: 1,
-                      })}
-                      className={buttonClasses({ variant: "ghost", size: "sm" })}
-                    >
-                      ค้นหา “{suggestionWordText}”
-                    </Link>
-                  ) : null}
-                </div>
+              {/* The same search in other dorms: up to 4 cards, the 3rd and 4th hidden below md */}
+              {otherDormLabel && otherDormItems.length > 0 ? (
+                <>
+                  <div role="presentation" className="h-px bg-border" />
+                  <section className="flex flex-col gap-4 md:gap-5">
+                    <h2 className="text-[17px] leading-[26px] font-semibold text-text">
+                      {otherDormLabel}ในตึกอื่น
+                    </h2>
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
+                      {otherDormItems.slice(0, 4).map((item, idx) => (
+                        <ItemCard
+                          key={item.id}
+                          item={item}
+                          dorm={item.dormBuildingId ? dormById.get(item.dormBuildingId) : null}
+                          nowIso={nowIso}
+                          priority={idx < 2}
+                          className={idx >= 2 ? "hidden md:flex" : ""}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                </>
               ) : null}
-            </div>
+            </>
           )}
-
-          {/* Empty-search fallback in other dorms: always render up to 4 cards, hide 3rd & 4th below md in CSS */}
-          {response.items.length === 0 && otherDormLabel && otherDormItems.length > 0 ? (
-            <section className="mt-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[17px] leading-[26px] font-semibold text-text">
-                  {otherDormLabel}ในตึกอื่น
-                </h2>
-                <Link
-                  href={buildFilterHref({
-                    ...filters,
-                    q: otherDormLabel,
-                    dorm: undefined,
-                    page: 1,
-                  })}
-                  className="text-[13px] leading-[18px] font-medium text-primary hover:underline md:text-[15px] md:leading-[22px]"
-                >
-                  ดูทั้งหมด
-                </Link>
-              </div>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
-                {otherDormItems.slice(0, 4).map((item, idx) => (
-                  <ItemCard
-                    key={item.id}
-                    item={item}
-                    dorm={item.dormBuildingId ? dormById.get(item.dormBuildingId) : null}
-                    nowIso={nowIso}
-                    priority={idx < 2}
-                    className={idx >= 2 ? "hidden md:flex" : ""}
-                  />
-                ))}
-              </div>
-            </section>
-          ) : null}
         </div>
       </div>
     </>
+  );
+}
+
+/** Centred message in place of results: no results, search down, or listings unavailable. */
+function EmptyMessage({
+  title,
+  body,
+  actions,
+}: {
+  title: string;
+  body: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2 pt-6 pb-2 text-center md:pt-12 md:pb-8">
+      <div className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-surface-muted text-text-subtle">
+        <Search className="h-8 w-8" aria-hidden="true" />
+      </div>
+      <h2 className="text-[17px] leading-[26px] font-semibold text-text">{title}</h2>
+      <p className="max-w-[560px] text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+        {body}
+      </p>
+      {actions ? (
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2">{actions}</div>
+      ) : null}
+    </div>
   );
 }

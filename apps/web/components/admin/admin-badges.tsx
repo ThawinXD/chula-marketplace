@@ -10,11 +10,11 @@ import type {
 import { Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
-  ADMIN_PHASE_LABELS,
   ADMIN_REPORT_REASON_SHORT,
   ADMIN_USER_STATUS_LABELS,
   ANNOUNCEMENT_PHASE_LABELS,
   TAKEDOWN_STATUS_LABELS,
+  adminItemStatusLabel,
 } from "@/lib/copy/admin";
 
 export function AdminItemStatusBadge({
@@ -24,25 +24,13 @@ export function AdminItemStatusBadge({
   phase: Phase;
   status: ItemStatus;
 }) {
-  if (phase === "UNDER_REVIEW") {
-    return <Badge tone="amber">ซ่อนอัตโนมัติ / รอตรวจ</Badge>;
-  }
-  if (phase === "LIVE") {
-    return <Badge tone="green">{ADMIN_PHASE_LABELS.LIVE}</Badge>;
-  }
-  if (phase === "GRACE") {
-    return <Badge tone="amber">{ADMIN_PHASE_LABELS.GRACE}</Badge>;
-  }
-  if (phase === "DUE_FOR_PURGE") {
-    return <Badge tone="gray">กำลังลบรูป</Badge>;
-  }
-  if (status === "REMOVED_BY_ADMIN") {
-    return <Badge tone="red">ลบโดยผู้ดูแล</Badge>;
-  }
-  if (status === "SOLD") {
-    return <Badge tone="green">ขายแล้ว</Badge>;
-  }
-  return <Badge tone="gray">{ADMIN_PHASE_LABELS.ENDED}</Badge>;
+  const label = adminItemStatusLabel(phase, status);
+  if (phase === "UNDER_REVIEW" || phase === "GRACE") return <Badge tone="amber">{label}</Badge>;
+  if (phase === "LIVE") return <Badge tone="green">{label}</Badge>;
+  if (phase === "DUE_FOR_PURGE") return <Badge tone="gray">{label}</Badge>;
+  if (status === "REMOVED_BY_ADMIN") return <Badge tone="red">{label}</Badge>;
+  if (status === "SOLD") return <Badge tone="green">{label}</Badge>;
+  return <Badge tone="gray">{label}</Badge>;
 }
 
 export function AdminUserStatusBadge({ status }: { status: UserStatus }) {
@@ -74,10 +62,15 @@ export function AdminAnnouncementPhaseBadge({ phase }: { phase: AnnouncementPhas
   return <Badge tone="gray">{ANNOUNCEMENT_PHASE_LABELS[phase]}</Badge>;
 }
 
-export function AdminAuditFooterNote({ text = "ทุกการกระทำของผู้ดูแลจะถูกบันทึกใน access log" }: { text?: string }) {
+/** Footer line of an admin detail panel or dialog. */
+export function AdminAuditFooterNote({
+  text = "ทุกการกระทำของผู้ดูแลจะถูกบันทึกใน access log",
+}: {
+  text?: string;
+}) {
   return (
-    <p className="mt-2 flex items-center gap-1.5 text-[12px] leading-[18px] text-text-muted md:text-[13px]">
-      <Info className="h-3.5 w-3.5 shrink-0 text-text-subtle" aria-hidden="true" />
+    <p className="flex items-start gap-1.5 text-[15px] leading-[22px] text-text-muted">
+      <Info className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />
       <span>{text}</span>
     </p>
   );
