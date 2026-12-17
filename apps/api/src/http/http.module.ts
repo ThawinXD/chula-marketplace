@@ -6,6 +6,7 @@ import { AdminController } from './controllers/admin.controller.ts';
 import { AnnouncementsController } from './controllers/announcements.controller.ts';
 import { AuthController } from './controllers/auth.controller.ts';
 import { ContactController } from './controllers/contact.controller.ts';
+import { EmailController } from './controllers/email.controller.ts';
 import { HealthController } from './controllers/health.controller.ts';
 import { ItemsController } from './controllers/items.controller.ts';
 import { MeController } from './controllers/me.controller.ts';
@@ -24,6 +25,7 @@ export const HTTP_CONTROLLERS = [
   AnnouncementsController,
   AuthController,
   ContactController,
+  EmailController,
   HealthController,
   ItemsController,
   MeController,

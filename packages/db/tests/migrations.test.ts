@@ -120,6 +120,31 @@ describe('outbox email topics migration', () => {
   });
 });
 
+describe('email preferences migration', () => {
+  const file = migrationFiles.find((f) => f.endsWith('_users_email_preferences.sql'))!;
+
+  it('gives existing users both emails on, and drops the columns when rolled back', async () => {
+    expect(file).toBeDefined();
+    const laterMigrations = migrationFiles.length - 1 - migrationFiles.indexOf(file);
+    for (let i = 0; i <= laterMigrations; i++) db.dbmate('rollback');
+    const existing = await insertUser(c);
+    const columns = `SELECT column_name FROM information_schema.columns
+                     WHERE table_name = 'users' AND column_name LIKE 'email\\_%' ORDER BY 1`;
+    expect((await c.query(columns)).rows).toEqual([]);
+
+    db.dbmate('up');
+    expect((await c.query(columns)).rows).toEqual([
+      { column_name: 'email_expiry_reminders' },
+      { column_name: 'email_moderation_notices' },
+    ]);
+    const { rows } = await c.query(
+      `SELECT email_expiry_reminders, email_moderation_notices FROM users WHERE id = $1`,
+      [existing],
+    );
+    expect(rows).toEqual([{ email_expiry_reminders: true, email_moderation_notices: true }]);
+  });
+});
+
 describe('seed data', () => {
   it('has the 11 categories in display order, with "other" last', async () => {
     const { rows } = await c.query<{ slug: string }>(`SELECT slug FROM categories ORDER BY sort_order`);

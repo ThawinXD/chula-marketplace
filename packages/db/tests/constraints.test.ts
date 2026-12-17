@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CHECK_VIOLATION,
   EXCLUSION_VIOLATION,
+  NOT_NULL_VIOLATION,
   UNIQUE_VIOLATION,
   expectPgError,
   insertItem,
@@ -49,6 +50,26 @@ describe('users', () => {
       c.query(`UPDATE users SET google_id = NULL, status = 'DELETED', deleted_at = NOW() WHERE id = $1`, [id]),
       CHECK_VIOLATION,
       'users_deleted_have_no_pii',
+    );
+  });
+
+  it('turns both optional emails on by default, and keeps the choice through an erasure', async () => {
+    const id = await insertUser(c);
+    const fresh = await c.query(
+      `SELECT email_expiry_reminders, email_moderation_notices FROM users WHERE id = $1`,
+      [id],
+    );
+    expect(fresh.rows).toEqual([{ email_expiry_reminders: true, email_moderation_notices: true }]);
+    await c.query(`UPDATE users SET email_moderation_notices = FALSE WHERE id = $1`, [id]);
+    await c.query(
+      `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+         avatar_url = NULL, status = 'DELETED', deleted_at = NOW()
+       WHERE id = $1`,
+      [id],
+    );
+    await expectPgError(
+      c.query(`UPDATE users SET email_expiry_reminders = NULL WHERE id = $1`, [id]),
+      NOT_NULL_VIOLATION,
     );
   });
 

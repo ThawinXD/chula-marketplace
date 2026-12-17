@@ -87,6 +87,10 @@ export const ConfigSchema = z.object({
   EMAIL_PROVIDER: z.enum(['console', 'noop', 'resend']).default('console'),
   EMAIL_API_KEY: OptionalNonEmpty,
   EMAIL_FROM: OptionalNonEmpty,
+  // Signs the one-click unsubscribe links in emails. Changing it breaks the links in emails already sent.
+  EMAIL_UNSUBSCRIBE_SECRET: OptionalNonEmpty.pipe(
+    z.string().min(32, 'EMAIL_UNSUBSCRIBE_SECRET must be at least 32 characters').optional(),
+  ),
 
   // Admin alerts webhook (optional in local dev/tests)
   ADMIN_ALERT_WEBHOOK_URL: OptionalUrl,
@@ -125,6 +129,13 @@ export const ConfigSchema = z.object({
       code: 'custom',
       path: ['EMAIL_FROM'],
       message: 'EMAIL_FROM is required when EMAIL_PROVIDER=resend',
+    });
+  }
+  if (cfg.EMAIL_PROVIDER === 'resend' && !cfg.EMAIL_UNSUBSCRIBE_SECRET) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['EMAIL_UNSUBSCRIBE_SECRET'],
+      message: 'EMAIL_UNSUBSCRIBE_SECRET is required when EMAIL_PROVIDER=resend (generate one with: openssl rand -hex 32)',
     });
   }
   if (cfg.EMAIL_FROM && !EMAIL_FROM_PATTERN.test(cfg.EMAIL_FROM)) {

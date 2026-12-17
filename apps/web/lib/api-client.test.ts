@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiRequest } from "./api-client";
+import { ApiError, apiRequest, patchEmailPreferences, postEmailUnsubscribe } from "./api-client";
 import { resetServerEnvCache } from "./env";
 
 describe("apiRequest", () => {
@@ -90,5 +90,71 @@ describe("apiRequest", () => {
 
     await expect(apiRequest("/meta")).rejects.toBe(prerenderAbort);
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("email preference endpoints", () => {
+  const originalFetch = globalThis.fetch;
+  const client = { ip: "203.0.113.7", ua: "Vitest", country: "TH" };
+
+  beforeEach(() => {
+    process.env.API_BASE_URL = "http://127.0.0.1:8080/v1";
+    process.env.INTERNAL_API_TOKEN = "test-internal-token";
+    resetServerEnvCache();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("patchEmailPreferences sends the patch with the session and returns the saved preferences", async () => {
+    const saved = { emailPreferences: { expiryReminders: false, moderationNotices: true } };
+    const mockFetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved), { status: 200 }));
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+    await expect(patchEmailPreferences("sess-1", { expiryReminders: false }, client)).resolves.toEqual(saved);
+
+    const [url, init] = mockFetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.toString()).toBe("http://127.0.0.1:8080/v1/me/email-preferences");
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(init.body as string)).toEqual({ expiryReminders: false });
+    const headers = init.headers as Headers;
+    expect(headers.get("Authorization")).toBe("Session sess-1");
+    expect(headers.get("X-Client-IP")).toBe("203.0.113.7");
+  });
+
+  it("postEmailUnsubscribe posts without a session and resolves on 204", async () => {
+    const mockFetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+    const body = {
+      userId: "11111111-1111-4111-8111-111111111111",
+      category: "expiry" as const,
+      token: "abcdefghijklmnopqrstuvwxyz",
+    };
+
+    await expect(postEmailUnsubscribe(body, client)).resolves.toBeUndefined();
+
+    const [url, init] = mockFetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.toString()).toBe("http://127.0.0.1:8080/v1/email/unsubscribe");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual(body);
+    expect((init.headers as Headers).get("Authorization")).toBeNull();
+  });
+
+  it("postEmailUnsubscribe maps a 403 to a FORBIDDEN ApiError", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Bad token" } }), {
+        status: 403,
+      }),
+    ) as unknown as typeof fetch;
+
+    const err = await postEmailUnsubscribe(
+      { userId: "11111111-1111-4111-8111-111111111111", category: "moderation", token: "x".repeat(32) },
+      client,
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(403);
+    expect((err as ApiError).code).toBe("FORBIDDEN");
   });
 });

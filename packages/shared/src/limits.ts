@@ -64,6 +64,9 @@ export const RATE_LIMITS = {
   reports: { points: 10, duration: 86_400, scope: 'user' },
   export: { points: 3, duration: 86_400, scope: 'user' },
   profile: { points: 10, duration: 86_400, scope: 'user' },
+  // One-click unsubscribes are posted by mail providers' servers as well as browsers, so it is per IP
+  // and generous; a wrong token is refused anyway.
+  unsubscribe: { points: 30, duration: 600, scope: 'ip' },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateBucketName = keyof typeof RATE_LIMITS;

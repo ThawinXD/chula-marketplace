@@ -3,15 +3,20 @@ import pino from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../../common/config.ts';
 import { ConsoleEmailSender, PermanentEmailError, type EmailMessage } from './email.adapter.ts';
+import { verifyUnsubscribeToken } from './email-unsubscribe.ts';
 import { RESEND_SEND_URL, ResendEmailSender } from './resend-email.adapter.ts';
 
 const RECIPIENT = 'seller.private@student.chula.ac.th';
 const API_KEY = 're_test_not_a_real_key';
+const SELLER_ID = '0b9a3c55-0000-4000-8000-0000000000bb';
+const UNSUBSCRIBE_SECRET = 'unsubscribe-secret-for-tests-only-0123456789';
 
 const message: EmailMessage = {
   kind: 'LISTING_HIDDEN',
   to: RECIPIENT,
   recipientName: 'ณัฐ',
+  userId: SELLER_ID,
+  category: 'moderation',
   itemId: '7b0c8f1e-0000-4000-8000-000000000002',
   title: 'โต๊ะพับญี่ปุ่น',
   priceThb: 180,
@@ -21,8 +26,13 @@ const config = {
   EMAIL_PROVIDER: 'resend',
   EMAIL_API_KEY: API_KEY,
   EMAIL_FROM: 'ตลาดหอ <no-reply@mail.example.test>',
+  EMAIL_UNSUBSCRIBE_SECRET: UNSUBSCRIBE_SECRET,
   WEB_BASE_URL: 'https://market.example.test',
 } as Config;
+
+function sentBody(fetchMock: ReturnType<typeof stubFetch>): Record<string, unknown> {
+  return JSON.parse(fetchMock.mock.calls[0]![1]?.body as string) as Record<string, unknown>;
+}
 
 /** A real pino logger writing into a string, so the tests can check nothing personal is logged. */
 function capturingLogger() {
@@ -87,7 +97,7 @@ describe('ResendEmailSender', () => {
     });
     expect(typeof init?.body).toBe('string');
     const body = JSON.parse(init?.body as string) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(['from', 'html', 'subject', 'text', 'to']);
+    expect(Object.keys(body).sort()).toEqual(['from', 'headers', 'html', 'subject', 'text', 'to']);
     expect(body['from']).toBe('ตลาดหอ <no-reply@mail.example.test>');
     expect(body['to']).toEqual([RECIPIENT]);
     expect(body['subject']).toBe('ประกาศ “โต๊ะพับญี่ปุ่น” ถูกซ่อนชั่วคราว');
@@ -120,6 +130,59 @@ describe('ResendEmailSender', () => {
     expect(logged).not.toHaveProperty('itemId');
     expect(output()).not.toContain(RECIPIENT);
     expect(output()).not.toContain('ณัฐ');
+  });
+
+  it('adds one-click List-Unsubscribe headers, signed for the seller and category, to unsubscribable emails', async () => {
+    for (const [sample, category] of [
+      [message, 'moderation'],
+      [
+        {
+          kind: 'EXPIRY_REMINDER',
+          to: RECIPIENT,
+          userId: SELLER_ID,
+          category: 'expiry',
+          itemId: '7b0c8f1e-0000-4000-8000-000000000001',
+          title: 'พัดลม',
+          priceThb: 100,
+          graceEndsAt: new Date('2026-12-08T11:00:00Z'),
+          renewUrl: 'https://market.example.test/me/listings?tab=expired',
+        },
+        'expiry',
+      ],
+      [
+        { ...message, kind: 'LISTING_REMOVED', removalReason: 'SPAM' },
+        'moderation',
+      ],
+    ] as const) {
+      const fetchMock = stubFetch(async () => json(200, { id: 'email-id-3' }));
+      await new ResendEmailSender(config, pino({ level: 'silent' })).send(sample as EmailMessage);
+      const headers = sentBody(fetchMock)['headers'] as Record<string, string>;
+      expect(Object.keys(headers).sort()).toEqual(['List-Unsubscribe', 'List-Unsubscribe-Post']);
+      expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+      const match = /^<(.+)>$/.exec(headers['List-Unsubscribe']!);
+      expect(match).not.toBeNull();
+      const url = new URL(match![1]!);
+      expect(url.origin + url.pathname).toBe('https://market.example.test/api/email/unsubscribe');
+      expect(url.searchParams.get('u')).toBe(SELLER_ID);
+      expect(url.searchParams.get('c')).toBe(category);
+      expect(verifyUnsubscribeToken(UNSUBSCRIBE_SECRET, SELLER_ID, category, url.searchParams.get('t')!)).toBe(true);
+      // The body links to the confirmation page, not the one-click URL.
+      expect(String(sentBody(fetchMock)['html'])).toContain('https://market.example.test/email/unsubscribe?u=');
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('sends no List-Unsubscribe header with the welcome email', async () => {
+    const fetchMock = stubFetch(async () => json(200, { id: 'email-id-4' }));
+    await new ResendEmailSender(config, pino({ level: 'silent' })).send({
+      kind: 'WELCOME',
+      to: RECIPIENT,
+      userId: SELLER_ID,
+      chulaVerified: false,
+      maxActiveListings: 5,
+      listingDays: 14,
+    });
+    expect(sentBody(fetchMock)).not.toHaveProperty('headers');
   });
 
   it('sends no Idempotency-Key header when none is given', async () => {
@@ -201,13 +264,12 @@ describe('ResendEmailSender', () => {
     expect(error.cause).toBeUndefined();
   });
 
-  it('refuses to start without a key or a sender', () => {
-    expect(() => new ResendEmailSender({ ...config, EMAIL_API_KEY: undefined }, pino())).toThrow(
-      /EMAIL_API_KEY and EMAIL_FROM/,
-    );
-    expect(() => new ResendEmailSender({ ...config, EMAIL_FROM: undefined }, pino())).toThrow(
-      /EMAIL_API_KEY and EMAIL_FROM/,
-    );
+  it('refuses to start without a key, a sender or an unsubscribe secret', () => {
+    for (const missing of ['EMAIL_API_KEY', 'EMAIL_FROM', 'EMAIL_UNSUBSCRIBE_SECRET'] as const) {
+      expect(() => new ResendEmailSender({ ...config, [missing]: undefined }, pino())).toThrow(
+        /EMAIL_API_KEY, EMAIL_FROM and EMAIL_UNSUBSCRIBE_SECRET/,
+      );
+    }
   });
 });
 

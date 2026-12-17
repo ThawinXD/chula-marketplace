@@ -7,17 +7,23 @@ import {
   renderEmail,
   SELLER_REMOVAL_REASON_LABELS,
 } from './email-templates.ts';
+import { buildUnsubscribeUrls } from './email-unsubscribe.ts';
 import type { EmailMessage } from './email.adapter.ts';
 
 const WEB = 'https://market.example.test/';
 const RECIPIENT = 'seller.private@student.chula.ac.th';
 // 8 Dec 2026 18:00 in Bangkok (UTC+7).
 const GRACE_ENDS = new Date('2026-12-08T11:00:00Z');
+const SELLER_ID = '0b9a3c55-0000-4000-8000-0000000000bb';
+const SECRET = 's'.repeat(64);
+const SETTINGS_URL = 'https://market.example.test/me/privacy';
 
 const expiry: EmailMessage = {
   kind: 'EXPIRY_REMINDER',
   to: RECIPIENT,
   recipientName: 'ณัฐ',
+  userId: SELLER_ID,
+  category: 'expiry',
   itemId: '7b0c8f1e-0000-4000-8000-000000000001',
   title: 'หนังสือแคลคูลัส 1 (Thomas) ฉบับ 14',
   priceThb: 1500,
@@ -29,6 +35,8 @@ const hidden: EmailMessage = {
   kind: 'LISTING_HIDDEN',
   to: RECIPIENT,
   recipientName: null,
+  userId: SELLER_ID,
+  category: 'moderation',
   itemId: '7b0c8f1e-0000-4000-8000-000000000002',
   title: 'โต๊ะพับญี่ปุ่น ขาไม้ สภาพดี',
   priceThb: 180,
@@ -48,6 +56,8 @@ const removed: EmailMessage = {
   kind: 'LISTING_REMOVED',
   to: RECIPIENT,
   recipientName: 'ณัฐ',
+  userId: SELLER_ID,
+  category: 'moderation',
   itemId: '7b0c8f1e-0000-4000-8000-000000000003',
   title: 'พัดลมตั้งพื้น 16 นิ้ว',
   priceThb: 2350,
@@ -150,6 +160,7 @@ describe('email templates', () => {
       'https://market.example.test/',
       'https://market.example.test/legal/terms',
       'https://market.example.test/legal/privacy',
+      SETTINGS_URL,
     ]);
     expect(text).toContain('ลงขายชิ้นแรก: https://market.example.test/sell');
     expect(text).toContain('ดูประกาศล่าสุด: https://market.example.test/\n');
@@ -189,10 +200,12 @@ describe('email templates', () => {
       expect(body).toContain('ดูประกาศของฉัน');
       expect(body).toContain('อีเมลนี้ส่งอัตโนมัติเพราะคุณมีประกาศบนตลาดหอ ไม่ต้องตอบกลับ');
     }
-    // The footer has no link: its "contact us" line would repeat the third point.
+    // The footer has no terms link: its "contact us" line would repeat the third point. Without
+    // signed links it only points to the email settings.
     expect(hrefsOf(html)).toEqual([
       'https://market.example.test/legal/terms',
       'https://market.example.test/me/listings?tab=ended',
+      SETTINGS_URL,
     ]);
     expect(html).toMatch(/<a href="https:\/\/market\.example\.test\/legal\/terms"[^>]*>ถ้าคิดว่าเป็นความผิดพลาด/);
     expect(text).toContain(
@@ -248,10 +261,72 @@ describe('email templates', () => {
         expect(part).not.toMatch(/@/);
       }
       expect(html).not.toMatch(/<img|<script|<link|<iframe|url\(/i);
-      // The only links are the call to action and the terms page, both on the site.
+      // The only links are the call to action, the terms page and the email settings, all on the site.
       const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
-      expect(hrefs.length).toBe(2);
+      expect(hrefs.length).toBe(3);
       for (const href of hrefs) expect(href.startsWith('https://market.example.test/')).toBe(true);
     }
+  });
+
+  describe('unsubscribe footer', () => {
+    const linksFor = (m: EmailMessage & { userId: string }, category: 'expiry' | 'moderation') =>
+      buildUnsubscribeUrls(WEB, SECRET, m.userId, category);
+
+    it.each([
+      ['expiry reminder', expiry, 'expiry'],
+      ['hidden listing', hidden, 'moderation'],
+      ['removed listing', removed, 'moderation'],
+    ] as const)('links the %s to its own category and to the email settings', (_name, message, category) => {
+      const unsubscribe = linksFor(message, category);
+      const { html, text } = renderEmail(message, { webBaseUrl: WEB, unsubscribe });
+      const hrefs = hrefsOf(html);
+      expect(hrefs.slice(-2)).toEqual([unsubscribe.pageUrl.replace(/&/g, '&amp;'), SETTINGS_URL]);
+      expect(html).toContain(
+        `ไม่อยากได้รับอีเมลแบบนี้? <a href="${unsubscribe.pageUrl.replace(/&/g, '&amp;')}"`,
+      );
+      expect(html).toContain('>หยุดรับอีเมลประเภทนี้</a> หรือตั้งค่าที่ <a');
+      expect(html).toContain('>บัญชี › ข้อมูลและความเป็นส่วนตัว</a>');
+      expect(text).toContain(
+        `ไม่อยากได้รับอีเมลแบบนี้? หยุดรับอีเมลประเภทนี้: ${unsubscribe.pageUrl} หรือตั้งค่าที่ บัญชี › ข้อมูลและความเป็นส่วนตัว: ${SETTINGS_URL}`,
+      );
+      // The one-click URL is for the List-Unsubscribe header only.
+      expect(html).not.toContain('/api/email/unsubscribe');
+      expect(text).not.toContain('/api/email/unsubscribe');
+    });
+
+    it('builds encoded page and one-click URLs carrying the user, category and token', () => {
+      const { pageUrl, oneClickUrl } = buildUnsubscribeUrls(WEB, SECRET, SELLER_ID, 'expiry');
+      const page = new URL(pageUrl);
+      expect(page.origin + page.pathname).toBe('https://market.example.test/email/unsubscribe');
+      expect(page.searchParams.get('u')).toBe(SELLER_ID);
+      expect(page.searchParams.get('c')).toBe('expiry');
+      expect(page.searchParams.get('t')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const oneClick = new URL(oneClickUrl);
+      expect(oneClick.origin + oneClick.pathname).toBe('https://market.example.test/api/email/unsubscribe');
+      expect(oneClick.search).toBe(page.search);
+      // Every value is URL-encoded, whatever it holds.
+      const odd = buildUnsubscribeUrls(WEB, SECRET, 'a&b=c d', 'expiry').pageUrl;
+      expect(odd).toContain('u=a%26b%3Dc+d&c=expiry&t=');
+      expect(new URL(odd).searchParams.get('u')).toBe('a&b=c d');
+    });
+
+    it('gives the welcome email the settings link only, even when links are passed', () => {
+      const unsubscribe = buildUnsubscribeUrls(WEB, SECRET, welcome.userId, 'expiry');
+      const { html, text } = renderEmail(welcome, { webBaseUrl: WEB, unsubscribe });
+      expect(hrefsOf(html).at(-1)).toBe(SETTINGS_URL);
+      expect(html).toContain('</a> ตั้งค่าอีเมลได้ที่ <a href="https://market.example.test/me/privacy"');
+      expect(text).toContain(`ตั้งค่าอีเมลได้ที่ บัญชี › ข้อมูลและความเป็นส่วนตัว: ${SETTINGS_URL}`);
+      for (const body of [html, text]) {
+        expect(body).not.toContain('หยุดรับอีเมลประเภทนี้');
+        expect(body).not.toContain('ไม่อยากได้รับอีเมลแบบนี้');
+        expect(body).not.toContain('/email/unsubscribe');
+      }
+    });
+
+    it('points to the email settings when no signed link is available', () => {
+      const { html, text } = renderEmail(expiry, { webBaseUrl: WEB });
+      expect(text).toContain(`ไม่อยากได้รับอีเมลแบบนี้? ตั้งค่าได้ที่ บัญชี › ข้อมูลและความเป็นส่วนตัว: ${SETTINGS_URL}`);
+      expect(html).not.toContain('หยุดรับอีเมลประเภทนี้');
+    });
   });
 });

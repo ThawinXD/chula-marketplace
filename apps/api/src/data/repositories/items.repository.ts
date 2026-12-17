@@ -121,6 +121,10 @@ export interface ItemEmailContextRow {
   /** The seller's nickname, else their Google name: for the email greeting. */
   sellerName: string | null;
   sellerStatus: UserStatus;
+  sellerId: string;
+  /** The seller's email preferences, read at send time like the address. */
+  sellerEmailExpiryReminders: boolean;
+  sellerEmailModerationNotices: boolean;
 }
 
 export interface LiveItemContactRow {
@@ -499,7 +503,10 @@ export class ItemsRepository {
              i.removal_reason AS "removalReason",
              u.email AS "sellerEmail",
              COALESCE(u.custom_name, u.public_name) AS "sellerName",
-             u.status AS "sellerStatus"
+             u.status AS "sellerStatus",
+             u.id AS "sellerId",
+             u.email_expiry_reminders AS "sellerEmailExpiryReminders",
+             u.email_moderation_notices AS "sellerEmailModerationNotices"
       FROM items i
       JOIN users u ON u.id = i.seller_id
       WHERE i.id = ${itemId}

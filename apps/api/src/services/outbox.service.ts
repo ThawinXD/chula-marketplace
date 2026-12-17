@@ -84,11 +84,17 @@ export class OutboxService {
         ) {
           return;
         }
+        if (!ctx.sellerEmailExpiryReminders) {
+          this.logOptedOut(row, 'EXPIRY_REMINDER', ctx.itemId);
+          return;
+        }
         const webBase = this.config.WEB_BASE_URL.replace(/\/$/, '');
         await this.sendEmail(row, {
           kind: 'EXPIRY_REMINDER',
           to: ctx.sellerEmail,
           recipientName: ctx.sellerName,
+          userId: ctx.sellerId,
+          category: 'expiry',
           itemId: ctx.itemId,
           title: ctx.title,
           priceThb: ctx.priceThb,
@@ -105,10 +111,16 @@ export class OutboxService {
         if (!ctx || ctx.sellerStatus !== 'ACTIVE' || !ctx.sellerEmail || ctx.itemStatus !== 'UNDER_REVIEW') {
           return;
         }
+        if (!ctx.sellerEmailModerationNotices) {
+          this.logOptedOut(row, 'LISTING_HIDDEN', ctx.itemId);
+          return;
+        }
         await this.sendEmail(row, {
           kind: 'LISTING_HIDDEN',
           to: ctx.sellerEmail,
           recipientName: ctx.sellerName,
+          userId: ctx.sellerId,
+          category: 'moderation',
           itemId: ctx.itemId,
           title: ctx.title,
           priceThb: ctx.priceThb,
@@ -131,10 +143,16 @@ export class OutboxService {
         ) {
           return;
         }
+        if (!ctx.sellerEmailModerationNotices) {
+          this.logOptedOut(row, 'LISTING_REMOVED', ctx.itemId);
+          return;
+        }
         await this.sendEmail(row, {
           kind: 'LISTING_REMOVED',
           to: ctx.sellerEmail,
           recipientName: ctx.sellerName,
+          userId: ctx.sellerId,
+          category: 'moderation',
           itemId: ctx.itemId,
           title: ctx.title,
           priceThb: ctx.priceThb,
@@ -147,7 +165,8 @@ export class OutboxService {
         const userId = row.payload['userId'];
         if (typeof userId !== 'string') return;
         const user = await this.usersRepo.findWelcomeEmailContext(this.db, userId);
-        // Skip an account erased or banned before the email went out.
+        // Skip an account erased or banned before the email went out. The welcome email is sent
+        // whatever the email preferences say: it goes once, at sign-up.
         if (!user || user.status !== 'ACTIVE' || !user.email) return;
         await this.sendEmail(row, {
           kind: 'WELCOME',
@@ -168,6 +187,14 @@ export class OutboxService {
         await this.webhookAlert.send({ kind, itemId, message });
       }
     }
+  }
+
+  /** The seller turned this kind of email off; the row is completed unsent. Never logs the address. */
+  private logOptedOut(row: ClaimedOutboxRow, kind: EmailMessage['kind'], itemId: string): void {
+    this.logger.info(
+      { outboxId: row.id, topic: row.topic, kind, itemId, reason: 'opted_out' },
+      'Email skipped: the seller turned this kind of email off',
+    );
   }
 
   /**

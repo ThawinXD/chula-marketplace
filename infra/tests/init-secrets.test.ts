@@ -63,6 +63,8 @@ describe('init-secrets.sh', () => {
     expect(api).toMatch(/^EMAIL_PROVIDER=console$/m);
     expect(api).toMatch(/^EMAIL_API_KEY=$/m);
     expect(api).toMatch(/^EMAIL_FROM=$/m);
+    // Generated now, so it is already there when Resend is turned on (the API requires it then).
+    expect(api).toMatch(/^EMAIL_UNSUBSCRIBE_SECRET=[0-9a-f]{64}$/m);
     expect(api).not.toMatch(/^ADMIN_ALERT_WEBHOOK_URL=/m);
     expect((await sh('cat .env.alerts')).stdout).toMatch(/^ADMIN_ALERT_WEBHOOK_URL=$/m);
     expect(env).toMatch(/^[0-9a-f]{64}$/m);                       // Garage's RPC secret: 32 bytes as hex

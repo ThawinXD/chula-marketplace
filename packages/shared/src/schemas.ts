@@ -144,9 +144,54 @@ export interface MeResponse {
   profile: Profile;
   quota: Quota;
   dataExport: DataExportAllowance;
+  emailPreferences: EmailPreferences;
   needsPolicyAck: boolean;
   ackedPolicyVersions: AckedPolicyVersions;
 }
+
+/**
+ * Which optional emails a user gets. Both default to on. The welcome email is sent once at sign-up
+ * and isn't covered.
+ * - expiryReminders: "your listing expired, renew within 3 days".
+ * - moderationNotices: "your listing was hidden for review" and "removed by an admin".
+ */
+export interface EmailPreferences {
+  expiryReminders: boolean;
+  moderationNotices: boolean;
+}
+
+/** The categories a one-click unsubscribe link can turn off; each maps to one preference. */
+export const EMAIL_CATEGORIES = ['expiry', 'moderation'] as const;
+export type EmailCategory = (typeof EMAIL_CATEGORIES)[number];
+
+export const EMAIL_CATEGORY_PREFERENCE: Readonly<Record<EmailCategory, keyof EmailPreferences>> = {
+  expiry: 'expiryReminders',
+  moderation: 'moderationNotices',
+};
+
+/** PATCH /me/email-preferences (signed-in). Returns `{ emailPreferences }`. */
+export const EmailPreferencesPatchSchema = z
+  .object({
+    expiryReminders: z.boolean().optional(),
+    moderationNotices: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => v.expiryReminders !== undefined || v.moderationNotices !== undefined, {
+    message: 'At least one field must be provided',
+  });
+export type EmailPreferencesPatch = z.infer<typeof EmailPreferencesPatchSchema>;
+
+/**
+ * POST /email/unsubscribe (public; reached from the link in an email, no session). `token` is an
+ * HMAC the API signed for this user and category; it never expires and only turns the category off.
+ * Responds 204, or 403 FORBIDDEN for a token that doesn't match.
+ */
+export const EmailUnsubscribeRequestSchema = z.object({
+  userId: UuidSchema,
+  category: z.enum(EMAIL_CATEGORIES),
+  token: z.string().min(16).max(128),
+});
+export type EmailUnsubscribeRequest = z.infer<typeof EmailUnsubscribeRequestSchema>;
 
 export interface PolicyAckResponse {
   ackedPolicyVersions: { tos: string; privacy: string };
@@ -202,6 +247,7 @@ export interface DataExportResponse {
     defaultContactLinks: ContactLinks | null;
     isChulaVerified: boolean;
     createdAt: string;
+    emailPreferences: EmailPreferences;
   };
   listings: Array<{
     id: string;

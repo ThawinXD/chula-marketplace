@@ -237,13 +237,21 @@ It closes by itself when the time is up. `DB_ACCESS_PORT` picks another port tha
 
 **In DBeaver:** a new PostgreSQL connection.
 
+If your SSH hostname (`ssh.<domain>`) goes through a Cloudflare Tunnel behind Cloudflare Access, DBeaver can't reach it directly: your `~/.ssh/config` reaches it through `cloudflared access ssh`, and DBeaver's SSH client can't run that step itself. On your computer, start a local tunnel first (this works the same in PowerShell and bash) and leave that window open while you use DBeaver:
+
+```bash
+cloudflared access tcp --hostname ssh.<domain> --url localhost:2222
+```
+
+Then configure the connection in DBeaver:
+
 | Tab | Setting |
 | :--- | :--- |
-| SSH | *Use SSH tunnel*: the server's address, port 22, your server login; a public key is best |
+| SSH | *Use SSH tunnel*: Host/IP `localhost`, Port `2222`, User Name `<username>` (your server login; a public key is best). On the same LAN or Tailscale without Cloudflare Access, use the server's address and port `22` instead |
 | Main | Host `127.0.0.1`, port `15432` (resolved on the server, through the tunnel), database `marketplace`, user `dbeaver_ro` |
 | Connection settings > General | Tick *Read-only connection* |
 
-No SSL is needed inside SSH. Away from home, reach SSH through something like Tailscale; never open port 22 on the router.
+No SSL is needed inside SSH. Never open port 22 on the router; away from home, reach SSH through Cloudflare Access (above) or something like Tailscale.
 
 **It's real personal data.** `users`, `access_logs` and `erasures` hold emails, names and IP addresses: don't export them or paste them anywhere. Use `app_owner` only for the runbook tasks that need it, such as an official data request, and record those in the admin register.
 
@@ -381,7 +389,7 @@ All of these are set in the Cloudflare dashboard for your domain; nothing in thi
 
 To rotate the token: create a second one, add it to the same policy, switch Vercel to it, then delete the old one.
 
-**SSH, if it goes through a tunnel:** give its hostname an Access application that allows only the maintainers' email addresses.
+**SSH, if it goes through a tunnel:** give its hostname (`ssh.<domain>`) an Access application that allows only the maintainers' email addresses (see [Database access (DBeaver)](#database-access-dbeaver) for connecting DBeaver through it).
 
 ### Cache rules
 
@@ -473,7 +481,11 @@ The API sends four emails: a welcome email once, when a Google sign-in creates a
    ```
 
    Keep the double quotes around `EMAIL_FROM`. The address must be on the verified domain. Nothing reads replies, and the emails say so.
+
+   `init-secrets.sh` also writes `EMAIL_UNSUBSCRIBE_SECRET`, which signs the unsubscribe links. A `.env.api` made before it existed has no such line: add one, `echo "EMAIL_UNSUBSCRIBE_SECRET=$(openssl rand -hex 32)" >> .env.api`. The API won't start with `EMAIL_PROVIDER=resend` without it. Don't change it afterwards: that breaks the links in every email already sent.
 7. Restart the API: `docker compose up -d api`. If a setting is missing or `EMAIL_FROM` isn't `Name <address>` or a bare address, it stops at once and `docker compose logs api` names the setting.
+
+**Unsubscribe links.** Sellers choose in *บัญชี › ข้อมูลและความเป็นส่วนตัว* whether they get expiry reminders and moderation notices (hidden for review, removed by an admin); both start on, and the API checks the choice when it sends. The welcome email is sent regardless. Every expiry and moderation email has a "stop these emails" link in its footer, to a confirmation page on the web app (`/email/unsubscribe`), and a `List-Unsubscribe` header with `List-Unsubscribe-Post` (RFC 8058), so Gmail and others show their own one-click *Unsubscribe* button, which posts to `/api/email/unsubscribe` on the web app. Both carry the user's ID, the category and an HMAC of the two made with `EMAIL_UNSUBSCRIBE_SECRET`; the web app passes them to the API's `POST /v1/email/unsubscribe`, which turns that one category off. A link never expires and can do nothing else, so it needs no sign-in. A skipped email is logged as `Email skipped` with `reason: "opted_out"`.
 
 Test the key and the domain from the server. This sends one email to Resend's test address, which only simulates delivery, and prints only Resend's answer (an `id`, or an error name):
 

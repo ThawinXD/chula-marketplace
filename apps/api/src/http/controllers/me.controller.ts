@@ -1,6 +1,7 @@
 import {
   AvatarRequestSchema,
   DeleteAccountRequestSchema,
+  EmailPreferencesPatchSchema,
   IdParamsSchema,
   ProfileUpdateRequestSchema,
   SellerItemsQuerySchema,
@@ -8,6 +9,8 @@ import {
   type DataExportResponse,
   type DeleteAccountRequest,
   type DeleteAccountResponse,
+  type EmailPreferences,
+  type EmailPreferencesPatch,
   type IdParams,
   type MeResponse,
   type MySalesResponse,
@@ -37,6 +40,7 @@ import { ApiBody, ApiOperation, ApiParam, ApiSecurity, ApiTags } from '@nestjs/s
 import type { FastifyReply } from 'fastify';
 import type { RequestContext } from '../../common/request-context.ts';
 import { AuthService } from '../../services/auth.service.ts';
+import { EmailPreferencesService } from '../../services/email-preferences.service.ts';
 import { ErasureService } from '../../services/erasure.service.ts';
 import { ExportService } from '../../services/export.service.ts';
 import { ItemsService } from '../../services/items.service.ts';
@@ -55,6 +59,7 @@ export class MeController {
     private readonly profileService: ProfileService,
     private readonly exportService: ExportService,
     private readonly erasureService: ErasureService,
+    private readonly emailPreferencesService: EmailPreferencesService,
   ) {}
 
   @Get()
@@ -75,6 +80,20 @@ export class MeController {
     @Body(zod(ProfileUpdateRequestSchema)) body: ProfileUpdateRequest,
   ): Promise<ProfileMutationResponse> {
     return this.profileService.updateProfile(ctx, body);
+  }
+
+  @Patch('email-preferences')
+  @Auth('user')
+  // Turning emails off must work before the user has accepted a new policy version.
+  @PolicyExempt()
+  @RateBucket('profile')
+  @ApiOperation({ summary: 'Turn optional emails (expiry reminders, moderation notices) on or off' })
+  @ApiBody({ schema: zodOpenApi(EmailPreferencesPatchSchema) })
+  updateEmailPreferences(
+    @Ctx() ctx: RequestContext,
+    @Body(zod(EmailPreferencesPatchSchema)) body: EmailPreferencesPatch,
+  ): Promise<{ emailPreferences: EmailPreferences }> {
+    return this.emailPreferencesService.update(ctx, body);
   }
 
   @Put('avatar')

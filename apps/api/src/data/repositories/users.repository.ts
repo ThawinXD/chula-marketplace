@@ -2,6 +2,8 @@ import type { Db, Tx } from '@chula-marketplace/db';
 import {
   LIMITS,
   type ContactLinks,
+  type EmailPreferences,
+  type EmailPreferencesPatch,
   type ReportReason,
   type UserRole,
   type UserStatus,
@@ -57,6 +59,8 @@ export interface UserProfileRow {
   defaultDormBuildingId: number | null;
   defaultContactLinks: ContactLinks | null;
   isChulaVerified: boolean;
+  emailExpiryReminders: boolean;
+  emailModerationNotices: boolean;
 }
 
 export interface UpdateProfileInput {
@@ -76,6 +80,8 @@ export interface UserExportProfileRow {
   defaultContactLinks: ContactLinks | null;
   isChulaVerified: boolean;
   createdAt: Date;
+  emailExpiryReminders: boolean;
+  emailModerationNotices: boolean;
 }
 
 export interface AdminUserRow {
@@ -191,8 +197,34 @@ export class UsersRepository {
         'u.default_dorm_building_id as defaultDormBuildingId',
         'u.default_contact_links as defaultContactLinks',
         'u.is_chula_verified as isChulaVerified',
+        'u.email_expiry_reminders as emailExpiryReminders',
+        'u.email_moderation_notices as emailModerationNotices',
       ])
       .where('u.id', '=', userId)
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  /**
+   * Sets only the preferences given and returns all of them, or null when there is no such user.
+   * Works on any account status; the caller decides who may change them.
+   */
+  async updateEmailPreferences(
+    db: Executor,
+    userId: string,
+    patch: EmailPreferencesPatch,
+  ): Promise<EmailPreferences | null> {
+    const set: Record<string, unknown> = { updated_at: sql`NOW()` };
+    if (patch.expiryReminders !== undefined) set['email_expiry_reminders'] = patch.expiryReminders;
+    if (patch.moderationNotices !== undefined) set['email_moderation_notices'] = patch.moderationNotices;
+    const row = await db
+      .updateTable('users')
+      .set(set)
+      .where('id', '=', userId)
+      .returning([
+        'email_expiry_reminders as expiryReminders',
+        'email_moderation_notices as moderationNotices',
+      ])
       .executeTakeFirst();
     return row ?? null;
   }
@@ -242,6 +274,8 @@ export class UsersRepository {
         'u.default_contact_links as defaultContactLinks',
         'u.is_chula_verified as isChulaVerified',
         'u.created_at as createdAt',
+        'u.email_expiry_reminders as emailExpiryReminders',
+        'u.email_moderation_notices as emailModerationNotices',
       ])
       .where('u.id', '=', userId)
       .executeTakeFirst();

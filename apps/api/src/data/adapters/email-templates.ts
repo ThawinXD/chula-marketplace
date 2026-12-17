@@ -1,4 +1,5 @@
 import { LIMITS, type RemovalReason } from '@chula-marketplace/shared';
+import type { UnsubscribeUrls } from './email-unsubscribe.ts';
 import type { EmailMessage } from './email.adapter.ts';
 
 /**
@@ -17,6 +18,11 @@ export interface RenderedEmail {
 export interface RenderEmailOptions {
   /** The web app's origin, for links back to the site. */
   webBaseUrl: string;
+  /**
+   * The signed unsubscribe links for an email that has them (not the welcome email). Without them
+   * the footer only points to the email settings.
+   */
+  unsubscribe?: UnsubscribeUrls | null;
 }
 
 const COLORS = {
@@ -112,6 +118,8 @@ interface EmailContent {
   /** Small print above the footer. */
   note?: string;
   footer: ReadonlyArray<FooterPart>;
+  /** A second footer line: how to stop this kind of email. */
+  footerNote?: ReadonlyArray<FooterPart>;
 }
 
 const FOOTER_LEAD = `อีเมลนี้ส่งอัตโนมัติเพราะคุณมีประกาศบน${SITE_NAME} ไม่ต้องตอบกลับ หากคิดว่าเกิดข้อผิดพลาด ติดต่อผู้ดูแลตามช่องทางใน`;
@@ -121,6 +129,10 @@ const NEXT_HEADING = 'สิ่งที่จะเกิดขึ้นต่�
 const WELCOME_FOOTER_LEAD = `อีเมลนี้ส่งครั้งเดียวเมื่อสร้างบัญชี${SITE_NAME} ไม่ต้องตอบกลับ `;
 /** The removed-listing footer drops the "contact the admin" line, which its third point already says. */
 const REMOVED_FOOTER_LEAD = `อีเมลนี้ส่งอัตโนมัติเพราะคุณมีประกาศบน${SITE_NAME} ไม่ต้องตอบกลับ`;
+/** Where the user turns optional emails on and off in the web app. */
+const EMAIL_SETTINGS_LABEL = 'บัญชี › ข้อมูลและความเป็นส่วนตัว';
+const UNSUBSCRIBE_LEAD = 'ไม่อยากได้รับอีเมลแบบนี้? ';
+const UNSUBSCRIBE_LABEL = 'หยุดรับอีเมลประเภทนี้';
 
 /**
  * Why an admin removed a listing, in the words the seller sees next to it in "My listings"
@@ -141,10 +153,18 @@ function greetingFor(name: string | null | undefined): string {
   return trimmed ? `สวัสดี คุณ${trimmed}` : 'สวัสดี';
 }
 
-function contentFor(message: EmailMessage, webBase: string): EmailContent {
+function contentFor(
+  message: EmailMessage,
+  webBase: string,
+  unsubscribe: UnsubscribeUrls | null,
+): EmailContent {
   const termsUrl = `${webBase}/legal/terms`;
+  const settingsLink: Link = { label: EMAIL_SETTINGS_LABEL, url: `${webBase}/me/privacy` };
   const greeting = greetingFor(message.recipientName);
   const sellerFooter: FooterPart[] = [FOOTER_LEAD, { label: TERMS_LABEL, url: termsUrl }];
+  const footerNote: FooterPart[] = unsubscribe
+    ? [UNSUBSCRIBE_LEAD, { label: UNSUBSCRIBE_LABEL, url: unsubscribe.pageUrl }, ' หรือตั้งค่าที่ ', settingsLink]
+    : [UNSUBSCRIBE_LEAD, 'ตั้งค่าได้ที่ ', settingsLink];
 
   if (message.kind === 'WELCOME') {
     const intro = `บัญชีของคุณพร้อมใช้งานแล้ว ${SITE_NAME}เป็นที่ซื้อขายของมือสองระหว่างนิสิตหอพักจุฬาฯ ลงประกาศได้ฟรี และนัดรับของกันเองในหอ`;
@@ -171,6 +191,8 @@ function contentFor(message: EmailMessage, webBase: string): EmailContent {
         { label: TERMS_LABEL, url: termsUrl },
         ' · ',
         { label: PRIVACY_LABEL, url: `${webBase}/legal/privacy` },
+        ' ตั้งค่าอีเมลได้ที่ ',
+        settingsLink,
       ],
     };
   }
@@ -197,6 +219,7 @@ function contentFor(message: EmailMessage, webBase: string): EmailContent {
         ],
         button: { label: 'ต่ออายุประกาศ', url: message.renewUrl },
         footer: sellerFooter,
+        footerNote,
       };
     }
     case 'LISTING_HIDDEN': {
@@ -216,6 +239,7 @@ function contentFor(message: EmailMessage, webBase: string): EmailContent {
         ],
         button: { label: 'ดูประกาศของฉัน', url: `${webBase}/me/listings` },
         footer: sellerFooter,
+        footerNote,
       };
     }
     case 'LISTING_REMOVED': {
@@ -238,6 +262,7 @@ function contentFor(message: EmailMessage, webBase: string): EmailContent {
         ],
         button: { label: 'ดูประกาศของฉัน', url: `${webBase}/me/listings?tab=ended` },
         footer: [REMOVED_FOOTER_LEAD],
+        footerNote,
       };
     }
   }
@@ -303,13 +328,17 @@ function renderHtml(c: EmailContent): string {
                 <td style="font-family:${FONT};font-size:13px;line-height:20px;color:${COLORS.muted};padding:0 0 16px 0;">${e(c.note)}</td>
               </tr>`
     : '';
-  const footer = c.footer
-    .map((part) =>
-      typeof part === 'string'
-        ? e(part)
-        : `<a href="${e(part.url)}" target="_blank" style="color:${COLORS.muted};text-decoration:underline;">${e(part.label)}</a>`,
-    )
-    .join('');
+  const footerLine = (parts: ReadonlyArray<FooterPart>) =>
+    parts
+      .map((part) =>
+        typeof part === 'string'
+          ? e(part)
+          : `<a href="${e(part.url)}" target="_blank" style="color:${COLORS.muted};text-decoration:underline;">${e(part.label)}</a>`,
+      )
+      .join('');
+  const footer =
+    footerLine(c.footer) +
+    (c.footerNote ? `<div style="padding:8px 0 0 0;">${footerLine(c.footerNote)}</div>` : '');
 
   return `<!DOCTYPE html>
 <html lang="th">
@@ -403,12 +432,18 @@ function renderText(c: EmailContent): string {
     '',
     ...(c.note ? [c.note, ''] : []),
     '--',
-    c.footer.map((part) => (typeof part === 'string' ? part : `${part.label}: ${part.url}`)).join(''),
+    textFooterLine(c.footer),
+    ...(c.footerNote ? [textFooterLine(c.footerNote)] : []),
     '',
   ].join('\n');
 }
 
+function textFooterLine(parts: ReadonlyArray<FooterPart>): string {
+  return parts.map((part) => (typeof part === 'string' ? part : `${part.label}: ${part.url}`)).join('');
+}
+
 export function renderEmail(message: EmailMessage, options: RenderEmailOptions): RenderedEmail {
-  const content = contentFor(message, options.webBaseUrl.replace(/\/+$/, ''));
+  const unsubscribe = message.kind === 'WELCOME' ? null : (options.unsubscribe ?? null);
+  const content = contentFor(message, options.webBaseUrl.replace(/\/+$/, ''), unsubscribe);
   return { subject: content.subject, html: renderHtml(content), text: renderText(content) };
 }

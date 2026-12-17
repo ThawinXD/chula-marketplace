@@ -88,6 +88,8 @@ CF_API_TOKEN=
 EMAIL_PROVIDER=console
 EMAIL_API_KEY=
 EMAIL_FROM=
+# Signs the unsubscribe links in emails; changing it breaks the links in emails already sent.
+EMAIL_UNSUBSCRIBE_SECRET=$(hex 32)
 # Alert webhook URL lives in .env.alerts (loaded alongside .env.api by compose)."
 
 write .env.alerts "# A Discord webhook URL. Alerts carry job names and times only, never job output.

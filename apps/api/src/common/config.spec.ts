@@ -87,7 +87,7 @@ describe('parseConfig', () => {
   });
 
   it('requires a key and a well-formed sender for the resend email provider', () => {
-    const resend = { ...VALID_BASE_ENV, EMAIL_PROVIDER: 'resend' };
+    const resend = { ...VALID_BASE_ENV, EMAIL_PROVIDER: 'resend', EMAIL_UNSUBSCRIBE_SECRET: 'u'.repeat(64) };
     expect(() => parseConfig({ ...resend, EMAIL_FROM: 'no-reply@mail.example.test' })).toThrow(
       /EMAIL_API_KEY: EMAIL_API_KEY is required when EMAIL_PROVIDER=resend/,
     );
@@ -111,5 +111,30 @@ describe('parseConfig', () => {
     expect(parseConfig(VALID_BASE_ENV).EMAIL_PROVIDER).toBe('console');
     expect(parseConfig({ ...VALID_BASE_ENV, EMAIL_PROVIDER: 'noop' }).EMAIL_API_KEY).toBeUndefined();
     expect(() => parseConfig({ ...VALID_BASE_ENV, EMAIL_PROVIDER: 'smtp' })).toThrow(/EMAIL_PROVIDER/);
+  });
+
+  it('requires an unsubscribe secret of at least 32 characters for the resend email provider', () => {
+    const resend = {
+      ...VALID_BASE_ENV,
+      EMAIL_PROVIDER: 'resend',
+      EMAIL_API_KEY: 're_test',
+      EMAIL_FROM: 'no-reply@mail.example.test',
+    };
+    expect(() => parseConfig(resend)).toThrow(
+      /EMAIL_UNSUBSCRIBE_SECRET: EMAIL_UNSUBSCRIBE_SECRET is required when EMAIL_PROVIDER=resend/,
+    );
+    expect(() => parseConfig({ ...resend, EMAIL_UNSUBSCRIBE_SECRET: '   ' })).toThrow(/EMAIL_UNSUBSCRIBE_SECRET/);
+    expect(() => parseConfig({ ...resend, EMAIL_UNSUBSCRIBE_SECRET: 'x'.repeat(31) })).toThrow(
+      /EMAIL_UNSUBSCRIBE_SECRET must be at least 32 characters/,
+    );
+    expect(parseConfig({ ...resend, EMAIL_UNSUBSCRIBE_SECRET: 'x'.repeat(32) }).EMAIL_UNSUBSCRIBE_SECRET).toBe(
+      'x'.repeat(32),
+    );
+
+    // Optional for console and noop, but still checked when it is set.
+    expect(parseConfig(VALID_BASE_ENV).EMAIL_UNSUBSCRIBE_SECRET).toBeUndefined();
+    expect(() => parseConfig({ ...VALID_BASE_ENV, EMAIL_UNSUBSCRIBE_SECRET: 'short' })).toThrow(
+      /EMAIL_UNSUBSCRIBE_SECRET/,
+    );
   });
 });

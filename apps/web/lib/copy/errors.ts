@@ -408,3 +408,15 @@ export function accountErrorCopy(
       return "ไม่สามารถทำรายการได้ในขณะนี้ ลองใหม่อีกครั้ง";
   }
 }
+
+/** Toast when an email-preference switch couldn't be saved and has flipped back. */
+export function emailPreferencesErrorCopy(code: ErrorCode | "OFFLINE" | "UNKNOWN"): string {
+  switch (code) {
+    case "OFFLINE":
+      return "บันทึกการตั้งค่าอีเมลไม่ได้ชั่วคราว ลองใหม่ภายหลัง";
+    case "RATE_LIMITED":
+      return "เปลี่ยนการตั้งค่าบ่อยเกินไป รอสักครู่แล้วลองใหม่";
+    default:
+      return "บันทึกการตั้งค่าอีเมลไม่สำเร็จ ลองใหม่อีกครั้ง";
+  }
+}

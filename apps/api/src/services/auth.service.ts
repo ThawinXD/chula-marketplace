@@ -265,6 +265,10 @@ export class AuthService {
         max: this.config.MAX_ACTIVE_LISTINGS,
       },
       dataExport,
+      emailPreferences: {
+        expiryReminders: profileRow.emailExpiryReminders,
+        moderationNotices: profileRow.emailModerationNotices,
+      },
       needsPolicyAck,
       ackedPolicyVersions,
     };

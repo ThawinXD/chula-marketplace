@@ -34,6 +34,9 @@ import type {
   DeleteAccountRequest,
   DeleteAccountResponse,
   EditRequest,
+  EmailPreferences,
+  EmailPreferencesPatch,
+  EmailUnsubscribeRequest,
   EndItemRequest,
   ErrorCode,
   GoogleAuthRequest,
@@ -636,6 +639,31 @@ export function deleteMyAccount(
     sessionToken,
     clientContext,
     timeoutMs: 15_000,
+  });
+}
+
+export function patchEmailPreferences(
+  sessionToken: string,
+  body: EmailPreferencesPatch,
+  clientContext: ClientContext,
+): Promise<{ emailPreferences: EmailPreferences }> {
+  return apiRequest<{ emailPreferences: EmailPreferences }>("/me/email-preferences", {
+    method: "PATCH",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+/** Public: the signed token in the email link stands in for a session. Responds 204, or 403 FORBIDDEN. */
+export function postEmailUnsubscribe(
+  body: EmailUnsubscribeRequest,
+  clientContext: ClientContext,
+): Promise<void> {
+  return apiRequest<void>("/email/unsubscribe", {
+    method: "POST",
+    body,
+    clientContext,
   });
 }
 

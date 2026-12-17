@@ -251,6 +251,8 @@ export interface Users {
   deleted_at: Timestamp | null;
   display_name: string | null;
   email: string | null;
+  email_expiry_reminders: Generated<boolean>;
+  email_moderation_notices: Generated<boolean>;
   google_id: string | null;
   id: Generated<string>;
   is_chula_verified: Generated<boolean>;

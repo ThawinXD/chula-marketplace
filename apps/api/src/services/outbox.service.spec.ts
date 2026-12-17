@@ -113,6 +113,9 @@ describe('OutboxService', () => {
           sellerEmail: RECIPIENT,
           sellerName: 'ณัฐ',
           sellerStatus: 'ACTIVE',
+          sellerId: 'seller-1',
+          sellerEmailExpiryReminders: true,
+          sellerEmailModerationNotices: true,
         },
         'item-expired': {
           itemId: 'item-expired',
@@ -124,6 +127,9 @@ describe('OutboxService', () => {
           sellerEmail: RECIPIENT,
           sellerName: null,
           sellerStatus: 'ACTIVE',
+          sellerId: 'seller-1',
+          sellerEmailExpiryReminders: true,
+          sellerEmailModerationNotices: true,
         },
       };
       const sent: Array<{ message: EmailMessage; options?: EmailSendOptions }> = [];
@@ -180,9 +186,17 @@ describe('OutboxService', () => {
         { idempotencyKey: 'outbox-101' },
         { idempotencyKey: 'outbox-102' },
       ]);
-      expect(sent[0]!.message).toMatchObject({ kind: 'LISTING_HIDDEN', to: RECIPIENT, recipientName: 'ณัฐ' });
+      expect(sent[0]!.message).toMatchObject({
+        kind: 'LISTING_HIDDEN',
+        to: RECIPIENT,
+        recipientName: 'ณัฐ',
+        userId: 'seller-1',
+        category: 'moderation',
+      });
       expect(sent[1]!.message).toMatchObject({
         kind: 'EXPIRY_REMINDER',
+        userId: 'seller-1',
+        category: 'expiry',
         recipientName: null,
         renewUrl: 'http://localhost:3000/me/listings?tab=expired',
       });
@@ -240,6 +254,9 @@ describe('OutboxService', () => {
       sellerEmail: RECIPIENT,
       sellerName: null,
       sellerStatus: 'ACTIVE',
+      sellerId: 'seller-1',
+      sellerEmailExpiryReminders: true,
+      sellerEmailModerationNotices: true,
     };
 
     function setup(opts: {
@@ -352,6 +369,8 @@ describe('OutboxService', () => {
             kind: 'LISTING_REMOVED',
             to: RECIPIENT,
             recipientName: null,
+            userId: 'seller-1',
+            category: 'moderation',
             itemId: 'item-removed',
             title: 'พัดลม',
             priceThb: 350,
@@ -380,6 +399,126 @@ describe('OutboxService', () => {
       await service.processBatch();
       expect(sent).toEqual([]);
       expect(doneIds).toEqual(['302']);
+    });
+  });
+
+  describe('email preferences', () => {
+    const RECIPIENT = 'opted.out@student.chula.ac.th';
+    const base: ItemEmailContextRow = {
+      itemId: 'item-x',
+      title: 'พัดลม',
+      priceThb: 350,
+      itemStatus: 'ACTIVE',
+      expiresAt: new Date(Date.now() - 3_600_000),
+      removalReason: null,
+      sellerEmail: RECIPIENT,
+      sellerName: null,
+      sellerStatus: 'ACTIVE',
+      sellerId: 'seller-1',
+      sellerEmailExpiryReminders: true,
+      sellerEmailModerationNotices: true,
+    };
+    const items: Record<string, ItemEmailContextRow> = {
+      'item-expired': { ...base, itemId: 'item-expired' },
+      'item-hidden': {
+        ...base,
+        itemId: 'item-hidden',
+        itemStatus: 'UNDER_REVIEW',
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+      'item-removed': {
+        ...base,
+        itemId: 'item-removed',
+        itemStatus: 'REMOVED_BY_ADMIN',
+        removalReason: 'SPAM',
+      },
+    };
+    const rows: ClaimedOutboxRow[] = [
+      { id: '401', topic: 'EMAIL_EXPIRY_REMINDER', payload: { itemId: 'item-expired' }, attempts: 0 },
+      { id: '402', topic: 'EMAIL_LISTING_HIDDEN', payload: { itemId: 'item-hidden' }, attempts: 0 },
+      { id: '403', topic: 'EMAIL_LISTING_REMOVED', payload: { itemId: 'item-removed' }, attempts: 0 },
+      { id: '404', topic: 'EMAIL_WELCOME', payload: { userId: 'seller-1' }, attempts: 0 },
+    ];
+
+    function run(prefs: { expiry: boolean; moderation: boolean }) {
+      const withPrefs = Object.fromEntries(
+        Object.entries(items).map(([id, row]) => [
+          id,
+          { ...row, sellerEmailExpiryReminders: prefs.expiry, sellerEmailModerationNotices: prefs.moderation },
+        ]),
+      );
+      const sent: EmailMessage[] = [];
+      const doneIds: string[] = [];
+      const infos: unknown[] = [];
+      const logger = createPinoLogger('silent', 'test');
+      logger.info = ((obj: unknown) => {
+        infos.push(obj);
+      }) as never;
+      const service = new OutboxService(
+        { transaction: () => ({ execute: async <T>(fn: (tx: unknown) => Promise<T>) => fn({}) }) } as unknown as Db,
+        { WEB_BASE_URL: 'http://localhost:3000', MAX_ACTIVE_LISTINGS: 5 } as Config,
+        { send: async (message) => void sent.push(message) },
+        logger,
+        {
+          claimDueBatch: async () => rows,
+          markDone: async (_db: unknown, id: string) => void doneIds.push(id),
+          recordFailure: async () => {
+            throw new Error('unexpected failure');
+          },
+        } as unknown as OutboxRepository,
+        { findEmailContext: async (_db: unknown, id: string) => withPrefs[id] ?? null } as unknown as ItemsRepository,
+        {} as SearchService,
+        {} as WebhookAlertAdapter,
+        {
+          findWelcomeEmailContext: async () => ({
+            userId: 'seller-1',
+            email: RECIPIENT,
+            name: null,
+            isChulaVerified: false,
+            status: 'ACTIVE',
+          }),
+        } as unknown as UsersRepository,
+      );
+      return { service, sent, doneIds, infos };
+    }
+
+    it('sends every email while both preferences are on', async () => {
+      const { service, sent, doneIds } = run({ expiry: true, moderation: true });
+      await service.processBatch();
+      expect(sent.map((m) => m.kind)).toEqual(['EXPIRY_REMINDER', 'LISTING_HIDDEN', 'LISTING_REMOVED', 'WELCOME']);
+      expect(doneIds).toEqual(['401', '402', '403', '404']);
+    });
+
+    it('skips only the expiry reminder when expiry reminders are off, logging why without the address', async () => {
+      const { service, sent, doneIds, infos } = run({ expiry: false, moderation: true });
+      await service.processBatch();
+      expect(sent.map((m) => m.kind)).toEqual(['LISTING_HIDDEN', 'LISTING_REMOVED', 'WELCOME']);
+      expect(doneIds).toEqual(['401', '402', '403', '404']);
+      expect(infos).toContainEqual({
+        outboxId: '401',
+        topic: 'EMAIL_EXPIRY_REMINDER',
+        kind: 'EXPIRY_REMINDER',
+        itemId: 'item-expired',
+        reason: 'opted_out',
+      });
+      expect(JSON.stringify(infos)).not.toContain(RECIPIENT);
+    });
+
+    it('skips the hidden and removed notices when moderation notices are off', async () => {
+      const { service, sent, doneIds, infos } = run({ expiry: true, moderation: false });
+      await service.processBatch();
+      expect(sent.map((m) => m.kind)).toEqual(['EXPIRY_REMINDER', 'WELCOME']);
+      expect(doneIds).toEqual(['401', '402', '403', '404']);
+      expect(infos.filter((i) => (i as { reason?: string }).reason === 'opted_out')).toEqual([
+        { outboxId: '402', topic: 'EMAIL_LISTING_HIDDEN', kind: 'LISTING_HIDDEN', itemId: 'item-hidden', reason: 'opted_out' },
+        { outboxId: '403', topic: 'EMAIL_LISTING_REMOVED', kind: 'LISTING_REMOVED', itemId: 'item-removed', reason: 'opted_out' },
+      ]);
+    });
+
+    it('never skips the welcome email, whatever the preferences', async () => {
+      const { service, sent } = run({ expiry: false, moderation: false });
+      await service.processBatch();
+      expect(sent.map((m) => m.kind)).toEqual(['WELCOME']);
     });
   });
 });
