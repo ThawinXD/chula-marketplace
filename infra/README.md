@@ -247,6 +247,36 @@ No SSL is needed inside SSH. Away from home, reach SSH through something like Ta
 
 **It's real personal data.** `users`, `access_logs` and `erasures` hold emails, names and IP addresses: don't export them or paste them anywhere. Use `app_owner` only for the runbook tasks that need it, such as an official data request, and record those in the admin register.
 
+## User roles (admin)
+
+A user is `USER` or `ADMIN` (`users.role`). There's no page for it: an admin is made in the database, as `app_owner`. The person must have signed in once, so their row exists.
+
+**Make someone an admin** (run in `infra/` on the server; put their sign-in email in place of the example):
+
+```bash
+docker compose exec postgres psql -U app_owner -d marketplace -c \
+  "UPDATE users SET role = 'ADMIN' WHERE email = 'someone@student.chula.ac.th' AND status = 'ACTIVE' RETURNING id, public_name, role"
+```
+
+**Back to a normal user:**
+
+```bash
+docker compose exec postgres psql -U app_owner -d marketplace -c \
+  "UPDATE users SET role = 'USER' WHERE email = 'someone@student.chula.ac.th' RETURNING id, public_name, role"
+```
+
+**List the admins:**
+
+```bash
+docker compose exec postgres psql -U app_owner -d marketplace -c \
+  "SELECT id, public_name, status, created_at FROM users WHERE role = 'ADMIN'"
+```
+
+- **When it applies:** the API reads the role with the session on every request, so the change applies on the user's next page load; no sign-out is needed. The admin pages are at `/admin`, desktop only.
+- **Check the result:** `RETURNING` prints the changed row. `UPDATE 0` means no active user has that email: check the spelling, or ask them to sign in first.
+- **Keep a record:** a role change made here isn't in `access_logs`, because it doesn't go through the API. Record who was made an admin or removed, when and by whom in the admin register.
+- **Local development:** from the repository root, `pnpm db:psql` opens `psql` as `app_owner` on the dev stack; run the same `UPDATE` there. This works the same in PowerShell and bash.
+
 ## Stored photos (Garage)
 
 Garage has no web interface, and its own command shows bucket totals but can't list files. From `infra/`:
