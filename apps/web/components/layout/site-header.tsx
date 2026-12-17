@@ -9,6 +9,7 @@ import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
 import { buildFilterHref, parseFiltersFromLocation } from "@/lib/browse-query";
 import { useHeaderProfile } from "@/lib/header-profile";
+import { SearchSuggestionsList, useSearchSuggestions } from "./search-suggestions";
 import { useSiteStatus } from "./status-provider";
 
 export interface SiteHeaderProps {
@@ -43,6 +44,13 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
     );
   }
 
+  const suggestions = useSearchSuggestions({
+    query,
+    onQueryChange: setQuery,
+    onPickQuery: (text) => navigateWithQuery(text),
+    disabled: searchDisabled,
+  });
+
   function handleSearchSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (searchDisabled) return;
@@ -74,7 +82,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
         <form
           onSubmit={handleSearchSubmit}
           role="search"
-          className="hidden min-w-0 flex-1 max-w-[560px] md:block"
+          className="relative hidden min-w-0 flex-1 max-w-[560px] md:block"
         >
           <div
             className={[
@@ -86,10 +94,10 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
           >
             <Search className="h-5 w-5 shrink-0 text-text-subtle" aria-hidden="true" />
             <input
+              {...suggestions.inputProps}
               name="q"
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
               disabled={searchDisabled}
               placeholder={
                 searchDisabled
@@ -110,6 +118,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
               </button>
             ) : null}
           </div>
+          <SearchSuggestionsList combo={suggestions} />
         </form>
 
         {/* Actions */}

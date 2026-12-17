@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { GetBucketCorsCommand, GetBucketLifecycleConfigurationCommand } from '@aws-sdk/client-s3';
 import { startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
-import { RATE_LIMITS } from '@chula-marketplace/shared';
+import { LIMITS, RATE_LIMITS } from '@chula-marketplace/shared';
 import { startSearch, type TestSearch } from '@chula-marketplace/search/testing';
 import { BUCKETS } from '@chula-marketplace/storage';
 import { startStorage, type TestStorage } from '@chula-marketplace/storage/testing';
@@ -288,6 +288,91 @@ describe('public endpoints: health, meta, and current announcement', () => {
     });
 
     await owner.query(`DELETE FROM announcements WHERE id = $1`, [rows[0]!.id]);
+  });
+
+  it('GET /v1/meta/search-suggestions builds suggestions from live listings only, ranked by sellers', async () => {
+    const sellers: string[] = [];
+    for (const name of ['sugg-a', 'sugg-b', 'sugg-c', 'sugg-d']) {
+      const { rows } = await owner.query<{ id: string }>(
+        `INSERT INTO users (google_id, email) VALUES ($1, $2) RETURNING id`,
+        [`google-${name}`, `${name}@student.chula.ac.th`],
+      );
+      sellers.push(rows[0]!.id);
+    }
+    const [a, b, c, d] = sellers as [string, string, string, string];
+
+    type Phase = 'live' | 'expired' | 'sold' | 'review';
+    const addItem = async (sellerId: string, title: string, phase: Phase, tags: string[] = []) => {
+      const id = randomUUID();
+      const status = { live: 'ACTIVE', expired: 'ACTIVE', sold: 'SOLD', review: 'UNDER_REVIEW' }[phase];
+      const expiresAt = phase === 'expired' ? `NOW() - INTERVAL '1 hour'` : `NOW() + INTERVAL '10 days'`;
+      const ended = phase === 'sold';
+      await owner.query(
+        `INSERT INTO items (id, seller_id, category_id, title, price_thb, status, contact_links, expires_at, ended_at)
+         VALUES ($1, $2, 1, $3, 100, $4, $5, ${expiresAt}, ${ended ? 'NOW()' : 'NULL'})`,
+        [id, sellerId, title, status, ended ? null : '{"line":"https://line.me/ti/p/~sugg"}'],
+      );
+      for (const tag of tags) {
+        await owner.query(`INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, [tag]);
+        await owner.query(
+          `INSERT INTO item_tags (item_id, tag_id) SELECT $1, id FROM tags WHERE name = $2`,
+          [id, tag],
+        );
+      }
+    };
+
+    // "ตู้เย็น": seller A twice (counts once) and seller B.
+    await addItem(a, 'ตู้เย็นมินิ Hatari', 'live', ['เครื่องใช้ไฟฟ้า', '@sugg_line', 'หอพัก']);
+    await addItem(a, 'ตู้เย็น Sharp', 'live');
+    await addItem(b, 'ขาย ตู้เย็น มือสอง', 'live', ['เครื่องใช้ไฟฟ้า', '@sugg_line']);
+    // "sharp" has one live seller; the others are expired, sold or under review.
+    await addItem(c, 'Sharp rice cooker', 'expired', ['หอพัก']);
+    await addItem(d, 'Sharp desk fan', 'sold');
+    await addItem(b, 'Sharp blender', 'review');
+    // "microwave": a word for B, C and D, and a tag for B and C.
+    await addItem(b, 'Microwave oven', 'live', ['microwave']);
+    await addItem(c, 'microwave', 'live', ['microwave']);
+    await addItem(d, 'microwave 20L', 'live');
+
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/meta/search-suggestions',
+        headers: internalHeaders(),
+      });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { suggestions: Array<Record<string, unknown>> };
+      expect(Object.keys(body)).toEqual(['suggestions']);
+      const { suggestions } = body;
+      for (const s of suggestions) {
+        expect(Object.keys(s).sort()).toEqual(['kind', 'sellers', 'text']);
+        expect(s['sellers']).toBeGreaterThanOrEqual(LIMITS.searchSuggestionMinSellers);
+      }
+      const texts = suggestions.map((s) => s['text']);
+      expect(new Set(texts).size).toBe(texts.length);
+
+      expect(suggestions[0]).toEqual({ text: 'microwave', kind: 'tag', sellers: 3 });
+      expect(suggestions).toContainEqual({ text: 'ตู้เย็น', kind: 'word', sellers: 2 });
+      expect(suggestions).toContainEqual({ text: 'เครื่องใช้ไฟฟ้า', kind: 'tag', sellers: 2 });
+      // Only on ended, expired or under-review listings, or an inner piece of a word.
+      for (const absent of ['มินิ', 'rice', 'cooker', 'blender', 'fan']) {
+        expect(texts).not.toContain(absent);
+      }
+      // One live seller: offered only while the minimum is 1.
+      for (const single of ['sharp', 'hatari', 'หอพัก', 'oven']) {
+        if (LIMITS.searchSuggestionMinSellers <= 1) expect(texts).toContain(single);
+        else expect(texts).not.toContain(single);
+      }
+      // Tags that look like handles are never offered.
+      expect(texts.some((t) => String(t).includes('sugg'))).toBe(false);
+      expect(res.body).not.toContain(a);
+      expect(res.body).not.toContain(b);
+
+      const noToken = await app.inject({ method: 'GET', url: '/v1/meta/search-suggestions' });
+      expect(noToken.statusCode).toBe(401);
+    } finally {
+      await owner.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [sellers]);
+    }
   });
 });
 

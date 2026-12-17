@@ -147,6 +147,6 @@ describe("BrowseView", () => {
     expect(screen.getAllByRole("button", { name: /เกี่ยวข้องที่สุด/ }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/รายการ/)).toBeNull();
     expect(screen.queryByText(/ไม่พบ/)).toBeNull();
-    expect(screen.getByRole("searchbox", { name: "ค้นหาประกาศ" })).toHaveProperty("value", "พัดลม");
+    expect(screen.getByRole("combobox", { name: "ค้นหาประกาศ" })).toHaveProperty("value", "พัดลม");
   });
 });

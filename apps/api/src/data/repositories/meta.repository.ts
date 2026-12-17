@@ -5,6 +5,12 @@ import { sql } from 'kysely';
 
 type Executor = Db | Tx;
 
+/**
+ * Upper bound on the rows each search-suggestion query reads. Live listings are few (each seller
+ * has at most a handful), so this is only a guard against a bug loading every listing ever made.
+ */
+export const SUGGESTION_SOURCE_MAX_ROWS = 20_000;
+
 @Injectable()
 export class MetaRepository {
   async listActiveCategories(db: Executor): Promise<Lookup[]> {
@@ -63,6 +69,31 @@ export class MetaRepository {
       .groupBy('category_id')
       .execute();
     return rows.map((row) => ({ categoryId: row.categoryId, count: Number(row.count) }));
+  }
+
+  /** (seller, title) of every live (ACTIVE & unexpired) listing, for search suggestions. */
+  async listLiveTitles(db: Executor): Promise<Array<{ sellerId: string; title: string }>> {
+    return db
+      .selectFrom('items')
+      .select(['seller_id as sellerId', 'title'])
+      .where('status', '=', 'ACTIVE')
+      .where(sql<boolean>`expires_at > NOW()`)
+      .limit(SUGGESTION_SOURCE_MAX_ROWS)
+      .execute();
+  }
+
+  /** Distinct (seller, tag name) pairs over live (ACTIVE & unexpired) listings, for search suggestions. */
+  async listLiveTagNames(db: Executor): Promise<Array<{ sellerId: string; name: string }>> {
+    return db
+      .selectFrom('items as i')
+      .innerJoin('item_tags as it', 'it.item_id', 'i.id')
+      .innerJoin('tags as t', 't.id', 'it.tag_id')
+      .select(['i.seller_id as sellerId', 't.name as name'])
+      .distinct()
+      .where('i.status', '=', 'ACTIVE')
+      .where(sql<boolean>`i.expires_at > NOW()`)
+      .limit(SUGGESTION_SOURCE_MAX_ROWS)
+      .execute();
   }
 
   async isActiveCategory(db: Executor, id: number): Promise<boolean> {

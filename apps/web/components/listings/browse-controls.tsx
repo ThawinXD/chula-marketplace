@@ -13,6 +13,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { MobileBannerSlot } from "@/components/layout/banner-placement";
+import {
+  SearchSuggestionsList,
+  useSearchSuggestions,
+} from "@/components/layout/search-suggestions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Button } from "@/components/ui/button";
 import { Chip, chipClasses } from "@/components/ui/chip";
@@ -434,20 +438,31 @@ export function MobileSearchAndCategories({
   const activeFilterCount = countActiveFilters(filters);
   const activeChips = getFilterChipEntries(categories, dormBuildings, filters);
 
-  function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (searchDisabled) return;
+  function searchFor(text: string) {
     router.push(
       buildFilterHref({
         ...filters,
-        q: query.trim() || undefined,
+        q: text.trim() || undefined,
         page: 1,
       }),
     );
   }
 
+  const suggestions = useSearchSuggestions({
+    query,
+    onQueryChange: setQuery,
+    onPickQuery: searchFor,
+    disabled: searchDisabled,
+  });
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (searchDisabled) return;
+    searchFor(query);
+  }
+
   const searchInputBox = (
-    <form onSubmit={onSubmit} role="search" className="min-w-0 flex-1">
+    <form onSubmit={onSubmit} role="search" className="relative min-w-0 flex-1">
       <div
         className={[
           "flex h-11 items-center gap-2 rounded-[12px] bg-surface-muted px-3.5",
@@ -456,10 +471,10 @@ export function MobileSearchAndCategories({
       >
         <Search className="h-5 w-5 shrink-0 text-text-subtle" aria-hidden="true" />
         <input
+          {...suggestions.inputProps}
           type="search"
           // While search is down the field shows its "unavailable" placeholder, not the old term.
           value={searchDisabled ? "" : query}
-          onChange={(e) => setQuery(e.target.value)}
           disabled={searchDisabled}
           placeholder={
             searchDisabled ? "ค้นหาไม่ได้ชั่วคราว" : "ค้นหา เช่น พัดลม ตู้เย็น หนังสือแคล"
@@ -483,6 +498,7 @@ export function MobileSearchAndCategories({
           </button>
         ) : null}
       </div>
+      <SearchSuggestionsList combo={suggestions} />
     </form>
   );
 

@@ -88,6 +88,7 @@ describe('Swagger / OpenAPI', () => {
       expect(spec.openapi).toMatch(/^3\./);
       expect(spec.paths['/v1/health']).toBeDefined();
       expect(spec.paths['/v1/meta']).toBeDefined();
+      expect(spec.paths['/v1/meta/search-suggestions']).toBeDefined();
       expect(spec.paths['/v1/auth/google']?.post?.requestBody?.content?.['application/json']?.schema?.required).toEqual([
         'idToken',
         'nonce',

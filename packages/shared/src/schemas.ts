@@ -275,6 +275,21 @@ export interface MetaResponse {
   policyVersions: { tos: string; privacy: string };
 }
 
+/**
+ * A word offered under the search box. "word" comes from live listing titles, "tag" from tags on
+ * live listings. `sellers` is how many different sellers use it, the ranking key.
+ */
+export interface SearchSuggestion {
+  text: string;
+  kind: 'word' | 'tag';
+  sellers: number;
+}
+
+/** GET /meta/search-suggestions: public, built from live listings only, most-used first. */
+export interface SearchSuggestionsResponse {
+  suggestions: SearchSuggestion[];
+}
+
 export interface HealthResponse {
   status: HealthStatus;
   db: 'ok' | 'down';

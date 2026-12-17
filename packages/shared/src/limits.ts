@@ -31,6 +31,13 @@ export const LIMITS = {
   browseMaxLimit: 48,
   browseMaxPage: 1000,
   suggestionMaxLimit: 4,
+  // Search-box suggestions: a word or tag is offered once this many different sellers use it on
+  // live listings. 1 while the site is small (titles are public anyway, and handle/link/ID-shaped
+  // text is filtered out); raise it once there are many listings, to keep one seller's odd word off.
+  searchSuggestionMinSellers: 1,
+  searchSuggestionsMax: 300,
+  searchSuggestionsShown: 8,
+  searchSuggestionWordChars: { min: 2, max: 30 },
   accessLogMaxRangeDays: 31,
   viewDedupCacheMaxEntries: 100_000,
 } as const;

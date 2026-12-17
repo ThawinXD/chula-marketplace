@@ -1,4 +1,4 @@
-%% Chula Dorm Marketplace - Public & User APIs (31 Endpoints) -> Services -> Data / External Targets
+%% Chula Dorm Marketplace - Public & User APIs (32 Endpoints) -> Services -> Data / External Targets
 %% Every HTTP route under /v1/auth, /v1/meta, /v1/announcements, /v1/health, /v1/uploads, /v1/items, and /v1/me.
 
 flowchart LR
@@ -6,6 +6,7 @@ flowchart LR
         EP_AuthGoogle["POST /v1/auth/google"]
         EP_AuthLogout["POST /v1/auth/logout"]
         EP_Meta["GET /v1/meta"]
+        EP_MetaSuggest["GET /v1/meta/search-suggestions"]
         EP_AnnCurr["GET /v1/announcements/current"]
         EP_Health["GET /v1/health"]
     end
@@ -95,6 +96,7 @@ flowchart LR
     EP_MeSessRevOne --> SAuth
 
     EP_Meta --> SMeta
+    EP_MetaSuggest --> SMeta
     EP_AnnCurr --> SAnn
     EP_Health --> SHealth
 

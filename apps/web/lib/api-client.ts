@@ -48,6 +48,7 @@ import type {
   PublishRequest,
   Quota,
   ReportCreatedResponse,
+  SearchSuggestionsResponse,
   SellerItem,
   SellerTab,
   SessionInfo,
@@ -255,6 +256,17 @@ export async function apiRequest<T>(
 
 export function fetchMeta(options?: { timeoutMs?: number; retries?: number }): Promise<MetaResponse> {
   return apiRequest<MetaResponse>("/meta", {
+    timeoutMs: options?.timeoutMs,
+    retries: options?.retries,
+  });
+}
+
+/** Search-box word and tag suggestions built from live listings (public, no personal data). */
+export function fetchSearchSuggestions(options?: {
+  timeoutMs?: number;
+  retries?: number;
+}): Promise<SearchSuggestionsResponse> {
+  return apiRequest<SearchSuggestionsResponse>("/meta/search-suggestions", {
     timeoutMs: options?.timeoutMs,
     retries: options?.retries,
   });

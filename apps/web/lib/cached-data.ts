@@ -7,8 +7,15 @@ import {
   type ItemCard,
   type ItemDetail,
   type MetaResponse,
+  type SearchSuggestion,
 } from "@chula-marketplace/shared";
-import { fetchBrowseItems, fetchMeta, fetchPublicItem, isApiError } from "./api-client";
+import {
+  fetchBrowseItems,
+  fetchMeta,
+  fetchPublicItem,
+  fetchSearchSuggestions,
+  isApiError,
+} from "./api-client";
 
 const EMPTY_META: MetaResponse = {
   categories: [],
@@ -125,6 +132,36 @@ export async function getCachedMoreFromDorm(
     limit: 5,
   });
   return res.items.filter((item) => item.id !== excludeItemId).slice(0, 4);
+}
+
+/**
+ * Cached search-box word and tag suggestions. The list changes slowly (it counts sellers across
+ * live listings), so it is kept for hours and shared by every visitor. Throws on API failure so a
+ * failed fetch is never cached; a stale entry keeps serving while the home server is down.
+ */
+export async function getCachedSearchSuggestions(): Promise<SearchSuggestion[]> {
+  "use cache";
+  cacheLife({
+    stale: 60 * 60,
+    revalidate: 3 * 60 * 60,
+    expire: 60 * 60 * 24 * 7,
+  });
+  cacheTag("search-suggestions");
+  const res = await fetchSearchSuggestions();
+  return res.suggestions;
+}
+
+/** Outage-safe wrapper: an empty list (flagged unavailable) if the API is cold/unreachable. */
+export async function getSafeSearchSuggestions(): Promise<{
+  suggestions: SearchSuggestion[];
+  unavailable: boolean;
+}> {
+  try {
+    return { suggestions: await getCachedSearchSuggestions(), unavailable: false };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { suggestions: [], unavailable: true };
+  }
 }
 
 /** Outage-safe wrapper returning empty metadata if the API is cold/unreachable. */
