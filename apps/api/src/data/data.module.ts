@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { Config } from '../common/config.ts';
 import { CONFIG, DB, EMAIL_SENDER, PINO_LOGGER } from '../common/tokens.ts';
 import { CloudflareAdapter } from './adapters/cloudflare.adapter.ts';
+import { EmailUnsubscribeLinks } from './adapters/email-unsubscribe.ts';
 import { ConsoleEmailSender, NoopEmailSender, type EmailSender } from './adapters/email.adapter.ts';
 import { GoogleAuthAdapter } from './adapters/google-auth.adapter.ts';
 import { ResendEmailSender } from './adapters/resend-email.adapter.ts';
@@ -58,6 +59,7 @@ const REPOSITORIES = [
 
 const ADAPTERS = [
   CloudflareAdapter,
+  EmailUnsubscribeLinks,
   GoogleAuthAdapter,
   SearchAdapter,
   StorageAdapter,

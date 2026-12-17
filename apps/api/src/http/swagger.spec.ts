@@ -12,6 +12,7 @@ import { createPinoLogger, NestPinoLogger } from '../common/logger.ts';
 import { AnnouncementsService } from '../services/announcements.service.ts';
 import { AuthService } from '../services/auth.service.ts';
 import { ContactService } from '../services/contact.service.ts';
+import { EmailPreferencesService } from '../services/email-preferences.service.ts';
 import { ErasureService } from '../services/erasure.service.ts';
 import { ExportService } from '../services/export.service.ts';
 import { HealthService } from '../services/health.service.ts';
@@ -37,6 +38,7 @@ async function createMinimalApp(enableSwagger: boolean): Promise<NestFastifyAppl
       AnnouncementsService,
       AuthService,
       ContactService,
+      EmailPreferencesService,
       ErasureService,
       ExportService,
       ProfileService,
@@ -128,6 +130,12 @@ describe('Swagger / OpenAPI', () => {
       expect(spec.paths['/v1/items/{id}/contact-state']?.get).toBeDefined();
       expect(spec.paths['/v1/items/{id}/contact']?.get).toBeDefined();
       expect(spec.paths['/v1/me/export']?.get).toBeDefined();
+      expect(
+        spec.paths['/v1/me/email-preferences']?.patch?.requestBody?.content?.['application/json']?.schema,
+      ).toBeDefined();
+      expect(
+        spec.paths['/v1/email/unsubscribe']?.post?.requestBody?.content?.['application/json']?.schema,
+      ).toBeDefined();
 
       // Phase 6 admin query params and request bodies
       const accessLogParams: Array<{ name: string; in: string; required?: boolean }> =

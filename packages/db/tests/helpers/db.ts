@@ -84,6 +84,7 @@ export async function expectPgError(
 }
 
 export const CHECK_VIOLATION = '23514';
+export const NOT_NULL_VIOLATION = '23502';
 export const UNIQUE_VIOLATION = '23505';
 export const EXCLUSION_VIOLATION = '23P01';
 export const INSUFFICIENT_PRIVILEGE = '42501';

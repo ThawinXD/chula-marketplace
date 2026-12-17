@@ -64,6 +64,11 @@ export function createLimiters(): Limiters {
       points: RATE_LIMITS.profile.points,
       duration: RATE_LIMITS.profile.duration,
     }),
+    unsubscribe: new RateLimiterMemory({
+      keyPrefix: 'unsubscribe',
+      points: RATE_LIMITS.unsubscribe.points,
+      duration: RATE_LIMITS.unsubscribe.duration,
+    }),
   };
 }
 

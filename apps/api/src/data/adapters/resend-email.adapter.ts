@@ -3,8 +3,10 @@ import type { Logger } from 'pino';
 import type { Config } from '../../common/config.ts';
 import { CONFIG, PINO_LOGGER } from '../../common/tokens.ts';
 import { renderEmail } from './email-templates.ts';
+import { EmailUnsubscribeLinks } from './email-unsubscribe.ts';
 import {
   emailLogFields,
+  unsubscribeTargetOf,
   PermanentEmailError,
   type EmailMessage,
   type EmailSender,
@@ -27,20 +29,24 @@ const PROVIDER_ERROR_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 export class ResendEmailSender implements EmailSender {
   private readonly apiKey: string;
   private readonly from: string;
+  private readonly unsubscribeLinks: EmailUnsubscribeLinks;
 
   constructor(
     @Inject(CONFIG) private readonly config: Config,
     @Inject(PINO_LOGGER) private readonly logger: Logger,
   ) {
-    if (!config.EMAIL_API_KEY || !config.EMAIL_FROM) {
-      throw new Error('EMAIL_PROVIDER=resend needs EMAIL_API_KEY and EMAIL_FROM');
+    if (!config.EMAIL_API_KEY || !config.EMAIL_FROM || !config.EMAIL_UNSUBSCRIBE_SECRET) {
+      throw new Error('EMAIL_PROVIDER=resend needs EMAIL_API_KEY, EMAIL_FROM and EMAIL_UNSUBSCRIBE_SECRET');
     }
     this.apiKey = config.EMAIL_API_KEY;
     this.from = config.EMAIL_FROM;
+    this.unsubscribeLinks = new EmailUnsubscribeLinks(config);
   }
 
   async send(message: EmailMessage, options?: EmailSendOptions): Promise<void> {
-    const { subject, html, text } = renderEmail(message, { webBaseUrl: this.config.WEB_BASE_URL });
+    const target = unsubscribeTargetOf(message);
+    const unsubscribe = target ? this.unsubscribeLinks.unsubscribeUrls(target.userId, target.category) : null;
+    const { subject, html, text } = renderEmail(message, { webBaseUrl: this.config.WEB_BASE_URL, unsubscribe });
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.apiKey}`,
       'Content-Type': 'application/json',
@@ -52,7 +58,23 @@ export class ResendEmailSender implements EmailSender {
       response = await fetch(RESEND_SEND_URL, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ from: this.from, to: [message.to], subject, html, text }),
+        body: JSON.stringify({
+          from: this.from,
+          to: [message.to],
+          subject,
+          html,
+          text,
+          // One-click unsubscribe (RFC 8058): mail clients show an "Unsubscribe" button that posts
+          // "List-Unsubscribe=One-Click" to this URL. The welcome email has none.
+          ...(unsubscribe
+            ? {
+                headers: {
+                  'List-Unsubscribe': `<${unsubscribe.oneClickUrl}>`,
+                  'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+                },
+              }
+            : {}),
+        }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {

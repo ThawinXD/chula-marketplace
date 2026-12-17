@@ -1,4 +1,4 @@
-import type { RemovalReason } from '@chula-marketplace/shared';
+import type { EmailCategory, RemovalReason } from '@chula-marketplace/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Logger } from 'pino';
 import { PINO_LOGGER } from '../../common/tokens.ts';
@@ -9,6 +9,9 @@ export type EmailMessage =
       to: string;
       /** The seller's nickname or Google name, read at send time; null when there is none. */
       recipientName?: string | null;
+      /** The seller: with `category`, what the unsubscribe link turns off. */
+      userId: string;
+      category: 'expiry';
       itemId: string;
       title: string;
       priceThb: number;
@@ -19,6 +22,8 @@ export type EmailMessage =
       kind: 'LISTING_HIDDEN';
       to: string;
       recipientName?: string | null;
+      userId: string;
+      category: 'moderation';
       itemId: string;
       title: string;
       priceThb: number;
@@ -27,6 +32,8 @@ export type EmailMessage =
       kind: 'LISTING_REMOVED';
       to: string;
       recipientName?: string | null;
+      userId: string;
+      category: 'moderation';
       itemId: string;
       title: string;
       priceThb: number;
@@ -54,6 +61,16 @@ export function emailLogFields(
   return message.kind === 'WELCOME'
     ? { kind: message.kind, userId: message.userId }
     : { kind: message.kind, itemId: message.itemId };
+}
+
+/**
+ * Who and which category an email's unsubscribe link is for, or null for an email that can't be
+ * unsubscribed from (the welcome email, sent once at sign-up).
+ */
+export function unsubscribeTargetOf(
+  message: EmailMessage,
+): { userId: string; category: EmailCategory } | null {
+  return message.kind === 'WELCOME' ? null : { userId: message.userId, category: message.category };
 }
 
 export interface EmailSendOptions {

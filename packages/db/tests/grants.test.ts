@@ -89,6 +89,19 @@ describe('users and items', () => {
     await expectPgError(api.query(`DELETE FROM users WHERE id = $1`, [userId]), INSUFFICIENT_PRIVILEGE);
   });
 
+  it('may read and change a user\'s email preferences', async () => {
+    await api.query(
+      `UPDATE users SET email_expiry_reminders = FALSE, email_moderation_notices = FALSE WHERE id = $1`,
+      [userId],
+    );
+    const { rows } = await api.query(
+      `SELECT email_expiry_reminders, email_moderation_notices FROM users WHERE id = $1`,
+      [userId],
+    );
+    expect(rows).toEqual([{ email_expiry_reminders: false, email_moderation_notices: false }]);
+    await api.query(`UPDATE users SET email_expiry_reminders = TRUE, email_moderation_notices = TRUE WHERE id = $1`, [userId]);
+  });
+
   it('reads lifecycle phases through the item_phases view', async () => {
     const { rows } = await api.query(`SELECT phase FROM item_phases WHERE id = $1`, [itemId]);
     expect(rows).toEqual([{ phase: 'LIVE' }]);

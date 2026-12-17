@@ -3,6 +3,7 @@ import { DataModule, type DataModuleOptions } from '../data/data.module.ts';
 import { AnnouncementsService } from './announcements.service.ts';
 import { AuthService } from './auth.service.ts';
 import { ContactService } from './contact.service.ts';
+import { EmailPreferencesService } from './email-preferences.service.ts';
 import { ErasureService } from './erasure.service.ts';
 import { ExportService } from './export.service.ts';
 import { HealthService } from './health.service.ts';
@@ -24,6 +25,7 @@ const SERVICES = [
   AnnouncementsService,
   AuthService,
   ContactService,
+  EmailPreferencesService,
   ErasureService,
   ExportService,
   HealthService,

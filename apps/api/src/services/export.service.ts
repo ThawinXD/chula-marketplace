@@ -91,6 +91,10 @@ export class ExportService {
         defaultContactLinks: profileRow.defaultContactLinks,
         isChulaVerified: profileRow.isChulaVerified,
         createdAt: profileRow.createdAt.toISOString(),
+        emailPreferences: {
+          expiryReminders: profileRow.emailExpiryReminders,
+          moderationNotices: profileRow.emailModerationNotices,
+        },
       },
       listings: listings.map((item) => ({
         id: item.id,
