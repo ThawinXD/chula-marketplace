@@ -20,8 +20,8 @@ export const POLICY_CHANGES_BY_VERSION: Readonly<Record<string, PolicyChangeSumm
     dateLabel: "17 ธ.ค. 2569",
     changes: [
       {
-        title: "อีเมลแจ้งเตือนส่งผ่าน Resend",
-        description: "Resend ได้รับเฉพาะอีเมล ชื่อที่แสดง และเนื้อหาอีเมลแจ้งเตือนเกี่ยวกับประกาศของคุณ",
+        title: "อีเมลเกี่ยวกับบัญชีและประกาศส่งผ่าน Resend",
+        description: "อีเมลต้อนรับ แจ้งประกาศหมดอายุ ถูกซ่อน หรือถูกลบ Resend ได้รับเฉพาะอีเมล ชื่อที่แสดง และเนื้อหาอีเมลนั้น",
         icon: "message",
         tone: "info",
       },
