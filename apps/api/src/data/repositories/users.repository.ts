@@ -32,6 +32,18 @@ export interface UpsertedUserRow {
   status: UserStatus;
   isChulaVerified: boolean;
   createdAt: Date;
+  /** True when this call inserted the row (a new account), false when it updated an existing one. */
+  created: boolean;
+}
+
+/** What the welcome email needs, read at send time. */
+export interface UserWelcomeEmailRow {
+  userId: string;
+  email: string | null;
+  /** The user's nickname, else their Google name: for the email greeting. */
+  name: string | null;
+  isChulaVerified: boolean;
+  status: UserStatus;
 }
 
 export interface UserProfileRow {
@@ -129,10 +141,28 @@ export class UsersRepository {
         'status',
         'is_chula_verified as isChulaVerified',
         'created_at as createdAt',
+        // xmax is 0 on a row version this statement inserted, and set on one ON CONFLICT updated, so
+        // of two first sign-ins racing on the same Google account only the one that inserted sees true.
+        sql<boolean>`(xmax = 0)`.as('created'),
       ])
       .executeTakeFirstOrThrow();
 
     return row;
+  }
+
+  async findWelcomeEmailContext(db: Executor, userId: string): Promise<UserWelcomeEmailRow | null> {
+    const row = await db
+      .selectFrom('users')
+      .select([
+        'id as userId',
+        'email',
+        sql<string | null>`COALESCE(custom_name, public_name)`.as('name'),
+        'is_chula_verified as isChulaVerified',
+        'status',
+      ])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    return row ?? null;
   }
 
   async findGoogleIdById(db: Executor, userId: string): Promise<string | null> {

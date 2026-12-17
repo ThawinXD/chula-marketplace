@@ -8,6 +8,7 @@ import { PermanentEmailError, type EmailMessage, type EmailSender } from '../dat
 import { WebhookAlertAdapter } from '../data/adapters/webhook.adapter.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
 import { OutboxRepository, type ClaimedOutboxRow } from '../data/repositories/outbox.repository.ts';
+import { UsersRepository } from '../data/repositories/users.repository.ts';
 import { SearchService } from './search.service.ts';
 
 @Injectable()
@@ -21,6 +22,7 @@ export class OutboxService {
     private readonly itemsRepo: ItemsRepository,
     private readonly searchService: SearchService,
     private readonly webhookAlert: WebhookAlertAdapter,
+    private readonly usersRepo: UsersRepository,
   ) {}
 
   /**
@@ -110,6 +112,51 @@ export class OutboxService {
           itemId: ctx.itemId,
           title: ctx.title,
           priceThb: ctx.priceThb,
+        });
+        return;
+      }
+
+      case 'EMAIL_LISTING_REMOVED': {
+        const itemId = row.payload['itemId'];
+        if (typeof itemId !== 'string') return;
+        const ctx = await this.itemsRepo.findEmailContext(this.db, itemId);
+        // Skip a seller who is no longer active, and a listing an admin has since put back.
+        if (
+          !ctx ||
+          ctx.sellerStatus !== 'ACTIVE' ||
+          !ctx.sellerEmail ||
+          ctx.itemStatus !== 'REMOVED_BY_ADMIN' ||
+          !ctx.removalReason ||
+          ctx.removalReason === 'SELLER_BANNED'
+        ) {
+          return;
+        }
+        await this.sendEmail(row, {
+          kind: 'LISTING_REMOVED',
+          to: ctx.sellerEmail,
+          recipientName: ctx.sellerName,
+          itemId: ctx.itemId,
+          title: ctx.title,
+          priceThb: ctx.priceThb,
+          removalReason: ctx.removalReason,
+        });
+        return;
+      }
+
+      case 'EMAIL_WELCOME': {
+        const userId = row.payload['userId'];
+        if (typeof userId !== 'string') return;
+        const user = await this.usersRepo.findWelcomeEmailContext(this.db, userId);
+        // Skip an account erased or banned before the email went out.
+        if (!user || user.status !== 'ACTIVE' || !user.email) return;
+        await this.sendEmail(row, {
+          kind: 'WELCOME',
+          to: user.email,
+          recipientName: user.name,
+          userId: user.userId,
+          chulaVerified: user.isChulaVerified,
+          maxActiveListings: this.config.MAX_ACTIVE_LISTINGS,
+          listingDays: LIMITS.listingDays,
         });
         return;
       }

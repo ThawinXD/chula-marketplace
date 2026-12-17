@@ -11,6 +11,7 @@ import {
 import type { WebhookAlertAdapter } from '../data/adapters/webhook.adapter.ts';
 import type { ItemEmailContextRow, ItemsRepository } from '../data/repositories/items.repository.ts';
 import type { ClaimedOutboxRow, OutboxRepository } from '../data/repositories/outbox.repository.ts';
+import type { UserWelcomeEmailRow, UsersRepository } from '../data/repositories/users.repository.ts';
 import { OutboxService } from './outbox.service.ts';
 import type { SearchService } from './search.service.ts';
 
@@ -83,6 +84,7 @@ describe('OutboxService', () => {
       {} as ItemsRepository,
       searchService,
       webhookAlert,
+      {} as UsersRepository,
     );
 
     const processed = await service.processBatch();
@@ -107,6 +109,7 @@ describe('OutboxService', () => {
           priceThb: 180,
           itemStatus: 'UNDER_REVIEW',
           expiresAt: new Date(Date.now() + 86_400_000),
+          removalReason: null,
           sellerEmail: RECIPIENT,
           sellerName: 'ณัฐ',
           sellerStatus: 'ACTIVE',
@@ -117,6 +120,7 @@ describe('OutboxService', () => {
           priceThb: 250,
           itemStatus: 'ACTIVE',
           expiresAt: new Date(Date.now() - 3_600_000),
+          removalReason: null,
           sellerEmail: RECIPIENT,
           sellerName: null,
           sellerStatus: 'ACTIVE',
@@ -164,6 +168,7 @@ describe('OutboxService', () => {
         itemsRepo,
         {} as SearchService,
         {} as WebhookAlertAdapter,
+        {} as UsersRepository,
       );
       return { service, sent, doneIds, failed, logs };
     }
@@ -212,6 +217,169 @@ describe('OutboxService', () => {
       expect(doneIds).toEqual(['101']);
       expect(failed).toEqual([{ id: '102', message: 'Email provider failed with HTTP 429 rate_limit_exceeded' }]);
       expect(logs.join('')).not.toContain(RECIPIENT);
+    });
+  });
+
+  describe('welcome and listing-removed emails', () => {
+    const RECIPIENT = 'nat.s@student.chula.ac.th';
+
+    const activeUser: UserWelcomeEmailRow = {
+      userId: 'user-new',
+      email: RECIPIENT,
+      name: 'ณัฐ',
+      isChulaVerified: true,
+      status: 'ACTIVE',
+    };
+    const removedItem: ItemEmailContextRow = {
+      itemId: 'item-removed',
+      title: 'พัดลม',
+      priceThb: 350,
+      itemStatus: 'REMOVED_BY_ADMIN',
+      expiresAt: new Date(Date.now() + 86_400_000),
+      removalReason: 'PROHIBITED_ITEM',
+      sellerEmail: RECIPIENT,
+      sellerName: null,
+      sellerStatus: 'ACTIVE',
+    };
+
+    function setup(opts: {
+      rows: ClaimedOutboxRow[];
+      users?: Record<string, UserWelcomeEmailRow>;
+      items?: Record<string, ItemEmailContextRow>;
+    }) {
+      const sent: Array<{ message: EmailMessage; options?: EmailSendOptions }> = [];
+      const doneIds: string[] = [];
+      const logs: string[] = [];
+      const db = {
+        transaction: () => ({ execute: async <T>(fn: (tx: unknown) => Promise<T>) => fn({}) }),
+      } as unknown as Db;
+      const outboxRepo = {
+        claimDueBatch: async () => opts.rows,
+        markDone: async (_db: unknown, id: string) => {
+          doneIds.push(id);
+        },
+        recordFailure: async () => {
+          throw new Error('unexpected failure');
+        },
+      } as unknown as OutboxRepository;
+      const itemsRepo = {
+        findEmailContext: async (_db: unknown, itemId: string) => opts.items?.[itemId] ?? null,
+      } as unknown as ItemsRepository;
+      const usersRepo = {
+        findWelcomeEmailContext: async (_db: unknown, userId: string) => opts.users?.[userId] ?? null,
+      } as unknown as UsersRepository;
+      const logger = createPinoLogger('silent', 'test');
+      for (const level of ['warn', 'info', 'error'] as const) {
+        logger[level] = ((...args: unknown[]) => {
+          logs.push(JSON.stringify(args));
+        }) as never;
+      }
+      const service = new OutboxService(
+        db,
+        { WEB_BASE_URL: 'http://localhost:3000', MAX_ACTIVE_LISTINGS: 8 } as Config,
+        {
+          send: async (message, options) => {
+            sent.push({ message, options });
+          },
+        },
+        logger,
+        outboxRepo,
+        itemsRepo,
+        {} as SearchService,
+        {} as WebhookAlertAdapter,
+        usersRepo,
+      );
+      return { service, sent, doneIds, logs };
+    }
+
+    it('builds the welcome email from the account at send time and the live quota', async () => {
+      const { service, sent, doneIds } = setup({
+        rows: [{ id: '201', topic: 'EMAIL_WELCOME', payload: { userId: 'user-new' }, attempts: 0 }],
+        users: { 'user-new': activeUser },
+      });
+      await service.processBatch();
+      expect(sent).toEqual([
+        {
+          message: {
+            kind: 'WELCOME',
+            to: RECIPIENT,
+            recipientName: 'ณัฐ',
+            userId: 'user-new',
+            chulaVerified: true,
+            maxActiveListings: 8,
+            listingDays: 14,
+          },
+          options: { idempotencyKey: 'outbox-201' },
+        },
+      ]);
+      expect(doneIds).toEqual(['201']);
+    });
+
+    it.each([
+      ['erased', { ...activeUser, status: 'DELETED' as const, email: null, name: null }],
+      ['banned', { ...activeUser, status: 'BANNED' as const }],
+      ['without an email address', { ...activeUser, email: null }],
+    ])('skips the welcome email for an account %s, completing the row', async (_label, user) => {
+      const { service, sent, doneIds } = setup({
+        rows: [{ id: '202', topic: 'EMAIL_WELCOME', payload: { userId: 'user-new' }, attempts: 0 }],
+        users: { 'user-new': user },
+      });
+      await service.processBatch();
+      expect(sent).toEqual([]);
+      expect(doneIds).toEqual(['202']);
+    });
+
+    it('skips the welcome email when the account row is gone', async () => {
+      const { service, sent, doneIds } = setup({
+        rows: [{ id: '203', topic: 'EMAIL_WELCOME', payload: { userId: 'user-gone' }, attempts: 0 }],
+      });
+      await service.processBatch();
+      expect(sent).toEqual([]);
+      expect(doneIds).toEqual(['203']);
+    });
+
+    it('builds the listing-removed email with the removal reason read at send time', async () => {
+      const { service, sent, doneIds, logs } = setup({
+        rows: [
+          { id: '301', topic: 'EMAIL_LISTING_REMOVED', payload: { itemId: 'item-removed' }, attempts: 1 },
+        ],
+        items: { 'item-removed': removedItem },
+      });
+      await service.processBatch();
+      expect(sent).toEqual([
+        {
+          message: {
+            kind: 'LISTING_REMOVED',
+            to: RECIPIENT,
+            recipientName: null,
+            itemId: 'item-removed',
+            title: 'พัดลม',
+            priceThb: 350,
+            removalReason: 'PROHIBITED_ITEM',
+          },
+          options: { idempotencyKey: 'outbox-301' },
+        },
+      ]);
+      expect(doneIds).toEqual(['301']);
+      expect(logs.join('')).not.toContain(RECIPIENT);
+    });
+
+    it.each([
+      ['the listing was restored', { ...removedItem, itemStatus: 'ACTIVE' as const, removalReason: null }],
+      ['the listing was purged', { ...removedItem, itemStatus: 'PURGED' as const }],
+      ['the seller was banned', { ...removedItem, sellerStatus: 'BANNED' as const }],
+      ['the seller was erased', { ...removedItem, sellerStatus: 'DELETED' as const, sellerEmail: null }],
+      ['the removal came from a ban', { ...removedItem, removalReason: 'SELLER_BANNED' as const }],
+    ])('skips the listing-removed email when %s', async (_label, item) => {
+      const { service, sent, doneIds } = setup({
+        rows: [
+          { id: '302', topic: 'EMAIL_LISTING_REMOVED', payload: { itemId: 'item-removed' }, attempts: 0 },
+        ],
+        items: { 'item-removed': item },
+      });
+      await service.processBatch();
+      expect(sent).toEqual([]);
+      expect(doneIds).toEqual(['302']);
     });
   });
 });

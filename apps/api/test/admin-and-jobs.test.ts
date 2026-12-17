@@ -20,7 +20,8 @@ import { AppModule } from '../src/app.module.ts';
 import { parseConfig, type Config } from '../src/common/config.ts';
 import type { Limiters } from '../src/common/limiters.ts';
 import { createPinoLogger, NestPinoLogger } from '../src/common/logger.ts';
-import { CONFIG, DB, LIMITERS } from '../src/common/tokens.ts';
+import { CONFIG, DB, EMAIL_SENDER, LIMITERS } from '../src/common/tokens.ts';
+import type { EmailMessage, EmailSender } from '../src/data/adapters/email.adapter.ts';
 import {
   GoogleAuthAdapter,
   type VerifiedGoogleClaims,
@@ -715,6 +716,86 @@ describe('admin RBAC and moderation workflows', () => {
       [item.id],
     );
     expect(reportStatus.rows[0]).toEqual({ status: 'UPHELD', resolved_by: admin.userId });
+  });
+
+  it('queues EMAIL_LISTING_REMOVED for admin and takedown removals but not for a ban, and sends it with the reason', async () => {
+    const admin = await createAuthedUser('rm-mail-admin', { role: 'ADMIN' });
+    const seller = await createAuthedUser('rm-mail-seller');
+    const bannedSeller = await createAuthedUser('rm-mail-banned');
+    const byAdmin = await publishListing(seller.userId, seller.token, { title: 'ประกาศที่ผู้ดูแลลบ', priceThb: 120 });
+    const byTakedown = await publishListing(seller.userId, seller.token, { title: 'ประกาศที่ถูกแจ้งลบ' });
+    const byBan = await publishListing(bannedSeller.userId, bannedSeller.token, { title: 'ประกาศของบัญชีที่ถูกแบน' });
+
+    const removed = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/items/${byAdmin.id}/remove`,
+      headers: headers({ authorization: `Session ${admin.token}` }),
+      payload: { reason: 'PROHIBITED_ITEM' },
+    });
+    expect(removed.statusCode).toBe(200);
+
+    const takedown = await app.inject({
+      method: 'POST',
+      url: '/v1/admin/takedowns',
+      headers: headers({ authorization: `Session ${admin.token}` }),
+      payload: {
+        itemId: byTakedown.id,
+        receivedAt: new Date().toISOString(),
+        channel: 'EMAIL',
+        requester: 'RIGHTS_HOLDER',
+        grounds: 'IP_INFRINGEMENT',
+        reference: 'REF-RM-MAIL',
+      },
+    });
+    expect(takedown.statusCode).toBe(201);
+    const decision = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/takedowns/${takedown.json().id}/decision`,
+      headers: headers({ authorization: `Session ${admin.token}` }),
+      payload: { decision: 'REMOVE' },
+    });
+    expect(decision.statusCode).toBe(200);
+
+    const ban = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/users/${bannedSeller.userId}/ban`,
+      headers: headers({ authorization: `Session ${admin.token}` }),
+      payload: { reason: 'SCAM' },
+    });
+    expect(ban.statusCode).toBe(200);
+
+    const queued = await owner.query<{ payload: { itemId: string } }>(
+      `SELECT payload FROM outbox WHERE topic = 'EMAIL_LISTING_REMOVED' AND payload->>'itemId' = ANY($1::text[])
+       ORDER BY id`,
+      [[byAdmin.id, byTakedown.id, byBan.id]],
+    );
+    expect(queued.rows.map((r) => r.payload)).toEqual([{ itemId: byAdmin.id }, { itemId: byTakedown.id }]);
+
+    const sender = app.get<EmailSender>(EMAIL_SENDER);
+    const send = vi.spyOn(sender, 'send');
+    try {
+      await drainOutbox();
+      const removalEmails = send.mock.calls
+        .map(([message]) => message)
+        .filter((m): m is Extract<EmailMessage, { kind: 'LISTING_REMOVED' }> => m.kind === 'LISTING_REMOVED')
+        .filter((m) => [byAdmin.id, byTakedown.id, byBan.id].includes(m.itemId));
+      expect(removalEmails).toEqual([
+        expect.objectContaining({
+          to: 'rm-mail-seller@student.chula.ac.th',
+          itemId: byAdmin.id,
+          title: 'ประกาศที่ผู้ดูแลลบ',
+          priceThb: 120,
+          removalReason: 'PROHIBITED_ITEM',
+        }),
+        expect.objectContaining({
+          to: 'rm-mail-seller@student.chula.ac.th',
+          itemId: byTakedown.id,
+          removalReason: 'LEGAL_TAKEDOWN',
+        }),
+      ]);
+    } finally {
+      send.mockRestore();
+    }
   });
 
   it('blocks banning another ADMIN account while preserving self-ban rejection', async () => {

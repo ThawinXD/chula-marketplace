@@ -123,6 +123,7 @@ export class TakedownsService {
             metadata: { reason: 'LEGAL_TAKEDOWN', takedownCode: existing.code },
           });
           await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId: item.id });
+          await this.outboxRepo.enqueue(tx, 'EMAIL_LISTING_REMOVED', { itemId: item.id });
         }
 
         const decided = await this.takedownsRepo.markRemoved(tx, id, adminId);

@@ -1,8 +1,8 @@
-import { LIMITS } from '@chula-marketplace/shared';
+import { LIMITS, type RemovalReason } from '@chula-marketplace/shared';
 import type { EmailMessage } from './email.adapter.ts';
 
 /**
- * Thai service emails to sellers, as subject, HTML and plain text.
+ * Thai service emails to users and sellers, as subject, HTML and plain text.
  *
  * The HTML is deliberately simple so it survives email clients: nested tables, inline styles,
  * no external images, fonts, scripts or tracking. Every user-supplied value is escaped. The body
@@ -29,6 +29,8 @@ const COLORS = {
   divider: '#E7DDE2',
   badgeBg: '#FFF1D6',
   badgeText: '#9A5B00',
+  calloutBg: '#FDEBF1',
+  calloutText: '#9C1D4A',
 } as const;
 
 const FONT = "'IBM Plex Sans Thai', 'Noto Sans Thai', Tahoma, Arial, sans-serif";
@@ -83,23 +85,56 @@ function oneLine(value: string): string {
 
 type PointIcon = 'check' | 'remove' | 'info';
 
+interface Link {
+  label: string;
+  url: string;
+}
+
+/** Footer text: plain runs and links, in order. */
+type FooterPart = string | Link;
+
 interface EmailContent {
   subject: string;
   /** Shown by most clients next to the subject in the inbox list. */
   preheader: string;
   greeting: string;
   intro: string;
-  title: string;
-  price: string;
-  badge: string;
-  points: ReadonlyArray<{ icon: PointIcon; text: string }>;
-  button: { label: string; url: string };
-  termsUrl: string;
+  /** The listing the email is about, with a status badge. */
+  card?: { title: string; price: string; badge: string };
+  /** A highlighted line under the intro. */
+  callout?: string;
+  listHeading: string;
+  /** A point with a URL is a link to it. */
+  points: ReadonlyArray<{ icon: PointIcon; text: string; url?: string }>;
+  button: Link;
+  /** A text link under the button. */
+  secondaryLink?: Link;
+  /** Small print above the footer. */
+  note?: string;
+  footer: ReadonlyArray<FooterPart>;
 }
 
 const FOOTER_LEAD = `อีเมลนี้ส่งอัตโนมัติเพราะคุณมีประกาศบน${SITE_NAME} ไม่ต้องตอบกลับ หากคิดว่าเกิดข้อผิดพลาด ติดต่อผู้ดูแลตามช่องทางใน`;
-const FOOTER_LINK = 'ข้อกำหนดการใช้งาน';
+const TERMS_LABEL = 'ข้อกำหนดการใช้งาน';
+const PRIVACY_LABEL = 'ประกาศความเป็นส่วนตัว';
 const NEXT_HEADING = 'สิ่งที่จะเกิดขึ้นต่อไป';
+const WELCOME_FOOTER_LEAD = `อีเมลนี้ส่งครั้งเดียวเมื่อสร้างบัญชี${SITE_NAME} ไม่ต้องตอบกลับ `;
+/** The removed-listing footer drops the "contact the admin" line, which its third point already says. */
+const REMOVED_FOOTER_LEAD = `อีเมลนี้ส่งอัตโนมัติเพราะคุณมีประกาศบน${SITE_NAME} ไม่ต้องตอบกลับ`;
+
+/**
+ * Why an admin removed a listing, in the words the seller sees next to it in "My listings"
+ * (the web app's removal-reason labels, without their "removed by an admin" prefix).
+ */
+export const SELLER_REMOVAL_REASON_LABELS: Readonly<Record<RemovalReason, string>> = {
+  SCAM: 'สงสัยว่าหลอกลวง',
+  PROHIBITED_ITEM: 'สินค้าต้องห้าม',
+  FAKE_CONTACT: 'ช่องทางติดต่อไม่ถูกต้อง',
+  SPAM: 'สแปมหรือลงซ้ำ',
+  OTHER: 'ผิดข้อกำหนดการใช้งาน',
+  LEGAL_TAKEDOWN: 'ถูกลบตามคำขอลบเนื้อหา',
+  SELLER_BANNED: 'ถูกลบเนื่องจากบัญชีถูกระงับ',
+};
 
 function greetingFor(name: string | null | undefined): string {
   const trimmed = name?.replace(/\s+/g, ' ').trim();
@@ -107,9 +142,40 @@ function greetingFor(name: string | null | undefined): string {
 }
 
 function contentFor(message: EmailMessage, webBase: string): EmailContent {
-  const title = message.title.normalize('NFC');
   const termsUrl = `${webBase}/legal/terms`;
   const greeting = greetingFor(message.recipientName);
+  const sellerFooter: FooterPart[] = [FOOTER_LEAD, { label: TERMS_LABEL, url: termsUrl }];
+
+  if (message.kind === 'WELCOME') {
+    const intro = `บัญชีของคุณพร้อมใช้งานแล้ว ${SITE_NAME}เป็นที่ซื้อขายของมือสองระหว่างนิสิตหอพักจุฬาฯ ลงประกาศได้ฟรี และนัดรับของกันเองในหอ`;
+    return {
+      subject: `ยินดีต้อนรับสู่${SITE_NAME}`,
+      preheader: intro,
+      greeting,
+      intro,
+      ...(message.chulaVerified ? { callout: 'บัญชีของคุณได้รับป้าย “นิสิตจุฬาฯ ยืนยันแล้ว”' } : {}),
+      listHeading: 'เริ่มต้นใช้งาน',
+      points: [
+        {
+          icon: 'check',
+          text: `ลงขายได้พร้อมกันสูงสุด ${message.maxActiveListings} ประกาศ แต่ละประกาศแสดง ${message.listingDays} วัน`,
+        },
+        { icon: 'info', text: 'ช่องทางติดต่อของคุณแสดงเฉพาะผู้ที่เข้าสู่ระบบแล้ว' },
+        { icon: 'info', text: 'เราไม่รับชำระเงิน ดูของจริงก่อนโอนทุกครั้ง' },
+      ],
+      button: { label: 'ลงขายชิ้นแรก', url: `${webBase}/sell` },
+      secondaryLink: { label: 'ดูประกาศล่าสุด', url: `${webBase}/` },
+      note: `ถ้าคุณไม่ได้เข้าสู่ระบบ${SITE_NAME}เอง ให้ตรวจสอบความปลอดภัยของบัญชี Google ของคุณ`,
+      footer: [
+        WELCOME_FOOTER_LEAD,
+        { label: TERMS_LABEL, url: termsUrl },
+        ' · ',
+        { label: PRIVACY_LABEL, url: `${webBase}/legal/privacy` },
+      ],
+    };
+  }
+
+  const title = message.title.normalize('NFC');
   const price = formatPriceThb(message.priceThb);
 
   switch (message.kind) {
@@ -122,16 +188,15 @@ function contentFor(message: EmailMessage, webBase: string): EmailContent {
         preheader: intro,
         greeting,
         intro,
-        title,
-        price,
-        badge: `หมดอายุ · รูปจะถูกลบ ${formatThaiDate(message.graceEndsAt)}`,
+        card: { title, price, badge: `หมดอายุ · รูปจะถูกลบ ${formatThaiDate(message.graceEndsAt)}` },
+        listHeading: NEXT_HEADING,
         points: [
           { icon: 'check', text: `ต่ออายุแล้ว ประกาศจะกลับมาแสดงอีก ${LIMITS.listingDays} วัน` },
           { icon: 'remove', text: `ถ้าไม่ต่ออายุภายใน ${deadline} รูปภาพจะถูกลบถาวร` },
           { icon: 'info', text: 'ขายไปแล้ว? กด “ขายแล้ว” ในประกาศของฉัน' },
         ],
         button: { label: 'ต่ออายุประกาศ', url: message.renewUrl },
-        termsUrl,
+        footer: sellerFooter,
       };
     }
     case 'LISTING_HIDDEN': {
@@ -142,16 +207,37 @@ function contentFor(message: EmailMessage, webBase: string): EmailContent {
         preheader: intro,
         greeting,
         intro,
-        title,
-        price,
-        badge: 'ซ่อนเพื่อรอตรวจสอบ',
+        card: { title, price, badge: 'ซ่อนเพื่อรอตรวจสอบ' },
+        listHeading: NEXT_HEADING,
         points: [
           { icon: 'check', text: 'ถ้าไม่พบการละเมิด ประกาศจะกลับมาแสดงตามเดิม' },
           { icon: 'remove', text: 'ถ้าพบการละเมิด ประกาศจะถูกลบ และรูปภาพจะถูกลบถาวร' },
           { icon: 'info', text: 'วันหมดอายุยังนับต่อระหว่างตรวจสอบ' },
         ],
         button: { label: 'ดูประกาศของฉัน', url: `${webBase}/me/listings` },
-        termsUrl,
+        footer: sellerFooter,
+      };
+    }
+    case 'LISTING_REMOVED': {
+      const intro = `ผู้ดูแลตรวจสอบแล้วพบว่าประกาศนี้ไม่เป็นไปตามข้อกำหนดการใช้งาน จึงลบออกจาก${SITE_NAME}`;
+      return {
+        subject: 'ประกาศของคุณถูกลบโดยผู้ดูแล',
+        preheader: intro,
+        greeting,
+        intro,
+        card: { title, price, badge: `เหตุผล: ${SELLER_REMOVAL_REASON_LABELS[message.removalReason]}` },
+        listHeading: NEXT_HEADING,
+        points: [
+          { icon: 'remove', text: 'ประกาศนี้ไม่แสดงต่อผู้อื่นแล้ว' },
+          { icon: 'check', text: 'ลงประกาศใหม่ได้ หากเป็นไปตามข้อกำหนดการใช้งาน' },
+          {
+            icon: 'info',
+            text: 'ถ้าคิดว่าเป็นความผิดพลาด ติดต่อเราได้ตามช่องทางในหน้าข้อกำหนดการใช้งาน',
+            url: termsUrl,
+          },
+        ],
+        button: { label: 'ดูประกาศของฉัน', url: `${webBase}/me/listings?tab=ended` },
+        footer: [REMOVED_FOOTER_LEAD],
       };
     }
   }
@@ -167,8 +253,61 @@ function renderHtml(c: EmailContent): string {
       (p) => `
               <tr>
                 <td width="24" valign="top" style="${text}font-size:14px;line-height:20px;font-weight:700;color:${COLORS.primary};padding:0 0 8px 0;">${ICON_GLYPH[p.icon]}</td>
-                <td valign="top" style="${text}font-size:14px;line-height:20px;padding:0 0 8px 0;">${e(p.text)}</td>
+                <td valign="top" style="${text}font-size:14px;line-height:20px;padding:0 0 8px 0;">${
+                  p.url
+                    ? `<a href="${e(p.url)}" target="_blank" style="color:${COLORS.text};text-decoration:underline;">${e(p.text)}</a>`
+                    : e(p.text)
+                }</td>
               </tr>`,
+    )
+    .join('');
+  const card = c.card
+    ? `
+              <tr>
+                <td style="padding:0 0 20px 0;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${COLORS.page};border-radius:12px;">
+                    <tr>
+                      <td style="padding:12px;">
+                        <div style="${text}font-size:14px;line-height:20px;font-weight:600;word-break:break-word;">${e(c.card.title)}</div>
+                        <div style="font-family:${FONT};font-size:16px;line-height:24px;font-weight:700;color:${COLORS.primary};padding:2px 0 4px 0;">${e(c.card.price)}</div>
+                        <span style="display:inline-block;font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;color:${COLORS.badgeText};background-color:${COLORS.badgeBg};border-radius:6px;padding:3px 8px;">${e(c.card.badge)}</span>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>`
+    : '';
+  const callout = c.callout
+    ? `
+              <tr>
+                <td style="padding:0 0 20px 0;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${COLORS.calloutBg};border-radius:12px;">
+                    <tr>
+                      <td style="font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:${COLORS.calloutText};padding:12px;">${e(c.callout)}</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>`
+    : '';
+  const secondaryLink = c.secondaryLink
+    ? `
+              <tr>
+                <td align="center" style="padding:0 0 24px 0;">
+                  <a href="${e(c.secondaryLink.url)}" target="_blank" style="font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:${COLORS.primary};text-decoration:underline;">${e(c.secondaryLink.label)}</a>
+                </td>
+              </tr>`
+    : '';
+  const note = c.note
+    ? `
+              <tr>
+                <td style="font-family:${FONT};font-size:13px;line-height:20px;color:${COLORS.muted};padding:0 0 16px 0;">${e(c.note)}</td>
+              </tr>`
+    : '';
+  const footer = c.footer
+    .map((part) =>
+      typeof part === 'string'
+        ? e(part)
+        : `<a href="${e(part.url)}" target="_blank" style="color:${COLORS.muted};text-decoration:underline;">${e(part.label)}</a>`,
     )
     .join('');
 
@@ -208,22 +347,9 @@ function renderHtml(c: EmailContent): string {
               </tr>
               <tr>
                 <td style="${text}font-size:15px;line-height:24px;padding:0 0 16px 0;">${e(c.intro)}</td>
-              </tr>
+              </tr>${callout}${card}
               <tr>
-                <td style="padding:0 0 20px 0;">
-                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${COLORS.page};border-radius:12px;">
-                    <tr>
-                      <td style="padding:12px;">
-                        <div style="${text}font-size:14px;line-height:20px;font-weight:600;word-break:break-word;">${e(c.title)}</div>
-                        <div style="font-family:${FONT};font-size:16px;line-height:24px;font-weight:700;color:${COLORS.primary};padding:2px 0 4px 0;">${e(c.price)}</div>
-                        <span style="display:inline-block;font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;color:${COLORS.badgeText};background-color:${COLORS.badgeBg};border-radius:6px;padding:3px 8px;">${e(c.badge)}</span>
-                      </td>
-                    </tr>
-                  </table>
-                </td>
-              </tr>
-              <tr>
-                <td style="${text}font-size:15px;line-height:24px;font-weight:600;padding:0 0 8px 0;">${NEXT_HEADING}</td>
+                <td style="${text}font-size:15px;line-height:24px;font-weight:600;padding:0 0 8px 0;">${e(c.listHeading)}</td>
               </tr>
               <tr>
                 <td style="padding:0 0 16px 0;">
@@ -232,7 +358,7 @@ function renderHtml(c: EmailContent): string {
                 </td>
               </tr>
               <tr>
-                <td align="center" style="padding:0 0 24px 0;">
+                <td align="center" style="padding:0 0 ${c.secondaryLink ? 12 : 24}px 0;">
                   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                     <tr>
                       <td align="center" style="background-color:${COLORS.primary};border-radius:12px;">
@@ -241,9 +367,9 @@ function renderHtml(c: EmailContent): string {
                     </tr>
                   </table>
                 </td>
-              </tr>
+              </tr>${secondaryLink}${note}
               <tr>
-                <td style="border-top:1px solid ${COLORS.divider};padding:16px 0 0 0;font-family:${FONT};font-size:12px;line-height:18px;color:${COLORS.muted};">${e(FOOTER_LEAD)}<a href="${e(c.termsUrl)}" target="_blank" style="color:${COLORS.muted};text-decoration:underline;">${FOOTER_LINK}</a></td>
+                <td style="border-top:1px solid ${COLORS.divider};padding:16px 0 0 0;font-family:${FONT};font-size:12px;line-height:18px;color:${COLORS.muted};">${footer}</td>
               </tr>
             </table>
           </td>
@@ -267,17 +393,17 @@ function renderText(c: EmailContent): string {
     '',
     c.intro,
     '',
-    c.title,
-    c.price,
-    c.badge,
-    '',
-    NEXT_HEADING,
-    ...c.points.map((p) => `${TEXT_BULLET[p.icon]} ${p.text}`),
+    ...(c.callout ? [c.callout, ''] : []),
+    ...(c.card ? [c.card.title, c.card.price, c.card.badge, ''] : []),
+    c.listHeading,
+    ...c.points.map((p) => `${TEXT_BULLET[p.icon]} ${p.text}${p.url ? `: ${p.url}` : ''}`),
     '',
     `${c.button.label}: ${c.button.url}`,
+    ...(c.secondaryLink ? [`${c.secondaryLink.label}: ${c.secondaryLink.url}`] : []),
     '',
+    ...(c.note ? [c.note, ''] : []),
     '--',
-    `${FOOTER_LEAD}${FOOTER_LINK}: ${c.termsUrl}`,
+    c.footer.map((part) => (typeof part === 'string' ? part : `${part.label}: ${part.url}`)).join(''),
     '',
   ].join('\n');
 }

@@ -61,6 +61,8 @@ export const OUTBOX_TOPICS = [
   'SEARCH_SYNC',
   'EMAIL_EXPIRY_REMINDER',
   'EMAIL_LISTING_HIDDEN',
+  'EMAIL_LISTING_REMOVED',
+  'EMAIL_WELCOME',
   'ADMIN_ALERT',
 ] as const;
 export type OutboxTopic = (typeof OUTBOX_TOPICS)[number];

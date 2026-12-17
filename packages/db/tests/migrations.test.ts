@@ -81,13 +81,42 @@ describe('dbmate', () => {
       [erased],
     );
 
-    db.dbmate('rollback');                                   // only the sales_history migration
+    // Roll back the sales_history migration and every later one, then apply them again.
+    const salesHistoryIndex = migrationFiles.findIndex((f) => f.endsWith('_sales_history.sql'));
+    expect(salesHistoryIndex).toBeGreaterThanOrEqual(0);
+    for (let i = salesHistoryIndex; i < migrationFiles.length; i++) db.dbmate('rollback');
     db.dbmate('up');
 
     const { rows } = await c.query(`SELECT id, seller_id, title, price_thb, sold_at FROM sales_history`);
     expect(rows).toEqual([
       { id: sold, seller_id: seller, title: 'พัดลมตั้งพื้น 16 นิ้ว', price_thb: 350, sold_at: new Date('2026-12-01T03:00:00Z') },
     ]);
+  });
+});
+
+describe('outbox email topics migration', () => {
+  const file = migrationFiles.find((f) => f.endsWith('_outbox_email_topics.sql'))!;
+
+  it('drops queued welcome and listing-removed emails when rolled back, keeping the other rows', async () => {
+    expect(file).toBeDefined();
+    const laterMigrations = migrationFiles.length - 1 - migrationFiles.indexOf(file);
+    await c.query(`DELETE FROM outbox`);
+    await c.query(
+      `INSERT INTO outbox (topic, payload) VALUES
+         ('EMAIL_WELCOME', '{"userId": "u"}'), ('EMAIL_LISTING_REMOVED', '{"itemId": "i"}'),
+         ('EMAIL_LISTING_HIDDEN', '{"itemId": "i"}')`,
+    );
+
+    for (let i = 0; i <= laterMigrations; i++) db.dbmate('rollback');
+    const { rows } = await c.query<{ topic: string }>(`SELECT topic FROM outbox`);
+    expect(rows.map((r) => r.topic)).toEqual(['EMAIL_LISTING_HIDDEN']);
+    await expect(
+      c.query(`INSERT INTO outbox (topic, payload) VALUES ('EMAIL_WELCOME', '{}')`),
+    ).rejects.toMatchObject({ constraint: 'outbox_topic_check' });
+
+    db.dbmate('up');
+    await c.query(`INSERT INTO outbox (topic, payload) VALUES ('EMAIL_WELCOME', '{}')`);
+    await c.query(`DELETE FROM outbox`);
   });
 });
 

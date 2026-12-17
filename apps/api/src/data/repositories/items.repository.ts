@@ -115,6 +115,8 @@ export interface ItemEmailContextRow {
   priceThb: number;
   itemStatus: ItemStatus;
   expiresAt: Date;
+  /** Set exactly when an admin removed the listing. */
+  removalReason: RemovalReason | null;
   sellerEmail: string | null;
   /** The seller's nickname, else their Google name: for the email greeting. */
   sellerName: string | null;
@@ -494,6 +496,7 @@ export class ItemsRepository {
              i.price_thb AS "priceThb",
              i.status AS "itemStatus",
              i.expires_at AS "expiresAt",
+             i.removal_reason AS "removalReason",
              u.email AS "sellerEmail",
              COALESCE(u.custom_name, u.public_name) AS "sellerName",
              u.status AS "sellerStatus"
