@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { WelcomeForm } from "@/components/auth/welcome-form";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getPolicyChanges } from "@/content/policy-changes";
+import { getPolicyChanges, latestPolicyVersion } from "@/content/policy-changes";
 import { requireAuth } from "@/lib/auth";
 import { getSafeMeta } from "@/lib/cached-data";
 import { sanitizeReturnTo } from "@/lib/format";
@@ -31,7 +31,7 @@ async function WelcomeContent({
 
   const isPolicyUpdate =
     me.ackedPolicyVersions.tos !== null || me.ackedPolicyVersions.privacy !== null;
-  const summary = getPolicyChanges(meta.policyVersions.tos);
+  const summary = getPolicyChanges(latestPolicyVersion(meta.policyVersions) ?? meta.policyVersions.tos);
 
   return (
     <WelcomeForm

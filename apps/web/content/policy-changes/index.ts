@@ -15,6 +15,24 @@ export interface PolicyChangeSummary {
 }
 
 export const POLICY_CHANGES_BY_VERSION: Readonly<Record<string, PolicyChangeSummary>> = {
+  "2026-12-17": {
+    version: "2026-12-17",
+    dateLabel: "17 ธ.ค. 2569",
+    changes: [
+      {
+        title: "อีเมลแจ้งเตือนส่งผ่าน Resend",
+        description: "Resend ได้รับเฉพาะอีเมล ชื่อที่แสดง และเนื้อหาอีเมลแจ้งเตือนเกี่ยวกับประกาศของคุณ",
+        icon: "message",
+        tone: "info",
+      },
+      {
+        title: "ประวัติการขายเก็บไว้จนกว่าคุณจะลบ",
+        description: "ชื่อ ราคา และวันที่ขายของประกาศที่ขายแล้ว เห็นได้เฉพาะคุณ ลบได้ทุกเมื่อที่หน้าประกาศของฉัน",
+        icon: "clock",
+        tone: "primary",
+      },
+    ],
+  },
   "2026-12": {
     version: "2026-12",
     dateLabel: "4 ธ.ค. 2569",
@@ -34,6 +52,16 @@ export const POLICY_CHANGES_BY_VERSION: Readonly<Record<string, PolicyChangeSumm
     ],
   },
 };
+
+/**
+ * The change notes to show for a pair of policy versions: those of the newer one. Versions are
+ * dates ("2026-12", "2026-12-17"), so the later one sorts last; a change to either document gets
+ * a new version and its own entry above.
+ */
+export function latestPolicyVersion(versions: { tos: string | null; privacy: string | null }): string | null {
+  const known = [versions.tos, versions.privacy].filter((v): v is string => Boolean(v));
+  return known.length === 0 ? null : known.reduce((a, b) => (b > a ? b : a));
+}
 
 export function getPolicyChanges(version: string): PolicyChangeSummary {
   return (

@@ -27,7 +27,7 @@ import { Sheet } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { TextField } from "@/components/ui/text-field";
 import { useToast } from "@/components/ui/toast";
-import { getPolicyChanges } from "@/content/policy-changes";
+import { getPolicyChanges, latestPolicyVersion } from "@/content/policy-changes";
 import { dataExportStatus } from "@/lib/copy/data-export";
 import { accountErrorCopy } from "@/lib/copy/errors";
 import { formatIctDateStamp, maskEmail } from "@/lib/format";
@@ -73,7 +73,8 @@ export function PrivacyClient({
 
   const maskedEmail = maskEmail(me.email);
   const exportStatus = dataExportStatus(me.dataExport);
-  const policyVersion = me.ackedPolicyVersions.tos ?? meta.policyVersions.tos;
+  const policyVersion =
+    latestPolicyVersion(me.ackedPolicyVersions) ?? latestPolicyVersion(meta.policyVersions) ?? meta.policyVersions.tos;
   const policySummary = getPolicyChanges(policyVersion);
   const reauthHref = `/api/auth/google/start?reauth=1${
     me.email ? `&login_hint=${encodeURIComponent(me.email)}` : ""

@@ -3,8 +3,8 @@ import type { LegalContent } from "./terms";
 export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ประกาศความเป็นส่วนตัว",
-    versionLabel: "ฉบับที่ 1 · 4 ธ.ค. 2569",
-    versionLabelLong: "ฉบับที่ 1 · มีผลตั้งแต่วันที่ 4 ธันวาคม 2569",
+    versionLabel: "ฉบับที่ 2 · 17 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 2 · มีผลตั้งแต่วันที่ 17 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
       { icon: "user", text: "เราเก็บเท่าที่จำเป็น คือ ข้อมูลจากบัญชี Google ประกาศของคุณ และบันทึกการใช้งาน" },
@@ -59,6 +59,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         heading: "5. ผู้ประมวลผลข้อมูล และการส่งข้อมูลไปต่างประเทศ",
         paragraphs: [
           "เราใช้บริการโครงสร้างพื้นฐานที่จำเป็น เช่น Vercel, Cloudflare และ Google OAuth เพื่อให้บริการเว็บไซต์ ความปลอดภัย และการยืนยันตัวตน โดยไม่ขายข้อมูลให้บุคคลที่สาม",
+          "เราใช้ Resend ส่งอีเมลแจ้งเตือนเกี่ยวกับประกาศของคุณ เช่น ประกาศหมดอายุและต่ออายุได้อีก 3 วัน หรือประกาศถูกซ่อนเพื่อรอตรวจสอบ Resend ได้รับเฉพาะอีเมลของคุณ ชื่อที่แสดง และเนื้อหาของอีเมลนั้น (ชื่อและราคาประกาศ) ผู้ให้บริการในข้อนี้อาจประมวลผลข้อมูลนอกประเทศไทย",
         ],
       },
       {
@@ -116,8 +117,8 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   },
   en: {
     title: "Privacy Notice",
-    versionLabel: "Version 1 · 4 Dec 2026",
-    versionLabelLong: "Version 1 · Effective 4 December 2026",
+    versionLabel: "Version 2 · 17 Dec 2026",
+    versionLabelLong: "Version 2 · Effective 17 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
       { icon: "user", text: "We collect only what is necessary: Google account identity, your listings, and required access logs." },
@@ -162,6 +163,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         heading: "5. Data Processors & Transfers",
         paragraphs: [
           "We rely on essential infrastructure providers (Vercel, Cloudflare, Google OAuth) strictly to deliver and secure the service.",
+          "We use Resend to send notification emails about your listings, such as a listing that expired and can still be renewed for 3 days, or one hidden for review. Resend receives only your email address, your display name and that email's content (the listing title and price). The providers in this section may process data outside Thailand.",
         ],
       },
       {
