@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
-import { ListingForm } from "@/components/sell/listing-form";
+import { CreateListingForm } from "@/components/sell/create-listing-form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAuth } from "@/lib/auth";
 import { getSafeMeta } from "@/lib/cached-data";
@@ -18,8 +18,7 @@ async function SellPageContent() {
   ]);
 
   return (
-    <ListingForm
-      mode="create"
+    <CreateListingForm
       userId={me.id}
       meta={meta}
       profile={me.profile}

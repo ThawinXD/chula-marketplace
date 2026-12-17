@@ -57,6 +57,9 @@ import { LimitReachedCard } from "./limit-reached-card";
 import { ListingPreviewCard, type PreviewPhoto } from "./listing-preview-card";
 import { PhotoUploader, type PhotoTile } from "./photo-uploader";
 
+/** Set on /sell while the "published" panel shows; see CreateListingForm. */
+export const PUBLISHED_PARAM = "published";
+
 export interface ListingFormProps {
   mode: "create" | "edit";
   userId: string;
@@ -521,6 +524,13 @@ function ListingFormInner({
           clearListingDraft(draftKey);
           setPublishedNowIso(new Date().toISOString());
           setPublishedItem(res.item);
+          // Mark the success panel in the URL, so the "ลงขาย" links (which point at /sell, this
+          // page) are a real change of URL and CreateListingForm starts a fresh form.
+          window.history.replaceState(
+            window.history.state,
+            "",
+            `/sell?${PUBLISHED_PARAM}=${encodeURIComponent(res.item.id)}`,
+          );
           return;
         }
 
