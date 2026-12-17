@@ -4,7 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Logger } from 'pino';
 import type { Config } from '../common/config.ts';
 import { CONFIG, DB, EMAIL_SENDER, PINO_LOGGER } from '../common/tokens.ts';
-import type { EmailSender } from '../data/adapters/email.adapter.ts';
+import { PermanentEmailError, type EmailMessage, type EmailSender } from '../data/adapters/email.adapter.ts';
 import { WebhookAlertAdapter } from '../data/adapters/webhook.adapter.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
 import { OutboxRepository, type ClaimedOutboxRow } from '../data/repositories/outbox.repository.ts';
@@ -83,9 +83,10 @@ export class OutboxService {
           return;
         }
         const webBase = this.config.WEB_BASE_URL.replace(/\/$/, '');
-        await this.emailSender.send({
+        await this.sendEmail(row, {
           kind: 'EXPIRY_REMINDER',
           to: ctx.sellerEmail,
+          recipientName: ctx.sellerName,
           itemId: ctx.itemId,
           title: ctx.title,
           priceThb: ctx.priceThb,
@@ -102,9 +103,10 @@ export class OutboxService {
         if (!ctx || ctx.sellerStatus !== 'ACTIVE' || !ctx.sellerEmail || ctx.itemStatus !== 'UNDER_REVIEW') {
           return;
         }
-        await this.emailSender.send({
+        await this.sendEmail(row, {
           kind: 'LISTING_HIDDEN',
           to: ctx.sellerEmail,
+          recipientName: ctx.sellerName,
           itemId: ctx.itemId,
           title: ctx.title,
           priceThb: ctx.priceThb,
@@ -118,6 +120,29 @@ export class OutboxService {
         const message = typeof row.payload['message'] === 'string' ? row.payload['message'] : '';
         await this.webhookAlert.send({ kind, itemId, message });
       }
+    }
+  }
+
+  /**
+   * Sends with the outbox row's ID as the idempotency key, so a retry after a lost response is not
+   * sent twice. A permanent rejection (such as an invalid recipient) completes the row: retrying
+   * can't help. Other failures propagate, and the row is retried with backoff.
+   */
+  private async sendEmail(row: ClaimedOutboxRow, message: EmailMessage): Promise<void> {
+    try {
+      await this.emailSender.send(message, { idempotencyKey: `outbox-${row.id}` });
+    } catch (error) {
+      if (!(error instanceof PermanentEmailError)) throw error;
+      this.logger.warn(
+        {
+          outboxId: row.id,
+          topic: row.topic,
+          kind: message.kind,
+          status: error.status,
+          providerError: error.providerError,
+        },
+        'Email rejected permanently by the provider; not retrying',
+      );
     }
   }
 }

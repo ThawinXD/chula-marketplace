@@ -85,4 +85,31 @@ describe('parseConfig', () => {
     expect(pairedCf.CF_ZONE_ID).toBe('zone-1');
     expect(pairedCf.CF_API_TOKEN).toBe('token-1');
   });
+
+  it('requires a key and a well-formed sender for the resend email provider', () => {
+    const resend = { ...VALID_BASE_ENV, EMAIL_PROVIDER: 'resend' };
+    expect(() => parseConfig({ ...resend, EMAIL_FROM: 'no-reply@mail.example.test' })).toThrow(
+      /EMAIL_API_KEY: EMAIL_API_KEY is required when EMAIL_PROVIDER=resend/,
+    );
+    expect(() => parseConfig({ ...resend, EMAIL_API_KEY: 're_test' })).toThrow(
+      /EMAIL_FROM: EMAIL_FROM is required when EMAIL_PROVIDER=resend/,
+    );
+    expect(() => parseConfig({ ...resend, EMAIL_API_KEY: 're_test', EMAIL_FROM: '  ' })).toThrow(/EMAIL_FROM/);
+    for (const bad of ['no-reply', 'ตลาดหอ no-reply@mail.example.test', 'ตลาดหอ <no-reply>', '<a@b.test> x']) {
+      expect(() => parseConfig({ ...resend, EMAIL_API_KEY: 're_test', EMAIL_FROM: bad })).toThrow(
+        /EMAIL_FROM must be/,
+      );
+    }
+
+    for (const from of ['no-reply@mail.example.test', 'ตลาดหอ <no-reply@mail.example.test>']) {
+      const config = parseConfig({ ...resend, EMAIL_API_KEY: 're_test', EMAIL_FROM: from });
+      expect(config.EMAIL_PROVIDER).toBe('resend');
+      expect(config.EMAIL_FROM).toBe(from);
+    }
+
+    // console and noop need neither.
+    expect(parseConfig(VALID_BASE_ENV).EMAIL_PROVIDER).toBe('console');
+    expect(parseConfig({ ...VALID_BASE_ENV, EMAIL_PROVIDER: 'noop' }).EMAIL_API_KEY).toBeUndefined();
+    expect(() => parseConfig({ ...VALID_BASE_ENV, EMAIL_PROVIDER: 'smtp' })).toThrow(/EMAIL_PROVIDER/);
+  });
 });
