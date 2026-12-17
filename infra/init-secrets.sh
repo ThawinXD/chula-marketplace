@@ -82,8 +82,11 @@ MAX_ACTIVE_LISTINGS=5
 # Cloudflare cache purge: a token with only the Zone > Cache Purge permission.
 CF_ZONE_ID=
 CF_API_TOKEN=
-# Email: the API supports only console and noop so far.
+# Email. console only logs that an email would go out. To send for real through Resend, set
+# EMAIL_PROVIDER=resend, a sending-only EMAIL_API_KEY, and EMAIL_FROM in double quotes, such as
+# EMAIL_FROM=\"ตลาดหอ <no-reply@mail.example.com>\" (see Email (Resend) in the README).
 EMAIL_PROVIDER=console
+EMAIL_API_KEY=
 EMAIL_FROM=
 # Alert webhook URL lives in .env.alerts (loaded alongside .env.api by compose)."
 

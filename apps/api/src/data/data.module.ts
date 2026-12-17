@@ -5,6 +5,7 @@ import { CONFIG, DB, EMAIL_SENDER, PINO_LOGGER } from '../common/tokens.ts';
 import { CloudflareAdapter } from './adapters/cloudflare.adapter.ts';
 import { ConsoleEmailSender, NoopEmailSender, type EmailSender } from './adapters/email.adapter.ts';
 import { GoogleAuthAdapter } from './adapters/google-auth.adapter.ts';
+import { ResendEmailSender } from './adapters/resend-email.adapter.ts';
 import { SearchAdapter } from './adapters/search.adapter.ts';
 import { StorageAdapter } from './adapters/storage.adapter.ts';
 import { WebhookAlertAdapter } from './adapters/webhook.adapter.ts';
@@ -84,8 +85,16 @@ export class DataModule {
         {
           provide: EMAIL_SENDER,
           inject: [CONFIG, PINO_LOGGER],
-          useFactory: (config: Config, logger: Logger): EmailSender =>
-            config.EMAIL_PROVIDER === 'noop' ? new NoopEmailSender() : new ConsoleEmailSender(logger),
+          useFactory: (config: Config, logger: Logger): EmailSender => {
+            switch (config.EMAIL_PROVIDER) {
+              case 'noop':
+                return new NoopEmailSender();
+              case 'resend':
+                return new ResendEmailSender(config, logger);
+              case 'console':
+                return new ConsoleEmailSender(logger);
+            }
+          },
         },
         ...REPOSITORIES,
         ...ADAPTERS,

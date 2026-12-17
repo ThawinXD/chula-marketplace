@@ -31,7 +31,7 @@ All are created by `init-secrets.sh`, `chmod 600`, and ignored by git. Never com
 | `.env.meili` | The Meilisearch master key |
 | `.env.backup` | `PG_OWNER_URL`, `RESTIC_REPOSITORY` and the backup bucket key (filled in by hand) |
 | `.env.owner` | `DATABASE_URL_OWNER`: Postgres as `app_owner`, for `migrate` |
-| `.env.api` | The API's settings. Generated: the `app_api` password, the internal token, the Garage key. `CHANGE_ME`: your domain, the Google client ID. `setup-stores.sh` adds the Meilisearch keys |
+| `.env.api` | The API's settings. Generated: the `app_api` password, the internal token, the Garage key. `CHANGE_ME`: your domain, the Google client ID. `setup-stores.sh` adds the Meilisearch keys. Filled in by hand when you use them: the Cloudflare purge token (see Cache purge token) and the email settings (see Email (Resend)) |
 | `.env.alerts` | `ADMIN_ALERT_WEBHOOK_URL`, the Discord webhook for alerts (filled in by hand) |
 | `.env.cloudflared` | `TUNNEL_TOKEN`, the Cloudflare Tunnel's token (filled in by hand) |
 | `secrets/garage_rpc_secret` | Garage's cluster secret. Garage refuses to start if the file is readable by anyone but its owner |
@@ -247,6 +247,36 @@ No SSL is needed inside SSH. Away from home, reach SSH through something like Ta
 
 **It's real personal data.** `users`, `access_logs` and `erasures` hold emails, names and IP addresses: don't export them or paste them anywhere. Use `app_owner` only for the runbook tasks that need it, such as an official data request, and record those in the admin register.
 
+## User roles (admin)
+
+A user is `USER` or `ADMIN` (`users.role`). There's no page for it: an admin is made in the database, as `app_owner`. The person must have signed in once, so their row exists.
+
+**Make someone an admin** (run in `infra/` on the server; put their sign-in email in place of the example):
+
+```bash
+docker compose exec postgres psql -U app_owner -d marketplace -c \
+  "UPDATE users SET role = 'ADMIN' WHERE email = 'someone@student.chula.ac.th' AND status = 'ACTIVE' RETURNING id, public_name, role"
+```
+
+**Back to a normal user:**
+
+```bash
+docker compose exec postgres psql -U app_owner -d marketplace -c \
+  "UPDATE users SET role = 'USER' WHERE email = 'someone@student.chula.ac.th' RETURNING id, public_name, role"
+```
+
+**List the admins:**
+
+```bash
+docker compose exec postgres psql -U app_owner -d marketplace -c \
+  "SELECT id, public_name, status, created_at FROM users WHERE role = 'ADMIN'"
+```
+
+- **When it applies:** the API reads the role with the session on every request, so the change applies on the user's next page load; no sign-out is needed. The admin pages are at `/admin`, desktop only.
+- **Check the result:** `RETURNING` prints the changed row. `UPDATE 0` means no active user has that email: check the spelling, or ask them to sign in first.
+- **Keep a record:** a role change made here isn't in `access_logs`, because it doesn't go through the API. Record who was made an admin or removed, when and by whom in the admin register.
+- **Local development:** from the repository root, `pnpm db:psql` opens `psql` as `app_owner` on the dev stack; run the same `UPDATE` there. This works the same in PowerShell and bash.
+
 ## Stored photos (Garage)
 
 Garage has no web interface, and its own command shows bucket totals but can't list files. From `infra/`:
@@ -424,6 +454,42 @@ curl -s https://api.<domain>/v1/health | grep -o '<title>[^<]*'                 
 ```
 
 Look at the body when a request to `upload.` returns 403. Cloudflare's block page means the WAF stopped it. Garage's XML (`<Error><Code>AccessDenied`) means the request got past Cloudflare: the custom rules aren't active. Until the API has started once, `upload.`'s CORS preflight also gets Garage's "CORS request is not allowed", because the API sets that rule itself when it starts.
+
+## Email (Resend)
+
+The API emails sellers twice in a listing's life: when it expires (it can still be renewed during the 3-day grace window) and when reports hide it for review. Until this section is done, `EMAIL_PROVIDER=console` only logs that an email would go out. The emails go through [Resend](https://resend.com), from a subdomain of yours.
+
+1. Make a Resend account.
+2. *Domains > Add Domain*: add a subdomain used only for this, such as `mail.horislab.com`, not the bare domain. Its reputation then stays separate from any other mail the domain sends.
+3. Resend lists the DNS records to add (DKIM, and SPF for its bounce address). Add each one in Cloudflare (*DNS > Records*) exactly as shown, with the proxy **off** (grey cloud, *DNS only*). Then *Verify* in Resend; it can take a few minutes.
+4. Add a DMARC record in Cloudflare: type `TXT`, name `_dmarc.mail` (for `mail.horislab.com`), content `v=DMARC1; p=none;`. `p=none` only reports; once a few weeks of mail have passed, you can tighten it to `p=quarantine`. If the bare domain already has a DMARC record, this subdomain's record takes precedence for this mail.
+5. *API Keys > Create API Key*: permission **Sending access**, restricted to that one domain. Copy it at once; Resend shows it only once. Full access would let a leaked key read and delete your account's data; sending access to one domain lets it only send from there.
+6. In `.env.api`:
+
+   ```bash
+   EMAIL_PROVIDER=resend
+   EMAIL_API_KEY=re_...
+   EMAIL_FROM="ตลาดหอ <no-reply@mail.horislab.com>"
+   ```
+
+   Keep the double quotes around `EMAIL_FROM`. The address must be on the verified domain. Nothing reads replies, and the emails say so.
+7. Restart the API: `docker compose up -d api`. If a setting is missing or `EMAIL_FROM` isn't `Name <address>` or a bare address, it stops at once and `docker compose logs api` names the setting.
+
+Test the key and the domain from the server. This sends one email to Resend's test address, which only simulates delivery, and prints only Resend's answer (an `id`, or an error name):
+
+```bash
+( set -a; . ./.env.api; curl -s https://api.resend.com/emails \
+  -H "Authorization: Bearer $EMAIL_API_KEY" -H "Content-Type: application/json" \
+  --data "{\"from\":\"$EMAIL_FROM\",\"to\":[\"delivered@resend.dev\"],\"subject\":\"test\",\"text\":\"test\"}"; echo )
+```
+
+To see the real emails, wait for one of your own listings to expire (or ask a friend to), or check *Emails* in Resend's dashboard after the next hourly job. The API logs each email it sends as `Email sent (resend)` with the listing's ID, never the address: `docker compose logs api | grep -E 'Email (sent|rejected)|Outbox handler failed'`.
+
+**What happens when sending fails.** Each email is a row in the `outbox` table, sent by the API with the row's ID as Resend's idempotency key, so a retry after a lost answer is not sent twice (Resend keeps keys for 24 hours).
+* Resend refuses the email itself, such as an invalid address (HTTP 400 or 422): the API logs `Email rejected permanently` with the HTTP status and Resend's error name, and does not try again.
+* Rate limits and quotas (429), Resend outages (5xx), timeouts, and a wrong key or unverified domain (401, 403): the API tries again, waiting twice as long each time, up to 6 hours between tries. A row still failing after 10 tries shows in the nightly job's Discord alert as `stuckOutbox`. Fix the key or domain and the waiting emails go out on their next try.
+
+Resend's free plan (checked 17 Dec 2026): 100 emails a day, 3,000 a month, 10 requests a second, and test emails count too. Past the daily quota, emails wait and go out after it resets (midnight UTC).
 
 ## Off-server freshness check
 

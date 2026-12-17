@@ -22,6 +22,10 @@ const OptionalNonEmpty = z
   .optional()
   .transform((v) => (v && v.trim() !== '' ? v.trim() : undefined));
 
+// "address@domain" or "Display Name <address@domain>".
+const EMAIL_ADDRESS = String.raw`[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+`;
+const EMAIL_FROM_PATTERN = new RegExp(String.raw`^(?:${EMAIL_ADDRESS}|[^<>\r\n]+\s<${EMAIL_ADDRESS}>)$`);
+
 export const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -58,7 +62,7 @@ export const ConfigSchema = z.object({
 
   // Policy versions (bumping forces users to re-acknowledge)
   POLICY_TOS_VERSION: z.string().min(1).default('2026-12'),
-  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12'),
+  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12-17'),
 
   // Garage (S3-compatible object storage)
   S3_INTERNAL_ENDPOINT: z.url(),
@@ -79,8 +83,8 @@ export const ConfigSchema = z.object({
   CF_API_TOKEN: OptionalNonEmpty,
   CF_PURGE_BATCH: z.coerce.number().int().min(1).max(100).default(30),
 
-  // Email provider (behind EmailSender interface)
-  EMAIL_PROVIDER: z.enum(['console', 'noop']).default('console'),
+  // Email provider (behind EmailSender interface). resend needs EMAIL_API_KEY and EMAIL_FROM.
+  EMAIL_PROVIDER: z.enum(['console', 'noop', 'resend']).default('console'),
   EMAIL_API_KEY: OptionalNonEmpty,
   EMAIL_FROM: OptionalNonEmpty,
 
@@ -107,6 +111,27 @@ export const ConfigSchema = z.object({
       code: 'custom',
       path: [cfg.CF_ZONE_ID ? 'CF_API_TOKEN' : 'CF_ZONE_ID'],
       message: 'CF_ZONE_ID and CF_API_TOKEN must both be set together',
+    });
+  }
+  if (cfg.EMAIL_PROVIDER === 'resend' && !cfg.EMAIL_API_KEY) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['EMAIL_API_KEY'],
+      message: 'EMAIL_API_KEY is required when EMAIL_PROVIDER=resend',
+    });
+  }
+  if (cfg.EMAIL_PROVIDER === 'resend' && !cfg.EMAIL_FROM) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['EMAIL_FROM'],
+      message: 'EMAIL_FROM is required when EMAIL_PROVIDER=resend',
+    });
+  }
+  if (cfg.EMAIL_FROM && !EMAIL_FROM_PATTERN.test(cfg.EMAIL_FROM)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['EMAIL_FROM'],
+      message: 'EMAIL_FROM must be "Name <address@domain>" or "address@domain"',
     });
   }
 });

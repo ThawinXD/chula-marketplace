@@ -116,6 +116,8 @@ export interface ItemEmailContextRow {
   itemStatus: ItemStatus;
   expiresAt: Date;
   sellerEmail: string | null;
+  /** The seller's nickname, else their Google name: for the email greeting. */
+  sellerName: string | null;
   sellerStatus: UserStatus;
 }
 
@@ -493,6 +495,7 @@ export class ItemsRepository {
              i.status AS "itemStatus",
              i.expires_at AS "expiresAt",
              u.email AS "sellerEmail",
+             COALESCE(u.custom_name, u.public_name) AS "sellerName",
              u.status AS "sellerStatus"
       FROM items i
       JOIN users u ON u.id = i.seller_id

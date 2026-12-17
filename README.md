@@ -72,6 +72,7 @@ Local services, all on this machine only:
 | `pnpm dev:up` / `pnpm dev:down` | Start or stop the local stack (data is kept in Docker volumes) |
 | `pnpm dev:reset` | Delete all local data, then start and set up again |
 | `pnpm db:psql` | Open `psql` as `app_owner` |
+| `pnpm db:psql`, then `UPDATE users SET role = 'ADMIN' WHERE email = '…';` | Make a local user an admin (sign in once first); for production see [`infra/README.md`](infra/README.md#user-roles-admin) |
 | `pnpm migrate`, `pnpm migrate:status`, `pnpm migrate:rollback` | Apply, list or undo migrations |
 | `pnpm migrate:new <name>` | Create a new migration in `packages/db/migrations/` |
 | `docker compose run --rm migrate` (in `infra/`, on the server) | Apply migrations to production; see [`infra/README.md`](infra/README.md#migrations) |

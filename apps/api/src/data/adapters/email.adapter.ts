@@ -6,6 +6,8 @@ export type EmailMessage =
   | {
       kind: 'EXPIRY_REMINDER';
       to: string;
+      /** The seller's nickname or Google name, read at send time; null when there is none. */
+      recipientName?: string | null;
       itemId: string;
       title: string;
       priceThb: number;
@@ -15,13 +17,36 @@ export type EmailMessage =
   | {
       kind: 'LISTING_HIDDEN';
       to: string;
+      recipientName?: string | null;
       itemId: string;
       title: string;
       priceThb: number;
     };
 
+export interface EmailSendOptions {
+  /** Lets the provider drop a repeat of a request it has already accepted, so retries never send twice. */
+  idempotencyKey?: string;
+}
+
 export interface EmailSender {
-  send(message: EmailMessage): Promise<void>;
+  send(message: EmailMessage, options?: EmailSendOptions): Promise<void>;
+}
+
+/**
+ * The provider refused this message and sending it again will not change that (an invalid
+ * recipient, a request it can't accept). The outbox drops the message instead of retrying it.
+ * The message carries the HTTP status and the provider's error name only, never the recipient.
+ */
+export class PermanentEmailError extends Error {
+  constructor(
+    readonly status: number,
+    readonly providerError: string | undefined,
+  ) {
+    super(
+      `Email provider rejected the message (HTTP ${status}${providerError ? ` ${providerError}` : ''})`,
+    );
+    this.name = 'PermanentEmailError';
+  }
 }
 
 /**
@@ -31,14 +56,14 @@ export interface EmailSender {
 export class ConsoleEmailSender implements EmailSender {
   constructor(@Inject(PINO_LOGGER) private readonly logger: Logger) {}
 
-  async send(message: EmailMessage): Promise<void> {
+  async send(message: EmailMessage, _options?: EmailSendOptions): Promise<void> {
     this.logger.info({ kind: message.kind, itemId: message.itemId }, 'Email dispatched (console provider)');
   }
 }
 
 @Injectable()
 export class NoopEmailSender implements EmailSender {
-  async send(_message: EmailMessage): Promise<void> {
+  async send(_message: EmailMessage, _options?: EmailSendOptions): Promise<void> {
     // intentionally no-op
   }
 }
