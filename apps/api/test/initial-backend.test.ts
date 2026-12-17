@@ -643,6 +643,55 @@ describe('Google auth, policy gate, sessions, reauth, and rate limiting', () => 
     expect(newAfter.statusCode).toBe(200);
   });
 
+  it('queues exactly one EMAIL_WELCOME, holding only the user ID, on the sign-in that creates the account', async () => {
+    const claims: VerifiedGoogleClaims = {
+      sub: 'google-welcome-1',
+      email: 'welcome.1@student.chula.ac.th',
+      email_verified: true,
+      name: 'ต้อนรับ ทดสอบ',
+      hd: 'student.chula.ac.th',
+      nonce: 'n-welcome',
+    };
+    const welcomeRows = (userId: string) =>
+      owner.query<{ payload: Record<string, unknown> }>(
+        `SELECT payload FROM outbox WHERE topic = 'EMAIL_WELCOME' AND payload->>'userId' = $1`,
+        [userId],
+      );
+
+    const first = await login(claims, 'n-welcome', { ip: '203.0.113.21' });
+    expect(first.statusCode).toBe(200);
+    const userId = first.json().user.id as string;
+    const afterFirst = await welcomeRows(userId);
+    expect(afterFirst.rows.map((r) => r.payload)).toEqual([{ userId }]);
+
+    // A returning sign-in updates the account and queues no second welcome.
+    const second = await login(claims, 'n-welcome', { ip: '203.0.113.22' });
+    expect(second.statusCode).toBe(200);
+    expect(second.json().user.id).toBe(userId);
+    expect((await welcomeRows(userId)).rows).toHaveLength(1);
+  });
+
+  it('queues one welcome when two first sign-ins for the same Google account race', async () => {
+    const claims: VerifiedGoogleClaims = {
+      sub: 'google-welcome-race',
+      email: 'welcome.race@gmail.com',
+      email_verified: true,
+      nonce: 'n-race',
+    };
+    const results = await Promise.all([
+      login(claims, 'n-race', { ip: '203.0.113.23' }),
+      login(claims, 'n-race', { ip: '203.0.113.24' }),
+    ]);
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200]);
+    const userId = results[0]!.json().user.id as string;
+    expect(results[1]!.json().user.id).toBe(userId);
+    const { rows } = await owner.query<{ count: number }>(
+      `SELECT COUNT(*)::int AS count FROM outbox WHERE topic = 'EMAIL_WELCOME' AND payload->>'userId' = $1`,
+      [userId],
+    );
+    expect(rows[0]!.count).toBe(1);
+  });
+
   it('rejects banned users with 403 ACCOUNT_BANNED and creates no session', async () => {
     const bannedClaims: VerifiedGoogleClaims = {
       sub: 'google-banned-user',

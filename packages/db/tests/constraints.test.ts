@@ -437,3 +437,24 @@ describe('sales history', () => {
     expect(rows).toEqual([]);
   });
 });
+
+describe('outbox', () => {
+  const enqueue = (topic: string, payload: Record<string, unknown>) =>
+    insertRow(c, 'outbox', { topic, payload });
+
+  it('accepts every topic the API queues, including the welcome and listing-removed emails', async () => {
+    const userId = randomUUID();
+    const itemId = randomUUID();
+    await enqueue('SEARCH_SYNC', { itemId });
+    await enqueue('EMAIL_EXPIRY_REMINDER', { itemId });
+    await enqueue('EMAIL_LISTING_HIDDEN', { itemId });
+    await enqueue('EMAIL_LISTING_REMOVED', { itemId });
+    await enqueue('EMAIL_WELCOME', { userId });
+    await enqueue('ADMIN_ALERT', { kind: 'TEST', itemId, message: 'ok' });
+  });
+
+  it('rejects an unknown topic (outbox_topic_check)', async () => {
+    await expectPgError(enqueue('EMAIL_NEWSLETTER', { userId: randomUUID() }), CHECK_VIOLATION, 'outbox_topic_check');
+    await expectPgError(enqueue('email_welcome', { userId: randomUUID() }), CHECK_VIOLATION, 'outbox_topic_check');
+  });
+});

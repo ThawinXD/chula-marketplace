@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, formatPriceThb, formatThaiDateTime, renderEmail } from './email-templates.ts';
+import { REMOVAL_REASONS } from '@chula-marketplace/shared';
+import {
+  escapeHtml,
+  formatPriceThb,
+  formatThaiDateTime,
+  renderEmail,
+  SELLER_REMOVAL_REASON_LABELS,
+} from './email-templates.ts';
 import type { EmailMessage } from './email.adapter.ts';
 
 const WEB = 'https://market.example.test/';
@@ -26,6 +33,28 @@ const hidden: EmailMessage = {
   title: 'โต๊ะพับญี่ปุ่น ขาไม้ สภาพดี',
   priceThb: 180,
 };
+
+const welcome: EmailMessage = {
+  kind: 'WELCOME',
+  to: RECIPIENT,
+  recipientName: 'ณัฐ',
+  userId: '0b9a3c55-0000-4000-8000-0000000000aa',
+  chulaVerified: true,
+  maxActiveListings: 7,
+  listingDays: 21,
+};
+
+const removed: EmailMessage = {
+  kind: 'LISTING_REMOVED',
+  to: RECIPIENT,
+  recipientName: 'ณัฐ',
+  itemId: '7b0c8f1e-0000-4000-8000-000000000003',
+  title: 'พัดลมตั้งพื้น 16 นิ้ว',
+  priceThb: 2350,
+  removalReason: 'SCAM',
+};
+
+const hrefsOf = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
 
 describe('email templates', () => {
   it('formats prices and Bangkok dates with the Buddhist year, as the site does', () => {
@@ -90,6 +119,125 @@ describe('email templates', () => {
   it('keeps a multi-line title on one line in the subject', () => {
     const { subject } = renderEmail({ ...hidden, title: 'โต๊ะ\r\nพับ' }, { webBaseUrl: WEB });
     expect(subject).toBe('ประกาศ “โต๊ะ พับ” ถูกซ่อนชั่วคราว');
+  });
+
+  it('renders the welcome email with the quota, listing length and links from its inputs', () => {
+    const { subject, html, text } = renderEmail(welcome, { webBaseUrl: WEB });
+    expect(subject).toBe('ยินดีต้อนรับสู่ตลาดหอ');
+    expect(html).toContain('<title>ยินดีต้อนรับสู่ตลาดหอ</title>');
+    for (const body of [html, text]) {
+      expect(body).toContain('สวัสดี คุณณัฐ');
+      expect(body).toContain(
+        'บัญชีของคุณพร้อมใช้งานแล้ว ตลาดหอเป็นที่ซื้อขายของมือสองระหว่างนิสิตหอพักจุฬาฯ ลงประกาศได้ฟรี และนัดรับของกันเองในหอ',
+      );
+      expect(body).toContain('บัญชีของคุณได้รับป้าย “นิสิตจุฬาฯ ยืนยันแล้ว”');
+      expect(body).toContain('เริ่มต้นใช้งาน');
+      expect(body).toContain('ลงขายได้พร้อมกันสูงสุด 7 ประกาศ แต่ละประกาศแสดง 21 วัน');
+      expect(body).toContain('ช่องทางติดต่อของคุณแสดงเฉพาะผู้ที่เข้าสู่ระบบแล้ว');
+      expect(body).toContain('เราไม่รับชำระเงิน ดูของจริงก่อนโอนทุกครั้ง');
+      expect(body).toContain('ลงขายชิ้นแรก');
+      expect(body).toContain('ดูประกาศล่าสุด');
+      expect(body).toContain('ถ้าคุณไม่ได้เข้าสู่ระบบตลาดหอเอง ให้ตรวจสอบความปลอดภัยของบัญชี Google ของคุณ');
+      expect(body).toContain('อีเมลนี้ส่งครั้งเดียวเมื่อสร้างบัญชีตลาดหอ ไม่ต้องตอบกลับ');
+      expect(body).toContain('ข้อกำหนดการใช้งาน');
+      expect(body).toContain('ประกาศความเป็นส่วนตัว');
+      // A welcome is not about a listing: no card, no "what happens next".
+      expect(body).not.toContain('สิ่งที่จะเกิดขึ้นต่อไป');
+      expect(body).not.toContain('฿');
+    }
+    expect(hrefsOf(html)).toEqual([
+      'https://market.example.test/sell',
+      'https://market.example.test/',
+      'https://market.example.test/legal/terms',
+      'https://market.example.test/legal/privacy',
+    ]);
+    expect(text).toContain('ลงขายชิ้นแรก: https://market.example.test/sell');
+    expect(text).toContain('ดูประกาศล่าสุด: https://market.example.test/\n');
+    expect(text).toContain('ข้อกำหนดการใช้งาน: https://market.example.test/legal/terms');
+    expect(text).toContain('ประกาศความเป็นส่วนตัว: https://market.example.test/legal/privacy');
+  });
+
+  it('shows the verified-student callout only to verified accounts, and greets without a name', () => {
+    const { html, text } = renderEmail(
+      { ...welcome, chulaVerified: false, recipientName: null },
+      { webBaseUrl: WEB },
+    );
+    for (const body of [html, text]) {
+      expect(body).not.toContain('นิสิตจุฬาฯ ยืนยันแล้ว');
+      expect(body).not.toContain('คุณnull');
+    }
+    expect(text).toMatch(/^สวัสดี$/m);
+    expect(html).not.toContain('#FDEBF1');
+    expect(renderEmail(welcome, { webBaseUrl: WEB }).html).toContain('#FDEBF1');
+  });
+
+  it('renders the listing-removed email with the seller-facing reason and the ended tab', () => {
+    const { subject, html, text } = renderEmail(removed, { webBaseUrl: WEB });
+    expect(subject).toBe('ประกาศของคุณถูกลบโดยผู้ดูแล');
+    for (const body of [html, text]) {
+      expect(body).toContain('สวัสดี คุณณัฐ');
+      expect(body).toContain(
+        'ผู้ดูแลตรวจสอบแล้วพบว่าประกาศนี้ไม่เป็นไปตามข้อกำหนดการใช้งาน จึงลบออกจากตลาดหอ',
+      );
+      expect(body).toContain('พัดลมตั้งพื้น 16 นิ้ว');
+      expect(body).toContain('฿2,350');
+      expect(body).toContain('เหตุผล: สงสัยว่าหลอกลวง');
+      expect(body).toContain('สิ่งที่จะเกิดขึ้นต่อไป');
+      expect(body).toContain('ประกาศนี้ไม่แสดงต่อผู้อื่นแล้ว');
+      expect(body).toContain('ลงประกาศใหม่ได้ หากเป็นไปตามข้อกำหนดการใช้งาน');
+      expect(body).toContain('ถ้าคิดว่าเป็นความผิดพลาด ติดต่อเราได้ตามช่องทางในหน้าข้อกำหนดการใช้งาน');
+      expect(body).toContain('ดูประกาศของฉัน');
+      expect(body).toContain('อีเมลนี้ส่งอัตโนมัติเพราะคุณมีประกาศบนตลาดหอ ไม่ต้องตอบกลับ');
+    }
+    // The footer has no link: its "contact us" line would repeat the third point.
+    expect(hrefsOf(html)).toEqual([
+      'https://market.example.test/legal/terms',
+      'https://market.example.test/me/listings?tab=ended',
+    ]);
+    expect(html).toMatch(/<a href="https:\/\/market\.example\.test\/legal\/terms"[^>]*>ถ้าคิดว่าเป็นความผิดพลาด/);
+    expect(text).toContain(
+      '• ถ้าคิดว่าเป็นความผิดพลาด ติดต่อเราได้ตามช่องทางในหน้าข้อกำหนดการใช้งาน: https://market.example.test/legal/terms',
+    );
+    expect(text).toContain('ดูประกาศของฉัน: https://market.example.test/me/listings?tab=ended');
+  });
+
+  it('labels every removal reason as My listings shows it to the seller', () => {
+    expect(Object.keys(SELLER_REMOVAL_REASON_LABELS).sort()).toEqual([...REMOVAL_REASONS].sort());
+    expect(SELLER_REMOVAL_REASON_LABELS).toEqual({
+      SCAM: 'สงสัยว่าหลอกลวง',
+      PROHIBITED_ITEM: 'สินค้าต้องห้าม',
+      FAKE_CONTACT: 'ช่องทางติดต่อไม่ถูกต้อง',
+      SPAM: 'สแปมหรือลงซ้ำ',
+      OTHER: 'ผิดข้อกำหนดการใช้งาน',
+      LEGAL_TAKEDOWN: 'ถูกลบตามคำขอลบเนื้อหา',
+      SELLER_BANNED: 'ถูกลบเนื่องจากบัญชีถูกระงับ',
+    });
+    const { text } = renderEmail({ ...removed, removalReason: 'LEGAL_TAKEDOWN' }, { webBaseUrl: WEB });
+    expect(text).toContain('เหตุผล: ถูกลบตามคำขอลบเนื้อหา');
+  });
+
+  it('escapes the name and title in the new emails', () => {
+    const evil = '<img src=x onerror=1> & "q"';
+    for (const message of [
+      { ...welcome, recipientName: evil },
+      { ...removed, recipientName: evil, title: evil },
+    ] as EmailMessage[]) {
+      const { html } = renderEmail(message, { webBaseUrl: WEB });
+      expect(html).not.toContain('<img');
+      expect(html).toContain('&lt;img src=x onerror=1&gt; &amp; &quot;q&quot;');
+    }
+  });
+
+  it('never puts the recipient address, images or remote resources in the new emails', () => {
+    for (const message of [welcome, removed]) {
+      const { subject, html, text } = renderEmail(message, { webBaseUrl: WEB });
+      for (const part of [subject, html, text]) {
+        expect(part).not.toContain(RECIPIENT);
+        expect(part).not.toMatch(/@/);
+      }
+      expect(html).not.toMatch(/<img|<script|<link|<iframe|url\(/i);
+      for (const href of hrefsOf(html)) expect(href.startsWith('https://market.example.test/')).toBe(true);
+    }
   });
 
   it('never puts the recipient address, images or remote resources in the body', () => {

@@ -2,7 +2,7 @@ import { Writable } from 'node:stream';
 import pino from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../../common/config.ts';
-import { PermanentEmailError, type EmailMessage } from './email.adapter.ts';
+import { ConsoleEmailSender, PermanentEmailError, type EmailMessage } from './email.adapter.ts';
 import { RESEND_SEND_URL, ResendEmailSender } from './resend-email.adapter.ts';
 
 const RECIPIENT = 'seller.private@student.chula.ac.th';
@@ -99,6 +99,29 @@ describe('ResendEmailSender', () => {
     expect(output()).not.toContain(API_KEY);
   });
 
+  it('logs the account ID for a welcome email, never its address or name', async () => {
+    stubFetch(async () => json(200, { id: 'email-id-welcome' }));
+    const { logger, output } = capturingLogger();
+    await new ResendEmailSender(config, logger).send({
+      kind: 'WELCOME',
+      to: RECIPIENT,
+      recipientName: 'ณัฐ',
+      userId: '0b9a3c55-0000-4000-8000-0000000000aa',
+      chulaVerified: true,
+      maxActiveListings: 5,
+      listingDays: 14,
+    });
+    const logged = JSON.parse(output().trim().split('\n').at(-1)!) as Record<string, unknown>;
+    expect(logged).toMatchObject({
+      kind: 'WELCOME',
+      userId: '0b9a3c55-0000-4000-8000-0000000000aa',
+      providerId: 'email-id-welcome',
+    });
+    expect(logged).not.toHaveProperty('itemId');
+    expect(output()).not.toContain(RECIPIENT);
+    expect(output()).not.toContain('ณัฐ');
+  });
+
   it('sends no Idempotency-Key header when none is given', async () => {
     const fetchMock = stubFetch(async () => json(200, { id: 'email-id-2' }));
     await new ResendEmailSender(config, pino({ level: 'silent' })).send(message);
@@ -185,5 +208,30 @@ describe('ResendEmailSender', () => {
     expect(() => new ResendEmailSender({ ...config, EMAIL_FROM: undefined }, pino())).toThrow(
       /EMAIL_API_KEY and EMAIL_FROM/,
     );
+  });
+});
+
+describe('ConsoleEmailSender', () => {
+  it('logs the kind and the listing or account ID only', async () => {
+    const { logger, output } = capturingLogger();
+    const sender = new ConsoleEmailSender(logger);
+    await sender.send(message);
+    await sender.send({
+      kind: 'WELCOME',
+      to: RECIPIENT,
+      recipientName: 'ณัฐ',
+      userId: '0b9a3c55-0000-4000-8000-0000000000aa',
+      chulaVerified: false,
+      maxActiveListings: 5,
+      listingDays: 14,
+    });
+    const [hidden, welcome] = output()
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(hidden).toMatchObject({ kind: 'LISTING_HIDDEN', itemId: '7b0c8f1e-0000-4000-8000-000000000002' });
+    expect(welcome).toMatchObject({ kind: 'WELCOME', userId: '0b9a3c55-0000-4000-8000-0000000000aa' });
+    expect(welcome).not.toHaveProperty('itemId');
+    expect(output()).not.toContain(RECIPIENT);
   });
 });

@@ -98,3 +98,71 @@ describe('ModerationService.banUser', () => {
     expect(banUserSpy).not.toHaveBeenCalled();
   });
 });
+
+/** A harness for the listing-removal paths, recording every outbox row queued and in which transaction. */
+function makeRemovalHarness(item: { status: string; legalHold: boolean } | null) {
+  const tx = { kind: 'tx' };
+  const db = {
+    transaction: () => ({ execute: vi.fn(async (cb: (t: unknown) => Promise<unknown>) => cb(tx)) }),
+  } as unknown as Db;
+  const enqueue = vi.fn(async () => undefined);
+  const removeByAdmin = vi.fn(async () => undefined);
+  const itemsRepo = {
+    findForUpdate: vi.fn(async () => (item ? { id: 'item-1', sellerId: 'seller-1', expiresAt: new Date(), ...item } : null)),
+    removeByAdmin,
+    removeActiveForBannedSeller: vi.fn(async () => [
+      { id: 'item-1', legalHold: false },
+      { id: 'item-2', legalHold: false },
+    ]),
+    holdAllForBannedSeller: vi.fn(async () => []),
+  } as unknown as ItemsRepository;
+  const usersRepo = {
+    findForUpdateWithStatus: vi.fn(async () => ({ id: 'seller-1', role: 'USER', status: 'ACTIVE' })),
+    banUser: vi.fn(async () => undefined),
+  } as unknown as UsersRepository;
+
+  const service = new ModerationService(
+    db,
+    { IMG_PUBLIC_BASE: 'http://img.localhost:3902' } as Config,
+    itemsRepo,
+    { markPendingByItemId: vi.fn(async () => undefined) } as unknown as ImagesRepository,
+    {} as TagsRepository,
+    {
+      resolveOpenForItem: vi.fn(async () => undefined),
+      resolveOpenForItems: vi.fn(async () => undefined),
+    } as unknown as ReportsRepository,
+    usersRepo,
+    {} as AvatarsRepository,
+    { revokeAllForUser: vi.fn(async () => undefined) } as unknown as SessionsRepository,
+    { enqueue } as unknown as OutboxRepository,
+    { insert: vi.fn(async () => undefined) } as unknown as AccessLogsRepository,
+    { purgeItemNow: vi.fn(async () => undefined) } as unknown as PurgeService,
+  );
+  return { service, tx, enqueue, removeByAdmin };
+}
+
+describe('ModerationService listing-removed email', () => {
+  it('queues EMAIL_LISTING_REMOVED in the removal transaction when an admin removes a listing', async () => {
+    const { service, tx, enqueue, removeByAdmin } = makeRemovalHarness({ status: 'UNDER_REVIEW', legalHold: false });
+    await service.removeItem(adminContext(), 'item-1', 'SCAM');
+    expect(removeByAdmin).toHaveBeenCalledWith(tx, 'item-1', 'SCAM');
+    expect(enqueue).toHaveBeenCalledWith(tx, 'EMAIL_LISTING_REMOVED', { itemId: 'item-1' });
+    expect(enqueue).toHaveBeenCalledWith(tx, 'SEARCH_SYNC', { itemId: 'item-1' });
+  });
+
+  it('queues nothing when the removal is refused', async () => {
+    const { service, enqueue } = makeRemovalHarness({ status: 'SOLD', legalHold: false });
+    await expect(service.removeItem(adminContext(), 'item-1', 'SCAM')).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('queues no removal email for listings removed by banning the seller', async () => {
+    const { service, enqueue } = makeRemovalHarness(null);
+    await service.banUser(adminContext(), 'seller-1', { reason: 'SCAM' });
+    expect(enqueue).toHaveBeenCalledWith(expect.anything(), 'SEARCH_SYNC', { itemId: 'item-1' });
+    expect(enqueue).toHaveBeenCalledWith(expect.anything(), 'SEARCH_SYNC', { itemId: 'item-2' });
+    expect(enqueue).not.toHaveBeenCalledWith(expect.anything(), 'EMAIL_LISTING_REMOVED', expect.anything());
+  });
+});

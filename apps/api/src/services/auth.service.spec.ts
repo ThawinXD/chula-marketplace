@@ -17,6 +17,9 @@ function makeAuthHarness(opts: {
   existing: { id: string; isChulaVerified: boolean } | null;
   claimsHd?: string;
   liveItemIds?: string[];
+  /** Whether the upsert inserted the row; defaults to "no row existed before". */
+  created?: boolean;
+  status?: 'ACTIVE' | 'BANNED';
 }) {
   const tx = { kind: 'tx' };
   const db = {
@@ -59,9 +62,10 @@ function makeAuthHarness(opts: {
     upsertFromGoogle: vi.fn(async (_txArg: unknown, input: { isChulaVerified: boolean }) => ({
       id: opts.existing?.id ?? 'user-new',
       role: 'USER' as const,
-      status: 'ACTIVE' as const,
+      status: opts.status ?? ('ACTIVE' as const),
       isChulaVerified: input.isChulaVerified,
       createdAt: new Date('2026-12-01T00:00:00Z'),
+      created: opts.created ?? opts.existing === null,
     })),
   } as unknown as UsersRepository;
 
@@ -170,7 +174,44 @@ describe('AuthService.loginWithGoogle seller verification search sync', () => {
     });
     await created.service.loginWithGoogle(created.ctx, { idToken: 'tok', nonce: 'nonce-1' });
     expect(created.touchLiveBySeller).not.toHaveBeenCalled();
-    expect(created.enqueue).not.toHaveBeenCalled();
+    expect(created.enqueue).not.toHaveBeenCalledWith(expect.anything(), 'SEARCH_SYNC', expect.anything());
+  });
+});
+
+describe('AuthService.loginWithGoogle welcome email', () => {
+  it('queues one EMAIL_WELCOME in the sign-in transaction when the sign-in creates the account', async () => {
+    const { service, ctx, tx, enqueue } = makeAuthHarness({ existing: null });
+    await service.loginWithGoogle(ctx, { idToken: 'tok', nonce: 'nonce-1' });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith(tx, 'EMAIL_WELCOME', { userId: 'user-new' });
+  });
+
+  it('queues nothing when a returning user signs in', async () => {
+    const { service, ctx, enqueue } = makeAuthHarness({
+      existing: { id: 'user-1', isChulaVerified: true },
+      claimsHd: 'student.chula.ac.th',
+    });
+    await service.loginWithGoogle(ctx, { idToken: 'tok', nonce: 'nonce-1' });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('goes by whether the upsert inserted the row, so a racing second first sign-in sends no second welcome', async () => {
+    // Both racing sign-ins read "no row yet"; only the one whose INSERT won reports created.
+    const { service, ctx, enqueue } = makeAuthHarness({ existing: null, created: false });
+    await service.loginWithGoogle(ctx, { idToken: 'tok', nonce: 'nonce-1' });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('queues nothing for a banned account, whose sign-in fails', async () => {
+    const { service, ctx, enqueue } = makeAuthHarness({
+      existing: { id: 'user-1', isChulaVerified: true },
+      status: 'BANNED',
+      created: false,
+    });
+    await expect(service.loginWithGoogle(ctx, { idToken: 'tok', nonce: 'nonce-1' })).rejects.toMatchObject({
+      code: 'ACCOUNT_BANNED',
+    });
+    expect(enqueue).not.toHaveBeenCalled();
   });
 });
 

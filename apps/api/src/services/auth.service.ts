@@ -151,6 +151,11 @@ export class AuthService {
         throw new AppError('ACCOUNT_BANNED');
       }
 
+      // Only the sign-in that inserted the account welcomes it; later sign-ins update the row.
+      if (user.created) {
+        await this.outboxRepo.enqueue(tx, 'EMAIL_WELCOME', { userId: user.id });
+      }
+
       if (
         existing !== null &&
         existing.isChulaVerified !== user.isChulaVerified &&

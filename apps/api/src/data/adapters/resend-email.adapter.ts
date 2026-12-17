@@ -4,6 +4,7 @@ import type { Config } from '../../common/config.ts';
 import { CONFIG, PINO_LOGGER } from '../../common/tokens.ts';
 import { renderEmail } from './email-templates.ts';
 import {
+  emailLogFields,
   PermanentEmailError,
   type EmailMessage,
   type EmailSender,
@@ -64,8 +65,7 @@ export class ResendEmailSender implements EmailSender {
     if (response.ok) {
       this.logger.info(
         {
-          kind: message.kind,
-          itemId: message.itemId,
+          ...emailLogFields(message),
           providerId: typeof body?.id === 'string' ? body.id : undefined,
         },
         'Email sent (resend)',

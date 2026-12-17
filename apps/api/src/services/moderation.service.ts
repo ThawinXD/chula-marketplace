@@ -233,6 +233,7 @@ export class ModerationService {
         metadata: { reason },
       });
       await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
+      await this.outboxRepo.enqueue(tx, 'EMAIL_LISTING_REMOVED', { itemId });
     });
 
     if (shouldPurge) {
@@ -355,6 +356,7 @@ export class ModerationService {
         const removedIds = removed.map((r) => r.id);
         await this.reportsRepo.resolveOpenForItems(tx, removedIds, 'UPHELD', adminId);
         const toPurge: string[] = [];
+        // No EMAIL_LISTING_REMOVED here: the account is banned, so it gets no seller emails.
         for (const item of removed) {
           await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId: item.id });
           if (!item.legalHold) {

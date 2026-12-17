@@ -457,7 +457,7 @@ Look at the body when a request to `upload.` returns 403. Cloudflare's block pag
 
 ## Email (Resend)
 
-The API emails sellers twice in a listing's life: when it expires (it can still be renewed during the 3-day grace window) and when reports hide it for review. Until this section is done, `EMAIL_PROVIDER=console` only logs that an email would go out. The emails go through [Resend](https://resend.com), from a subdomain of yours.
+The API sends four emails: a welcome email once, when a Google sign-in creates an account, and three about a seller's listing: when it expires (it can still be renewed during the 3-day grace window), when reports hide it for review, and when an admin removes it (a report decision or a legal takedown; not the listings removed by banning their seller). Until this section is done, `EMAIL_PROVIDER=console` only logs that an email would go out. The emails go through [Resend](https://resend.com), from a subdomain of yours.
 
 1. Make a Resend account.
 2. *Domains > Add Domain*: add a subdomain used only for this, such as `mail.horislab.com`, not the bare domain. Its reputation then stays separate from any other mail the domain sends.
@@ -483,7 +483,7 @@ Test the key and the domain from the server. This sends one email to Resend's te
   --data "{\"from\":\"$EMAIL_FROM\",\"to\":[\"delivered@resend.dev\"],\"subject\":\"test\",\"text\":\"test\"}"; echo )
 ```
 
-To see the real emails, wait for one of your own listings to expire (or ask a friend to), or check *Emails* in Resend's dashboard after the next hourly job. The API logs each email it sends as `Email sent (resend)` with the listing's ID, never the address: `docker compose logs api | grep -E 'Email (sent|rejected)|Outbox handler failed'`.
+To see the real emails, sign in once with a Google account that has never used the site (the welcome email), wait for one of your own listings to expire (or ask a friend to), or check *Emails* in Resend's dashboard after the next hourly job. The API logs each email it sends as `Email sent (resend)` with the listing's ID (the account's ID for the welcome email), never the address: `docker compose logs api | grep -E 'Email (sent|rejected)|Outbox handler failed'`.
 
 **What happens when sending fails.** Each email is a row in the `outbox` table, sent by the API with the row's ID as Resend's idempotency key, so a retry after a lost answer is not sent twice (Resend keeps keys for 24 hours).
 * Resend refuses the email itself, such as an invalid address (HTTP 400 or 422): the API logs `Email rejected permanently` with the HTTP status and Resend's error name, and does not try again.

@@ -1,3 +1,4 @@
+import type { RemovalReason } from '@chula-marketplace/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Logger } from 'pino';
 import { PINO_LOGGER } from '../../common/tokens.ts';
@@ -21,7 +22,39 @@ export type EmailMessage =
       itemId: string;
       title: string;
       priceThb: number;
+    }
+  | {
+      kind: 'LISTING_REMOVED';
+      to: string;
+      recipientName?: string | null;
+      itemId: string;
+      title: string;
+      priceThb: number;
+      removalReason: RemovalReason;
+    }
+  | {
+      kind: 'WELCOME';
+      to: string;
+      recipientName?: string | null;
+      userId: string;
+      /** Shows the "verified Chula student" callout. */
+      chulaVerified: boolean;
+      /** The live quota and listing length, so the email matches what the site enforces. */
+      maxActiveListings: number;
+      listingDays: number;
     };
+
+/**
+ * What may be logged about a message: its kind and the ID it is about (the listing, or for the
+ * welcome email the account). Never the address, the name or the body.
+ */
+export function emailLogFields(
+  message: EmailMessage,
+): { kind: EmailMessage['kind']; itemId: string } | { kind: EmailMessage['kind']; userId: string } {
+  return message.kind === 'WELCOME'
+    ? { kind: message.kind, userId: message.userId }
+    : { kind: message.kind, itemId: message.itemId };
+}
 
 export interface EmailSendOptions {
   /** Lets the provider drop a repeat of a request it has already accepted, so retries never send twice. */
@@ -57,7 +90,7 @@ export class ConsoleEmailSender implements EmailSender {
   constructor(@Inject(PINO_LOGGER) private readonly logger: Logger) {}
 
   async send(message: EmailMessage, _options?: EmailSendOptions): Promise<void> {
-    this.logger.info({ kind: message.kind, itemId: message.itemId }, 'Email dispatched (console provider)');
+    this.logger.info(emailLogFields(message), 'Email dispatched (console provider)');
   }
 }
 
