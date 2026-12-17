@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { reactShellScriptHashes } from "./lib/csp-hashes";
 
 const DYNAMIC_NONCE_PREFIXES = [
   "/sell",
@@ -28,7 +29,7 @@ function originOf(rawUrl: string | undefined, fallback: string): string {
   }
 }
 
-function buildCsp(options: { nonce?: string; isDev: boolean }): string {
+function buildCsp(options: { nonce?: string; shellHashes?: readonly string[]; isDev: boolean }): string {
   const imgOrigin = originOf(
     process.env.NEXT_PUBLIC_IMG_BASE,
     "http://img.localhost:3902",
@@ -39,9 +40,11 @@ function buildCsp(options: { nonce?: string; isDev: boolean }): string {
   );
 
   // Dynamic routes use per-request nonces; cached/public routes rely on Next.js SRI hashes
-  // so prerendered shells and cached ISR responses remain valid across requests.
+  // so prerendered shells and cached ISR responses remain valid across requests. The nonce routes
+  // are still partly prerendered, so React's fixed shell scripts are allowed by hash as well
+  // (lib/csp-hashes.ts): they were written at build time and can't carry this request's nonce.
   const scriptSrc = options.nonce
-    ? `'self' 'nonce-${options.nonce}'${options.isDev ? " 'unsafe-eval'" : ""}`
+    ? [`'self'`, `'nonce-${options.nonce}'`, ...(options.shellHashes ?? []), ...(options.isDev ? ["'unsafe-eval'"] : [])].join(" ")
     : `'self' 'unsafe-inline'${options.isDev ? " 'unsafe-eval'" : ""}`;
 
   const directives = [
@@ -71,13 +74,13 @@ function applySecurityHeaders(headers: Headers, csp: string): void {
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 }
 
-export function proxy(request: NextRequest): NextResponse {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   const isDev = process.env.NODE_ENV === "development";
   const useNonce = isDynamicNonceRoute(request.nextUrl.pathname);
 
   if (useNonce) {
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-    const csp = buildCsp({ nonce, isDev });
+    const csp = buildCsp({ nonce, shellHashes: await reactShellScriptHashes(), isDev });
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("x-nonce", nonce);
     requestHeaders.set("Content-Security-Policy", csp);
