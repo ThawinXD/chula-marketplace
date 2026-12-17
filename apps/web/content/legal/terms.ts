@@ -1,7 +1,23 @@
+/** Icon shown beside a summary point or on the cross-link card. */
+export type LegalIcon =
+  | "user"
+  | "tag"
+  | "info"
+  | "ban"
+  | "clock"
+  | "trash"
+  | "file-text"
+  | "download"
+  | "eye"
+  | "shield-check";
+
+/** A paragraph, or a bulleted list of items. */
+export type LegalBlock = string | { items: string[] };
+
 export interface LegalSection {
   id: string;
   heading: string;
-  paragraphs: string[];
+  paragraphs: LegalBlock[];
   /**
    * Label shown before the public contact email (NEXT_PUBLIC_CONTACT_EMAIL) after the paragraphs,
    * e.g. "อีเมล". Omitted, or no address configured: no contact line.
@@ -11,12 +27,16 @@ export interface LegalSection {
 
 export interface LegalContent {
   title: string;
+  /** Short form, shown on mobile, e.g. "ฉบับที่ 1 · 4 ธ.ค. 2569". */
   versionLabel: string;
+  /** Long form with the effective date, shown on desktop. */
+  versionLabelLong: string;
   summaryTitle: string;
-  summaryPoints: string[];
+  summaryPoints: { icon: LegalIcon; text: string }[];
   summaryNote: string;
   sections: LegalSection[];
   crossLink: {
+    icon: LegalIcon;
     href: string;
     title: string;
     description: string;
@@ -27,12 +47,13 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ข้อกำหนดการใช้งาน",
     versionLabel: "ฉบับที่ 1 · 4 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 1 · มีผลตั้งแต่วันที่ 4 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
-      "ตลาดหอเป็นเพียงพื้นที่ลงประกาศซื้อขายของมือสองสำหรับนิสิตหอพักจุฬาฯ เราไม่รับชำระเงินและไม่เป็นตัวกลางในการซื้อขาย",
-      "ประกาศแต่ละรายการแสดงผล 14 วัน และต่ออายุได้ภายใน 72 ชั่วโมงหลังหมดอายุ",
-      "ผู้ลงประกาศต้องใช้ข้อมูลจริง ห้ามลงสินค้าผิดกฎหมายหรือสินค้าต้องห้าม",
-      "เมื่อประกาศครบจำนวนสูงสุดที่ระบบกำหนด (แสดงที่หน้าลงขาย) ต้องปิดประกาศเดิมก่อนลงเพิ่ม",
+      { icon: "info", text: "ตลาดหอเป็นเพียงพื้นที่ลงประกาศซื้อขายของมือสองสำหรับนิสิตหอพักจุฬาฯ เราไม่รับชำระเงินและไม่เป็นตัวกลางในการซื้อขาย" },
+      { icon: "clock", text: "ประกาศแต่ละรายการแสดงผล 14 วัน และต่ออายุได้ภายใน 72 ชั่วโมงหลังหมดอายุ" },
+      { icon: "ban", text: "ผู้ลงประกาศต้องใช้ข้อมูลจริง ห้ามลงสินค้าผิดกฎหมายหรือสินค้าต้องห้าม" },
+      { icon: "tag", text: "เมื่อประกาศครบจำนวนสูงสุดที่ระบบกำหนด (แสดงที่หน้าลงขาย) ต้องปิดประกาศเดิมก่อนลงเพิ่ม" },
     ],
     summaryNote: "สรุปนี้ช่วยให้อ่านเร็วขึ้นเท่านั้น รายละเอียดครบถ้วนอยู่ในข้อความเต็มด้านล่าง",
     sections: [
@@ -72,7 +93,22 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "prohibited",
         heading: "5. สินค้าต้องห้าม",
         paragraphs: [
-          "ห้ามลงประกาศขายสินค้าผิดกฎหมาย อาวุธ ยาเสพติด สุรา บุหรี่ บุหรี่ไฟฟ้า ยาควบคุม สินค้าละเมิดลิขสิทธิ์ บัญชีออนไลน์ ตั๋วหรือสิทธิ์ที่ห้ามโอนต่อ และสิ่งของที่ขัดต่อระเบียบหอพัก",
+          "ห้ามลงประกาศขาย",
+          {
+            items: [
+              "สินค้าผิดกฎหมาย",
+              "อาวุธ",
+              "ยาเสพติด",
+              "สุรา",
+              "บุหรี่",
+              "บุหรี่ไฟฟ้า",
+              "ยาควบคุม",
+              "สินค้าละเมิดลิขสิทธิ์",
+              "บัญชีออนไลน์",
+              "ตั๋วหรือสิทธิ์ที่ห้ามโอนต่อ",
+              "สิ่งของที่ขัดต่อระเบียบหอพัก",
+            ],
+          },
         ],
       },
       {
@@ -130,6 +166,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
       },
     ],
     crossLink: {
+      icon: "shield-check",
       href: "/legal/privacy",
       title: "ประกาศความเป็นส่วนตัว",
       description: "เราเก็บข้อมูลอะไร เก็บนานแค่ไหน และคุณใช้สิทธิ์ของคุณได้อย่างไร",
@@ -138,12 +175,13 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
   en: {
     title: "Terms of Service",
     versionLabel: "Version 1 · 4 Dec 2026",
+    versionLabelLong: "Version 1 · Effective 4 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
-      "Talad Hor is a listing board for Chulalongkorn University dorm students. We do not process payments or act as an intermediary.",
-      "Each listing stays live for 14 days with a 72-hour grace window to renew before photos and contact links are permanently deleted.",
-      "Listings must be accurate and lawful; prohibited items and scams are strictly banned.",
-      "Active listings per seller are capped at the system limit shown on the sell page.",
+      { icon: "info", text: "Talad Hor is a listing board for Chulalongkorn University dorm students. We do not process payments or act as an intermediary." },
+      { icon: "clock", text: "Each listing stays live for 14 days with a 72-hour grace window to renew before photos and contact links are permanently deleted." },
+      { icon: "ban", text: "Listings must be accurate and lawful; prohibited items and scams are strictly banned." },
+      { icon: "tag", text: "Active listings per seller are capped at the system limit shown on the sell page." },
     ],
     summaryNote: "This summary is for convenience only. Please read the full terms below.",
     sections: [
@@ -238,6 +276,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
       },
     ],
     crossLink: {
+      icon: "shield-check",
       href: "/legal/privacy",
       title: "Privacy Notice",
       description: "What data we collect, how long we keep it, and how to exercise your PDPA rights.",

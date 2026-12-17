@@ -3,10 +3,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function PrivacySkeleton() {
   return (
-    <div className="flex w-full max-w-[680px] flex-col gap-5">
+    <div className="flex w-full max-w-[560px] flex-col gap-4 md:gap-5">
       <div>
         <Skeleton className="hidden h-8 w-56 md:block" />
-        <Skeleton className="mt-1 h-5 w-72" />
+        <Skeleton className="h-5 w-72 md:mt-1" />
       </div>
       <Skeleton className="h-44 w-full rounded-[16px]" />
       <Skeleton className="h-36 w-full rounded-[16px]" />

@@ -14,11 +14,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { accountErrorCopy } from "@/lib/copy/errors";
-import {
-  formatRelativeThaiTime,
-  formatThaiDate,
-  parseSessionDevice,
-} from "@/lib/format";
+import { formatRelativeThaiTime, parseSessionDevice } from "@/lib/format";
 
 export function SessionsClient({
   initialSessions,
@@ -95,13 +91,28 @@ export function SessionsClient({
     setErrorMessage(accountErrorCopy(res.code));
   }
 
+  // The device in use comes first; the rest keep the API's order.
+  const ordered = [...sessions.filter((s) => s.isCurrent), ...sessions.filter((s) => !s.isCurrent)];
+
+  const revokeAllButton = (className = "") => (
+    <Button
+      variant="secondary"
+      size="lg"
+      disabled={revokingAll || busyId !== null || isOffline}
+      onClick={() => setConfirmAllOpen(true)}
+      className={className}
+    >
+      ออกจากระบบอุปกรณ์อื่นทั้งหมด
+    </Button>
+  );
+
   return (
-    <div className="flex w-full max-w-[680px] flex-col gap-4">
+    <div className="flex w-full max-w-[560px] flex-col gap-3 md:max-w-none md:gap-5">
       <div>
         <h1 className="hidden text-[26px] leading-[36px] font-bold text-text md:block">
           อุปกรณ์ที่เข้าสู่ระบบ
         </h1>
-        <p className="text-[14px] leading-[22px] text-text-muted md:mt-1 md:text-[15px]">
+        <p className="text-[13px] leading-[20px] text-text-muted md:mt-1 md:text-[15px] md:leading-[22px]">
           หากพบอุปกรณ์ที่ไม่รู้จัก ให้ออกจากระบบอุปกรณ์นั้นทันที
         </p>
       </div>
@@ -109,15 +120,15 @@ export function SessionsClient({
       {errorMessage ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-[14px] bg-danger-soft px-4 py-3 text-[14px] leading-[20px] text-danger"
+          className="flex max-w-[560px] items-start gap-2.5 rounded-[14px] bg-danger-soft px-4 py-3 text-[14px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p>{errorMessage}</p>
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-3">
-        {sessions.map((session) => {
+      <div className="flex max-w-[560px] flex-col gap-3 md:gap-4">
+        {ordered.map((session) => {
           const device = parseSessionDevice(session.userAgent);
           const DeviceIcon = device.kind === "mobile" ? Smartphone : Laptop;
           const busy = busyId === session.id;
@@ -128,34 +139,34 @@ export function SessionsClient({
           return (
             <article
               key={session.id}
-              className="flex flex-col gap-3.5 rounded-[16px] border border-border bg-surface p-4"
+              data-testid="session-card"
+              className="flex flex-col gap-3 rounded-[14px] border border-border bg-surface p-4"
             >
-              <div className="flex items-start gap-3.5">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-surface-muted text-text-muted">
-                  <DeviceIcon className="h-5 w-5" aria-hidden="true" />
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-surface-muted text-text">
+                  <DeviceIcon className="h-[22px] w-[22px]" aria-hidden="true" />
                 </div>
 
-                <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-[15px] leading-[22px] font-semibold text-text">
+                    <p className="text-[15px] leading-[24px] font-medium text-text">
                       {device.label}
                     </p>
                     {session.isCurrent ? <Badge tone="green">อุปกรณ์นี้</Badge> : null}
                   </div>
 
-                  <p className="mt-1 text-[13px] leading-[20px] text-text-muted md:text-[14px]">
+                  <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
                     IP {session.lastIp}
                   </p>
-                  <p className="text-[13px] leading-[20px] text-text-muted md:text-[14px]">
+                  <p className="text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px]">
                     ใช้งานล่าสุด: {lastActiveLabel}
-                    {!session.isCurrent ? ` · เข้าสู่ระบบ ${formatThaiDate(session.createdAt)}` : ""}
                   </p>
                 </div>
               </div>
 
               {!session.isCurrent ? (
                 <Button
-                  variant="danger"
+                  variant="secondary"
                   size="sm"
                   fullWidth
                   loading={busy}
@@ -168,21 +179,18 @@ export function SessionsClient({
             </article>
           );
         })}
+
+        {otherCount > 0 ? revokeAllButton("hidden w-fit md:inline-flex") : null}
       </div>
 
       {otherCount > 0 ? (
-        <div className="pt-1">
-          <Button
-            variant="secondary"
-            size="lg"
-            fullWidth
-            disabled={revokingAll || busyId !== null || isOffline}
-            onClick={() => setConfirmAllOpen(true)}
-            className="md:w-auto"
-          >
-            ออกจากระบบอุปกรณ์อื่นทั้งหมด
-          </Button>
-        </div>
+        <>
+          {/* Room for the fixed bar below, so it never covers the last card */}
+          <div aria-hidden="true" className="h-[92px] md:hidden" />
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface px-4 pt-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] md:hidden">
+            {revokeAllButton("w-full")}
+          </div>
+        </>
       ) : null}
 
       <ConfirmDialog

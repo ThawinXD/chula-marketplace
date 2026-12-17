@@ -8,7 +8,7 @@ import { fetchMySessions } from "@/lib/api-client";
 import { requireAuth } from "@/lib/auth";
 
 export const metadata: Metadata = {
-  title: "บัญชีของฉัน",
+  title: "บัญชี",
   robots: { index: false, follow: false },
 };
 
@@ -23,13 +23,13 @@ async function AccountContent() {
 
 export default function MePage() {
   return (
-    <AccountShell mobileTopTitle="บัญชีของฉัน" showBottomNav>
+    <AccountShell mobileTopTitle="บัญชี" showBottomNav>
       <Suspense
         fallback={
           <div className="flex flex-col gap-4">
-            <Skeleton className="h-28 w-full rounded-[16px]" />
-            <Skeleton className="h-28 w-full rounded-[16px]" />
-            <Skeleton className="h-36 w-full rounded-[16px]" />
+            <Skeleton className="h-28 w-full rounded-[14px]" />
+            <Skeleton className="h-28 w-full rounded-[14px]" />
+            <Skeleton className="h-36 w-full rounded-[14px]" />
           </div>
         }
       >

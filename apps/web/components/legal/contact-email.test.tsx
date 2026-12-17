@@ -12,6 +12,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/components/layout/app-bar", () => ({ AppBar: () => null }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
 import { SiteFooter } from "@/components/layout/site-footer";
 import { LegalDocument } from "@/components/legal/legal-document";

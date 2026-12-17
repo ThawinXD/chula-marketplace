@@ -305,10 +305,35 @@ export function reportErrorCopy(
   }
 }
 
-export function customNameErrorCopy(reason: "LENGTH" | "CONTACT_INFO"): string {
-  return reason === "LENGTH"
-    ? `ชื่อที่แสดงยาวได้ไม่เกิน ${LIMITS.customNameMaxChars} ตัวอักษร`
-    : "ชื่อที่แสดงห้ามใส่เบอร์โทร ไอดีไลน์ หรือลิงก์";
+/**
+ * Which kind of contact detail a rejected display name seems to hold, only to pick the wording.
+ * The shared validator decides whether a name is allowed; this only looks for the three things it
+ * can tell apart reliably (a link, a phone-length run of digits, the word LINE), and returns null
+ * for anything else it rejects, such as a handle-like token or an "@".
+ */
+export function customNameContactKind(name: string): "link" | "phone" | "line" | null {
+  const cleaned = name.normalize("NFC").trim();
+  if (/:\/\/|www\./i.test(cleaned)) return "link";
+  if (/\d[\d\s-]{5,}\d/.test(cleaned)) return "phone";
+  if (/(^|[^a-z])line([^a-z]|$)|ไลน์/i.test(cleaned)) return "line";
+  return null;
+}
+
+const CUSTOM_NAME_CONTACT_COPY: Record<"link" | "phone" | "line", string> = {
+  link: "ชื่อนี้มีลิงก์ ใส่ช่องทางติดต่อในประกาศแทน",
+  phone: "ชื่อนี้มีเบอร์โทร ใส่ช่องทางติดต่อในประกาศแทน",
+  line: "ชื่อนี้มีไอดีไลน์ ใส่ช่องทางติดต่อในประกาศแทน",
+};
+
+/** Error under the display-name field. `name` is what was typed, used to say what was found. */
+export function customNameErrorCopy(reason: "LENGTH" | "CONTACT_INFO", name = ""): string {
+  if (reason === "LENGTH") {
+    return `ชื่อที่แสดงยาวได้ไม่เกิน ${LIMITS.customNameMaxChars} ตัวอักษร`;
+  }
+  const kind = customNameContactKind(name);
+  return kind
+    ? CUSTOM_NAME_CONTACT_COPY[kind]
+    : "ชื่อนี้ดูเหมือนช่องทางติดต่อ ใส่ช่องทางติดต่อในประกาศแทน";
 }
 
 export function profileErrorCopy(

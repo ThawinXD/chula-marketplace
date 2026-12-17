@@ -4,13 +4,14 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ประกาศความเป็นส่วนตัว",
     versionLabel: "ฉบับที่ 1 · 4 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 1 · มีผลตั้งแต่วันที่ 4 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
-      "เราเก็บเท่าที่จำเป็น คือ ข้อมูลจากบัญชี Google ประกาศของคุณ และบันทึกการใช้งาน",
-      "รูปสินค้าและช่องทางติดต่อในประกาศ ถูกลบเมื่อประกาศสิ้นสุด",
-      "บันทึกการใช้งาน ต้องเก็บอย่างน้อย 90 วัน ตาม พ.ร.บ. คอมพิวเตอร์",
-      "ดาวน์โหลดข้อมูลของคุณ หรือลบบัญชีได้เอง ที่หน้า “บัญชี”",
-      "เราไม่ขายข้อมูล ไม่มีโฆษณา และใช้เฉพาะคุกกี้ที่จำเป็น",
+      { icon: "user", text: "เราเก็บเท่าที่จำเป็น คือ ข้อมูลจากบัญชี Google ประกาศของคุณ และบันทึกการใช้งาน" },
+      { icon: "trash", text: "รูปสินค้าและช่องทางติดต่อในประกาศ ถูกลบเมื่อประกาศสิ้นสุด" },
+      { icon: "file-text", text: "บันทึกการใช้งาน ต้องเก็บอย่างน้อย 90 วัน ตาม พ.ร.บ. คอมพิวเตอร์" },
+      { icon: "download", text: "ดาวน์โหลดข้อมูลของคุณ หรือลบบัญชีได้เอง ที่หน้า “บัญชี”" },
+      { icon: "eye", text: "เราไม่ขายข้อมูล ไม่มีโฆษณา และใช้เฉพาะคุกกี้ที่จำเป็น" },
     ],
     summaryNote: "สรุปนี้ช่วยให้อ่านเร็วขึ้นเท่านั้น รายละเอียดครบถ้วนอยู่ในข้อความเต็มด้านล่าง",
     sections: [
@@ -25,7 +26,16 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "data-collected",
         heading: "2. ข้อมูลที่เราเก็บ",
         paragraphs: [
-          "ข้อมูลบัญชีจาก Google (รหัสผู้ใช้ อีเมล ชื่อย่อสาธารณะ และสถานะบัญชี @student.chula.ac.th) ข้อมูลโปรไฟล์ที่คุณตั้งเอง ข้อมูลประกาศ รูปสินค้า ช่องทางติดต่อที่คุณระบุ และบันทึกการเข้าใช้งาน (IP, User-Agent, เวลา)",
+          {
+            items: [
+              "ข้อมูลบัญชีจาก Google (รหัสผู้ใช้ อีเมล ชื่อย่อสาธารณะ และสถานะบัญชี @student.chula.ac.th)",
+              "ข้อมูลโปรไฟล์ที่คุณตั้งเอง",
+              "ข้อมูลประกาศ",
+              "รูปสินค้า",
+              "ช่องทางติดต่อที่คุณระบุ",
+              "บันทึกการเข้าใช้งาน (IP, User-Agent, เวลา)",
+            ],
+          },
         ],
       },
       {
@@ -98,6 +108,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
       },
     ],
     crossLink: {
+      icon: "file-text",
       href: "/legal/terms",
       title: "ข้อกำหนดการใช้งาน",
       description: "กติกาการลงประกาศ สินค้าต้องห้าม และการรายงาน",
@@ -106,13 +117,14 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   en: {
     title: "Privacy Notice",
     versionLabel: "Version 1 · 4 Dec 2026",
+    versionLabelLong: "Version 1 · Effective 4 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
-      "We collect only what is necessary: Google account identity, your listings, and required access logs.",
-      "Listing photos and contact links are permanently deleted when a listing ends.",
-      "Access logs are retained for at least 90 days under Thailand's Computer Crime Act.",
-      "You can download your data or delete your account anytime from your Account page.",
-      "We never sell data, show ads, or use tracking cookies.",
+      { icon: "user", text: "We collect only what is necessary: Google account identity, your listings, and required access logs." },
+      { icon: "trash", text: "Listing photos and contact links are permanently deleted when a listing ends." },
+      { icon: "file-text", text: "Access logs are retained for at least 90 days under Thailand's Computer Crime Act." },
+      { icon: "download", text: "You can download your data or delete your account anytime from your Account page." },
+      { icon: "eye", text: "We never sell data, show ads, or use tracking cookies." },
     ],
     summaryNote: "This summary is for convenience only. See the full Privacy Notice below.",
     sections: [
@@ -199,6 +211,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
       },
     ],
     crossLink: {
+      icon: "file-text",
       href: "/legal/terms",
       title: "Terms of Service",
       description: "Listing rules, prohibited items, reporting, and takedown procedures.",

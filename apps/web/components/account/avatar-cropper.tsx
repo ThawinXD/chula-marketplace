@@ -1,14 +1,60 @@
 "use client";
 
-import { Image as ImageIcon, ShieldAlert, X } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { AlertTriangle, Image as ImageIcon, X } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { Button } from "@/components/ui/button";
+import { useOverlayLock } from "@/components/ui/dialog";
 import { computeCropLayout, computeSourceCropRect } from "@/lib/avatar-crop";
 import { PHOTO_UPLOAD_COPY } from "@/lib/copy/errors";
 import { prepareImageBitmap } from "@/lib/prepare-image";
 
-const VIEWPORT_SIZE = 280;
 const OUTPUT_AVATAR_PX = 512;
+/** Diameter of the crop circle as a share of the square stage around it (mobile, desktop). */
+const CIRCLE_RATIO_MOBILE = 330 / 390;
+const CIRCLE_RATIO_DESKTOP = 360 / 472;
+const DESKTOP_QUERY = "(min-width: 768px)";
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(
+    () => typeof window !== "undefined" && window.matchMedia?.(DESKTOP_QUERY).matches === true,
+  );
+  useEffect(() => {
+    const mql = window.matchMedia?.(DESKTOP_QUERY);
+    if (!mql) return;
+    const onChange = () => setIsDesktop(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+  return isDesktop;
+}
+
+/**
+ * Width of the crop stage in CSS pixels, kept current as the window resizes. Takes the element
+ * itself (from a callback ref), because the stage is a new element when the layout switches.
+ */
+function useElementWidth(el: HTMLDivElement | null): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const update = () => setWidth(el.clientWidth);
+    if (typeof ResizeObserver === "undefined") {
+      const frame = requestAnimationFrame(update);
+      return () => cancelAnimationFrame(frame);
+    }
+    // The observer also reports the starting size as soon as it observes.
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return width;
+}
 
 export interface AvatarCropperProps {
   file: File | null;
@@ -80,6 +126,17 @@ function AvatarCropperModal({
   onConfirm,
 }: Omit<AvatarCropperProps, "file"> & { file: File }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const titleId = useId();
+  const isDesktop = useIsDesktop();
+  const stageWidth = useElementWidth(stageEl);
+  // The crop is the circle, not the whole stage: the stage shows the photo around it, dimmed.
+  const VIEWPORT_SIZE = Math.max(
+    1,
+    Math.round(stageWidth * (isDesktop ? CIRCLE_RATIO_DESKTOP : CIRCLE_RATIO_MOBILE)),
+  );
+  useOverlayLock(true, true, onCancel, panelRef);
   const [loaded, setLoaded] = useState<LoadedBitmapState | null>(null);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -255,140 +312,235 @@ function AvatarCropperModal({
     }
   }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 md:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="ปรับรูปโปรไฟล์"
-    >
-      <div className="flex h-full w-full flex-col justify-between bg-[#25272B] text-white md:h-auto md:max-w-[440px] md:rounded-[20px] md:border md:border-white/10 md:shadow-2xl">
-        {/* Top bar */}
-        <div className="flex items-center justify-between border-b border-white/10 px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 md:py-3.5">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="text-[15px] font-medium text-white/80 hover:text-white cursor-pointer"
-          >
-            ยกเลิก
-          </button>
-          <h2 className="text-[17px] leading-[24px] font-semibold text-white">ปรับรูปโปรไฟล์</h2>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label="ปิด"
-            className="hidden h-8 w-8 items-center justify-center rounded-full text-white/70 hover:bg-white/10 md:inline-flex cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <span className="w-10 md:hidden" aria-hidden="true" />
-        </div>
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      onChange={handlePickFileChange}
+      className="hidden"
+    />
+  );
 
-        {/* Interactive crop stage */}
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-5">
+  const stage = (
+    <div
+      ref={setStageEl}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      data-testid="crop-stage"
+      className={[
+        "relative aspect-square w-full touch-none overflow-hidden select-none bg-info-soft",
+        isDesktop ? "rounded-[12px]" : "mx-auto max-w-[60dvh]",
+        dragging ? "cursor-grabbing" : "cursor-grab",
+      ].join(" ")}
+    >
+      {loaded && layout && stageWidth > 0 ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={loaded.previewSrc}
+          alt="ตัวอย่างรูปโปรไฟล์ที่กำลังปรับ"
+          draggable={false}
+          style={{
+            width: layout.drawnWidth,
+            height: layout.drawnHeight,
+            left: "50%",
+            top: "50%",
+            transform: `translate(calc(-50% + ${layout.clampedOffsetX}px), calc(-50% + ${layout.clampedOffsetY}px))`,
+          }}
+          className="pointer-events-none absolute max-w-none select-none"
+        />
+      ) : null}
+
+      {/* Circle guide; its shadow dims everything outside the crop */}
+      <div
+        aria-hidden="true"
+        style={{
+          width: VIEWPORT_SIZE,
+          height: VIEWPORT_SIZE,
+          boxShadow: "0 0 0 9999px rgba(30, 26, 29, 0.6)",
+        }}
+        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white"
+      />
+    </div>
+  );
+
+  const zoomRow = (
+    <div className="flex w-full items-center gap-3">
+      <ImageIcon
+        className={["h-4 w-4 shrink-0", isDesktop ? "text-text-muted" : "text-white"].join(" ")}
+        aria-hidden="true"
+      />
+      <input
+        type="range"
+        min={1}
+        max={3}
+        step={0.02}
+        value={zoom}
+        disabled={!loaded || encoding}
+        onChange={(e) => handleZoomChange(Number(e.target.value))}
+        aria-label="ซูมรูปโปรไฟล์"
+        className="h-1.5 flex-1 cursor-pointer accent-primary"
+      />
+      <ImageIcon
+        className={["h-6 w-6 shrink-0", isDesktop ? "text-text-muted" : "text-white"].join(" ")}
+        aria-hidden="true"
+      />
+    </div>
+  );
+
+  const ruleText = "ทุกคนเห็นรูปนี้ในหน้าประกาศ ห้ามใช้รูปที่มี QR code หรือช่องทางติดต่อ";
+
+  if (isDesktop) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !encoding) onCancel();
+        }}
+      >
+        <div
+          ref={panelRef}
+          tabIndex={-1}
+          className="flex max-h-[95dvh] w-full max-w-[520px] flex-col gap-4 overflow-y-auto rounded-[20px] bg-surface p-6 shadow-2xl focus:outline-none"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={titleId} className="text-[17px] leading-[26px] font-semibold text-text">
+              ปรับรูปโปรไฟล์
+            </h2>
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="ปิด"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
+            >
+              <X className="h-[22px] w-[22px]" />
+            </button>
+          </div>
+
           {errorMessage ? (
             <div
               role="alert"
-              className="w-full max-w-[320px] rounded-[12px] bg-danger/20 px-4 py-3 text-center text-[14px] text-white"
+              className="rounded-[12px] bg-danger-soft px-4 py-3 text-[15px] leading-[22px] text-danger"
             >
               {errorMessage}
             </div>
           ) : null}
 
+          {stage}
+
+          <div className="px-[54px]">{zoomRow}</div>
+
+          <div className="flex items-start gap-2 rounded-[10px] bg-warning-soft px-3 py-2.5 text-[15px] leading-[22px] text-text">
+            <AlertTriangle className="mt-[3px] h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            <p>{ruleText}</p>
+          </div>
+
+          <div className="flex items-center justify-between gap-2.5">
+            {fileInput}
+            <Button
+              variant="ghost"
+              size="lg"
+              disabled={encoding}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              เลือกรูปอื่น
+            </Button>
+            <div className="flex items-center gap-2.5">
+              <Button variant="secondary" size="lg" disabled={encoding} onClick={onCancel}>
+                ยกเลิก
+              </Button>
+              <Button
+                variant="primary"
+                size="lg"
+                loading={encoding}
+                disabled={!loaded}
+                onClick={() => void handleConfirm()}
+              >
+                ใช้รูปนี้
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex flex-col bg-text text-white focus:outline-none"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
+      {/* Top bar */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="justify-self-start text-[15px] leading-[24px] text-white cursor-pointer"
+        >
+          ยกเลิก
+        </button>
+        <h2 id={titleId} className="text-[15px] leading-[24px] font-medium text-white">
+          ปรับรูปโปรไฟล์
+        </h2>
+        <span aria-hidden="true" />
+      </div>
+
+      {/* Crop stage and controls */}
+      <div className="flex min-h-0 flex-1 flex-col justify-center gap-5 overflow-y-auto pt-3">
+        {errorMessage ? (
           <div
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            style={{ width: VIEWPORT_SIZE, height: VIEWPORT_SIZE }}
-            className={[
-              "relative overflow-hidden rounded-[16px] bg-black/40 touch-none select-none",
-              dragging ? "cursor-grabbing" : "cursor-grab",
-            ].join(" ")}
+            role="alert"
+            className="mx-4 rounded-[12px] bg-danger/25 px-4 py-3 text-center text-[14px] leading-[20px] text-white"
           >
-            {loaded && layout ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={loaded.previewSrc}
-                alt="ตัวอย่างรูปโปรไฟล์ที่กำลังปรับ"
-                draggable={false}
-                style={{
-                  width: layout.drawnWidth,
-                  height: layout.drawnHeight,
-                  left: "50%",
-                  top: "50%",
-                  transform: `translate(calc(-50% + ${layout.clampedOffsetX}px), calc(-50% + ${layout.clampedOffsetY}px))`,
-                }}
-                className="pointer-events-none absolute max-w-none select-none"
-              />
-            ) : null}
-
-            {/* Circular reveal cutout overlay */}
-            <div
-              aria-hidden="true"
-              style={{ boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.58)" }}
-              className="pointer-events-none absolute inset-0 rounded-full border-2 border-white/95"
-            />
+            {errorMessage}
           </div>
+        ) : null}
 
-          <div className="flex w-full max-w-[300px] items-center gap-3">
-            <ImageIcon className="h-4 w-4 shrink-0 text-white/60" aria-hidden="true" />
-            <input
-              type="range"
-              min={1}
-              max={3}
-              step={0.02}
-              value={zoom}
-              disabled={!loaded || encoding}
-              onChange={(e) => handleZoomChange(Number(e.target.value))}
-              aria-label="ซูมรูปโปรไฟล์"
-              className="h-1.5 flex-1 cursor-pointer accent-primary"
-            />
-            <ImageIcon className="h-5 w-5 shrink-0 text-white/85" aria-hidden="true" />
-          </div>
+        {stage}
 
-          <p className="text-[13px] leading-[18px] text-white/65">
-            ลากเพื่อจัดตำแหน่ง ใช้แถบเพื่อซูม
-          </p>
+        <div className="mx-auto w-full max-w-[336px] px-4">{zoomRow}</div>
 
-          <div className="flex w-full max-w-[340px] items-start gap-2.5 rounded-[12px] border border-white/10 bg-white/10 px-3.5 py-2.5 text-[12px] leading-[18px] text-white/85 md:text-[13px]">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-white/80" aria-hidden="true" />
-            <p>
-              ทุกคนเห็นรูปนี้ในหน้าประกาศ ห้ามใช้รูปที่มี QR code หรือช่องทางติดต่อ
-            </p>
-          </div>
+        <p className="text-center text-[13px] leading-[20px] text-white">
+          ลากเพื่อจัดตำแหน่ง ใช้แถบเพื่อซูม
+        </p>
+
+        <div className="mx-4 flex items-start gap-2 rounded-[10px] bg-white/10 px-3 py-2.5 text-[12px] leading-[18px] text-white">
+          <AlertTriangle className="mt-px h-4 w-4 shrink-0 text-warning-soft" aria-hidden="true" />
+          <p>{ruleText}</p>
         </div>
+      </div>
 
-        {/* Footer actions */}
-        <div className="flex items-center gap-3 border-t border-white/10 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:py-4">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={handlePickFileChange}
-            className="hidden"
-          />
-          <Button
-            variant="secondary"
-            size="lg"
-            fullWidth
-            disabled={encoding}
-            onClick={() => fileInputRef.current?.click()}
-            className="bg-white/15! text-white! border-white/15! hover:bg-white/25!"
-          >
-            เลือกรูปอื่น
-          </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={encoding}
-            disabled={!loaded}
-            onClick={() => void handleConfirm()}
-          >
-            ใช้รูปนี้
-          </Button>
-        </div>
+      {/* Footer actions */}
+      <div className="flex items-center gap-3 px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        {fileInput}
+        <Button
+          variant="secondary"
+          size="lg"
+          fullWidth
+          disabled={encoding}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          เลือกรูปอื่น
+        </Button>
+        <Button
+          variant="primary"
+          size="lg"
+          fullWidth
+          loading={encoding}
+          disabled={!loaded}
+          onClick={() => void handleConfirm()}
+        >
+          ใช้รูปนี้
+        </Button>
       </div>
     </div>
   );

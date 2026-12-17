@@ -24,7 +24,7 @@ async function ProfileContent() {
 
 export default function ProfilePage() {
   return (
-    <AccountShell appBarTitle="แก้ไขโปรไฟล์" appBarBackHref="/me">
+    <AccountShell appBarTitle="แก้ไขโปรไฟล์" appBarBackHref="/me" mobileFlush>
       <Suspense fallback={<ProfileSkeleton />}>
         <ProfileContent />
       </Suspense>

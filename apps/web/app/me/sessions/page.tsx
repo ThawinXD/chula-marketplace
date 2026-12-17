@@ -23,7 +23,7 @@ async function SessionsContent() {
 
 export default function SessionsPage() {
   return (
-    <AccountShell appBarTitle="อุปกรณ์ที่เข้าสู่ระบบ" appBarBackHref="/me">
+    <AccountShell appBarTitle="อุปกรณ์ที่เข้าสู่ระบบ" appBarBackHref="/me" mobileFlush>
       <Suspense fallback={<SessionsSkeleton />}>
         <SessionsContent />
       </Suspense>

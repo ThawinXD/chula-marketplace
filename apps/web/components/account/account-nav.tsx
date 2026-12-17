@@ -61,7 +61,7 @@ function AccountNavInner() {
   }
 
   return (
-    <nav aria-label="เมนูบัญชี" className="hidden w-[220px] shrink-0 flex-col gap-1 lg:w-[260px] md:flex">
+    <nav aria-label="เมนูบัญชี" className="hidden w-[220px] shrink-0 flex-col gap-0.5 lg:w-[260px] md:flex">
       {ACCOUNT_NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -71,13 +71,13 @@ function AccountNavInner() {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={[
-              "flex h-11 items-center gap-3 rounded-[12px] px-3.5 text-[15px] leading-[22px] transition-colors",
+              "flex h-[42px] items-center gap-2.5 rounded-[10px] px-3 text-[15px] leading-[22px] transition-colors",
               active
-                ? "bg-primary-soft font-semibold text-primary"
-                : "font-medium text-text-muted hover:bg-surface-muted hover:text-text",
+                ? "bg-primary-soft font-medium text-primary"
+                : "text-text hover:bg-surface-muted",
             ].join(" ")}
           >
-            <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="truncate">{item.label}</span>
           </Link>
         );
@@ -87,9 +87,9 @@ function AccountNavInner() {
         type="button"
         disabled={loggingOut}
         onClick={() => void handleLogout()}
-        className="mt-1 flex h-11 items-center gap-3 rounded-[12px] px-3.5 text-left text-[15px] leading-[22px] font-medium text-text-muted hover:bg-surface-muted hover:text-text transition-colors disabled:opacity-60 cursor-pointer"
+        className="flex h-[42px] items-center gap-2.5 rounded-[10px] px-3 text-left text-[15px] leading-[22px] text-text hover:bg-surface-muted transition-colors disabled:opacity-60 cursor-pointer"
       >
-        <LogOut className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+        <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
         <span>{loggingOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}</span>
       </button>
     </nav>
@@ -104,7 +104,7 @@ function AccountBreadcrumbInner({ className = "" }: { className?: string }) {
     <nav
       aria-label="ตำแหน่งหน้า"
       className={[
-        "hidden items-center gap-1.5 text-[14px] leading-[20px] text-text-muted md:flex",
+        "hidden items-center gap-1.5 text-[15px] leading-[22px] text-text-muted md:flex",
         className,
       ]
         .filter(Boolean)
@@ -116,10 +116,10 @@ function AccountBreadcrumbInner({ className = "" }: { className?: string }) {
             บัญชี
           </Link>
           <ChevronRight className="h-3.5 w-3.5 text-text-subtle" aria-hidden="true" />
-          <span className="font-medium text-text">{leafLabel}</span>
+          <span className="text-text">{leafLabel}</span>
         </>
       ) : (
-        <span className="font-medium text-text">บัญชีของฉัน</span>
+        <span className="text-text">บัญชี</span>
       )}
     </nav>
   );
@@ -132,6 +132,8 @@ export interface AccountShellProps {
   mobileTopTitle?: string;
   hideMobileHeader?: boolean;
   showBottomNav?: boolean;
+  /** No bottom padding on mobile, for pages that end in a sticky action bar. */
+  mobileFlush?: boolean;
 }
 
 export function AccountShell({
@@ -141,14 +143,19 @@ export function AccountShell({
   mobileTopTitle,
   hideMobileHeader = true,
   showBottomNav = false,
+  mobileFlush = false,
 }: AccountShellProps) {
   return (
-    <MarketplaceShell hideMobileHeader={hideMobileHeader} showBottomNav={showBottomNav}>
+    <MarketplaceShell
+      hideMobileHeader={hideMobileHeader}
+      showBottomNav={showBottomNav}
+      mobileFlush={mobileFlush}
+    >
       {appBarTitle ? <AppBar title={appBarTitle} backHref={appBarBackHref} /> : null}
       {!appBarTitle && mobileTopTitle ? (
-        <div className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)] md:hidden">
-          <div className="flex h-14 items-center px-4">
-            <h1 className="text-[18px] leading-[26px] font-semibold text-text">
+        <div className="sticky top-0 z-30 bg-surface pt-[env(safe-area-inset-top)] md:hidden">
+          <div className="flex h-[54px] items-center px-4">
+            <h1 className="text-[20px] leading-[30px] font-semibold text-text">
               {mobileTopTitle}
             </h1>
           </div>
@@ -156,7 +163,7 @@ export function AccountShell({
       ) : null}
       {!appBarTitle && mobileTopTitle ? <MobileBannerSlot /> : null}
 
-      <div className="mx-auto w-full max-w-[1152px] px-4 pt-5 md:px-6 md:pt-7">
+      <div className="mx-auto w-full max-w-[1152px] px-4 pt-4 md:px-6 md:pt-7">
         <Suspense fallback={<div className="mb-5 hidden h-5 md:block" />}>
           <AccountBreadcrumbInner className="mb-5 md:mb-6" />
         </Suspense>

@@ -9,7 +9,6 @@ import {
 import {
   AlertTriangle,
   ChevronLeft,
-  Download,
   FileText,
   Image as ImageIcon,
   Info,
@@ -17,14 +16,13 @@ import {
   Smartphone,
   Trash2,
   User,
-  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { deleteAccountAction } from "@/app/me/privacy/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
-import { Button, buttonClasses } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { TextField } from "@/components/ui/text-field";
@@ -58,6 +56,7 @@ export function PrivacyClient({
   const { showToast } = useToast();
   const { isOffline } = useSiteStatus();
   const confirmInputId = useId();
+  const deleteTitleId = useId();
 
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -189,291 +188,291 @@ export function PrivacyClient({
     setDeleteError(accountErrorCopy(res.code, { retryAfterSec: res.retryAfterSec, maskedEmail }));
   }
 
+  const cardClass = "flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-4 md:p-5";
+  const cardTitleClass = "text-[15px] leading-[24px] font-medium";
+  const cardTextClass =
+    "text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]";
+  const closeDelete = () => setDeleteOpen(false);
+
+  const deleteActions = (
+    <>
+      <Button
+        variant="danger"
+        size="lg"
+        fullWidth
+        loading={deleting}
+        disabled={confirmText.trim() !== CONFIRM_PHRASE || isOffline}
+        onClick={() => void handleDeleteSubmit()}
+        className="md:w-auto"
+      >
+        ลบบัญชีถาวร
+      </Button>
+      <Button
+        variant="ghost"
+        size="lg"
+        fullWidth
+        disabled={deleting}
+        onClick={closeDelete}
+        className="md:w-auto"
+      >
+        ยกเลิก
+      </Button>
+    </>
+  );
+
   return (
     <>
-      <div className="flex w-full max-w-[680px] flex-col gap-5">
+      <div className="flex w-full max-w-[560px] flex-col gap-4 md:gap-5">
         <div>
           <h1 className="hidden text-[26px] leading-[36px] font-bold text-text md:block">
             ข้อมูลและความเป็นส่วนตัว
           </h1>
-          <p className="text-[14px] leading-[22px] text-text-muted md:mt-1 md:text-[15px]">
+          <p className="text-[13px] leading-[20px] text-text-muted md:mt-1 md:text-[15px] md:leading-[22px]">
             ดาวน์โหลดข้อมูลของคุณ ดูข้อกำหนด หรือลบบัญชี
           </p>
         </div>
 
-        {/* 1. Data Export */}
-        <section className="flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-5">
-          <div>
-            <h2 className="text-[17px] leading-[26px] font-semibold text-text">
-              ดาวน์โหลดข้อมูลของฉัน
-            </h2>
-            <p className="mt-1 text-[14px] leading-[22px] text-text-muted md:text-[15px]">
-              ไฟล์ JSON ที่มีโปรไฟล์ ประกาศ อุปกรณ์ที่เข้าสู่ระบบ ประวัติการรับทราบ
-              รายงานที่คุณส่ง และบันทึกการใช้งานของคุณ
-            </p>
-          </div>
-
-          {exportError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[14px] leading-[20px] text-danger"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p>{exportError}</p>
+        <div className="flex flex-col gap-4">
+          {/* 1. Data Export */}
+          <section className={cardClass}>
+            <div className="flex flex-col gap-1">
+              <h2 className={`${cardTitleClass} text-text`}>ดาวน์โหลดข้อมูลของฉัน</h2>
+              <p className={cardTextClass}>
+                ไฟล์ JSON ที่มีโปรไฟล์ ประกาศ อุปกรณ์ที่เข้าสู่ระบบ ประวัติการรับทราบ
+                รายงานที่คุณส่ง และบันทึกการใช้งานของคุณ
+              </p>
             </div>
-          ) : null}
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Button
-              variant="secondary"
-              size="lg"
-              loading={exporting}
-              disabled={isOffline || exportStatus.exhausted}
-              onClick={() => void handleExportData()}
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>ดาวน์โหลด JSON</span>
-            </Button>
-            <span
-              className={[
-                "text-[13px] leading-[20px] md:text-[15px] md:leading-[22px]",
-                exportStatus.exhausted ? "text-warning" : "text-text-muted",
-              ].join(" ")}
-            >
-              {exportStatus.label}
-            </span>
-          </div>
-        </section>
+            {exportError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[14px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p>{exportError}</p>
+              </div>
+            ) : null}
 
-        {/* 2. Terms & Privacy */}
-        <section className="flex flex-col gap-2.5 rounded-[16px] border border-border bg-surface p-5">
-          <h2 className="text-[17px] leading-[26px] font-semibold text-text">
-            ข้อกำหนดและประกาศความเป็นส่วนตัว
-          </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="secondary"
+                size="lg"
+                loading={exporting}
+                disabled={isOffline || exportStatus.exhausted}
+                onClick={() => void handleExportData()}
+              >
+                ดาวน์โหลด JSON
+              </Button>
+              <span
+                className={[
+                  "text-[13px] leading-[20px] md:text-[15px] md:leading-[22px]",
+                  exportStatus.exhausted ? "text-warning" : "text-text-muted",
+                ].join(" ")}
+              >
+                {exportStatus.label}
+              </span>
+            </div>
+          </section>
 
-          {me.needsPolicyAck ? (
-            <p className="text-[14px] leading-[22px] text-warning">
-              คุณยังไม่ได้รับทราบข้อกำหนดและประกาศความเป็นส่วนตัวฉบับล่าสุด ·{" "}
-              <Link href="/welcome?next=/me/privacy" className="font-medium text-primary hover:underline">
-                รับทราบตอนนี้
+          {/* 2. Terms & Privacy */}
+          <section className={cardClass}>
+            <div className="flex flex-col gap-1">
+              <h2 className={`${cardTitleClass} text-text`}>ข้อกำหนดและประกาศความเป็นส่วนตัว</h2>
+
+              {me.needsPolicyAck ? (
+                <p className="text-[13px] leading-[20px] text-warning md:text-[15px] md:leading-[22px]">
+                  คุณยังไม่ได้รับทราบข้อกำหนดและประกาศความเป็นส่วนตัวฉบับล่าสุด ·{" "}
+                  <Link
+                    href="/welcome?next=/me/privacy"
+                    className="font-medium text-primary hover:underline"
+                  >
+                    รับทราบตอนนี้
+                  </Link>
+                </p>
+              ) : (
+                <p className={cardTextClass}>คุณรับทราบฉบับ {policySummary.dateLabel} แล้ว</p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] leading-[20px] text-primary md:text-[15px] md:leading-[22px]">
+              <Link href="/legal/terms" className="hover:underline">
+                ข้อกำหนดการใช้งาน
               </Link>
-            </p>
-          ) : (
-            <p className="text-[14px] leading-[22px] text-text-muted md:text-[15px]">
-              คุณรับทราบฉบับ {policySummary.dateLabel} แล้ว
-            </p>
-          )}
+              <Link href="/legal/privacy" className="hover:underline">
+                ประกาศความเป็นส่วนตัว
+              </Link>
+            </div>
+          </section>
 
-          <div className="flex flex-wrap gap-5 pt-1 text-[14px] leading-[20px] font-medium text-primary md:text-[15px]">
-            <Link href="/legal/terms" className="hover:underline">
-              ข้อกำหนดการใช้งาน
-            </Link>
-            <Link href="/legal/privacy" className="hover:underline">
-              ประกาศความเป็นส่วนตัว
-            </Link>
-          </div>
-        </section>
+          {/* 3. Delete Account */}
+          <section className={cardClass}>
+            <div className="flex flex-col gap-1">
+              <h2 className={`${cardTitleClass} text-danger`}>ลบบัญชี</h2>
+              <p className={cardTextClass}>
+                ปิดประกาศทั้งหมด ลบรูปภาพ ช่องทางติดต่อ และข้อมูลส่วนตัวทันที
+                บันทึกการใช้งานเก็บต่อตามกฎหมายอย่างน้อย {LIMITS.endedRetentionDays} วัน
+              </p>
+            </div>
 
-        {/* 3. Delete Account */}
-        <section className="flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-5">
-          <div>
-            <h2 className="text-[17px] leading-[26px] font-semibold text-danger">ลบบัญชี</h2>
-            <p className="mt-1 text-[14px] leading-[22px] text-text-muted md:text-[15px]">
-              ปิดประกาศทั้งหมด ลบรูปภาพ ช่องทางติดต่อ และข้อมูลส่วนตัวทันที
-              บันทึกการใช้งานเก็บต่อตามกฎหมายอย่างน้อย {LIMITS.endedRetentionDays} วัน
-            </p>
-          </div>
-
-          <div className="pt-1">
-            <Button
-              variant="danger"
-              size="lg"
-              disabled={isOffline}
-              onClick={() => {
-                setConfirmText("");
-                setDeleteError(null);
-                setReauthOpen(false);
-                setDeleteOpen(true);
-              }}
-            >
-              ลบบัญชี...
-            </Button>
-          </div>
-        </section>
+            <div>
+              <Button
+                variant="danger"
+                size="lg"
+                disabled={isOffline}
+                onClick={() => {
+                  setConfirmText("");
+                  setDeleteError(null);
+                  setReauthOpen(false);
+                  setDeleteOpen(true);
+                }}
+              >
+                ลบบัญชี…
+              </Button>
+            </div>
+          </section>
+        </div>
       </div>
 
-      {/* Delete Account Confirmation (Full-screen on mobile 6.6 / Centered Modal on desktop 6.13) */}
+      {/* Delete account: a full page on mobile, a centred modal on desktop */}
       {deleteOpen ? (
         <div
           className="fixed inset-0 z-50 flex flex-col bg-bg md:items-center md:justify-center md:bg-scrim md:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="ลบบัญชีถาวร?"
+          aria-labelledby={deleteTitleId}
           onClick={(e) => {
             if (e.target === e.currentTarget && !deleting && !reauthOpen) {
-              setDeleteOpen(false);
+              closeDelete();
             }
           }}
         >
-          {/* Mobile 56px top bar */}
+          {/* Mobile app bar */}
           <div className="shrink-0 border-b border-border bg-surface pt-[env(safe-area-inset-top)] md:hidden">
-            <div className="flex h-14 items-center justify-between px-2">
+            <div className="flex h-14 items-center gap-1 px-2">
               <button
                 type="button"
                 disabled={deleting}
-                onClick={() => setDeleteOpen(false)}
+                onClick={closeDelete}
                 aria-label="ย้อนกลับ"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
               >
                 <ChevronLeft className="h-6 w-6" />
               </button>
-              <h2 className="text-[17px] leading-[26px] font-semibold text-text">ลบบัญชี</h2>
-              <span className="h-10 w-10" aria-hidden="true" />
+              <p className="flex-1 truncate text-[17px] leading-[26px] font-semibold text-text">
+                ลบบัญชี
+              </p>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:flex-none md:w-full md:max-w-[500px] md:max-h-[90dvh] md:rounded-[20px] md:border md:border-border md:bg-surface md:p-6 md:shadow-xl">
-            <div className="mx-auto flex max-w-[460px] flex-col gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-danger-soft text-danger">
-                  <Trash2 className="h-6 w-6" aria-hidden="true" />
+          <div className="flex min-h-0 flex-1 flex-col md:w-full md:max-w-[520px] md:flex-none md:rounded-[20px] md:bg-surface md:shadow-xl">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:max-h-[calc(90dvh-104px)] md:px-7 md:pt-7 md:pb-4">
+              <div className="flex flex-col gap-4">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-danger-soft text-danger">
+                  <Trash2 className="h-7 w-7" aria-hidden="true" />
                 </div>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => setDeleteOpen(false)}
-                  aria-label="ปิด"
-                  className="hidden h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted md:inline-flex cursor-pointer"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
 
-              <h3 className="text-[22px] leading-[30px] font-bold text-text">ลบบัญชีถาวร?</h3>
+                <h2 id={deleteTitleId} className="text-[20px] leading-[30px] font-semibold text-text">
+                  ลบบัญชีถาวร?
+                </h2>
 
-              {/* Deleted immediately */}
-              <div className="rounded-[16px] border border-border bg-surface p-4">
-                <p className="text-[15px] leading-[22px] font-semibold text-text">
-                  สิ่งที่จะถูกลบทันที
-                </p>
-                <ul className="mt-3 flex flex-col gap-3 text-[14px] leading-[20px] text-text">
-                  <li className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
-                      <ImageIcon className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <span>ประกาศทั้งหมด รูปภาพ และช่องทางติดต่อ</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
-                      <User className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <span>ชื่อ อีเมล และรูปโปรไฟล์</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
-                      <Smartphone className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <span>การเข้าสู่ระบบในทุกอุปกรณ์</span>
-                  </li>
-                </ul>
-              </div>
+                {/* Deleted immediately */}
+                <div className="flex flex-col gap-3 rounded-[14px] border border-border bg-surface p-4">
+                  <p className="text-[15px] leading-[24px] font-medium text-text">
+                    สิ่งที่จะถูกลบทันที
+                  </p>
+                  <ul className="flex flex-col gap-3 text-[15px] leading-[24px] font-medium text-text">
+                    {[
+                      { icon: ImageIcon, text: "ประกาศทั้งหมด รูปภาพ และช่องทางติดต่อ" },
+                      { icon: User, text: "ชื่อ อีเมล และรูปโปรไฟล์" },
+                      { icon: Smartphone, text: "การเข้าสู่ระบบในทุกอุปกรณ์" },
+                    ].map(({ icon: Icon, text }) => (
+                      <li key={text} className="flex items-start gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
+                          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                        </span>
+                        <span>{text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
-              {/* Legal retention */}
-              <div className="rounded-[16px] border border-border bg-surface p-4">
-                <p className="text-[15px] leading-[22px] font-semibold text-text">
-                  สิ่งที่ต้องเก็บไว้ตามกฎหมาย
-                </p>
-                <div className="mt-3 flex items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-info-soft text-info">
-                    <FileText className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <p className="text-[14px] leading-[20px] font-medium text-text">
-                      บันทึกการใช้งานระบบ (log)
-                    </p>
-                    <p className="mt-0.5 text-[13px] leading-[18px] text-text-muted">
-                      เก็บตาม พ.ร.บ.คอมพิวเตอร์ฯ อย่างน้อย {LIMITS.endedRetentionDays} วัน แล้วจึงลบ
-                    </p>
+                {/* Legal retention */}
+                <div className="flex flex-col gap-3 rounded-[14px] border border-border bg-surface p-4">
+                  <p className="text-[15px] leading-[24px] font-medium text-text">
+                    สิ่งที่ต้องเก็บไว้ตามกฎหมาย
+                  </p>
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-info-soft text-info">
+                      <FileText className="h-[18px] w-[18px]" aria-hidden="true" />
+                    </span>
+                    <div className="flex flex-col gap-0.5">
+                      <p className="text-[15px] leading-[24px] font-medium text-text">
+                        บันทึกการใช้งานระบบ (log)
+                      </p>
+                      <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+                        เก็บตาม พ.ร.บ.คอมพิวเตอร์ฯ อย่างน้อย {LIMITS.endedRetentionDays} วัน แล้วจึงลบ
+                      </p>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-start gap-2.5 rounded-[14px] bg-info-soft px-4 py-3 text-[13px] leading-[20px] text-info">
-                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>
-                  แนะนำให้{" "}
-                  <button
-                    type="button"
-                    disabled={exporting || isOffline || exportStatus.exhausted}
-                    onClick={() => void handleExportData()}
-                    className="font-semibold underline hover:opacity-80 disabled:opacity-50 cursor-pointer"
+                <div className="flex items-start gap-2.5 rounded-[12px] bg-info-soft p-3 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]">
+                  <Info className="h-5 w-5 shrink-0 text-info md:mt-px" aria-hidden="true" />
+                  <p>
+                    แนะนำให้
+                    <button
+                      type="button"
+                      disabled={exporting || isOffline || exportStatus.exhausted}
+                      onClick={() => void handleExportData()}
+                      className="underline underline-offset-2 hover:opacity-80 disabled:no-underline disabled:opacity-100 cursor-pointer disabled:cursor-default"
+                    >
+                      ดาวน์โหลดข้อมูลของคุณก่อน
+                    </button>{" "}
+                    เพื่อความปลอดภัย ต้องเข้าสู่ระบบใหม่ภายใน {LIMITS.recentLoginForErasureMinutes}{" "}
+                    นาทีก่อนลบบัญชี
+                  </p>
+                </div>
+
+                {exportError ? (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]"
                   >
-                    ดาวน์โหลดข้อมูลของคุณก่อน
-                  </button>{" "}
-                  เพื่อความปลอดภัย ต้องเข้าสู่ระบบใหม่ภายใน {LIMITS.recentLoginForErasureMinutes}{" "}
-                  นาทีก่อนลบบัญชี
-                </p>
-              </div>
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <p>{exportError}</p>
+                  </div>
+                ) : null}
 
-              {exportError ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[20px] text-danger"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <p>{exportError}</p>
-                </div>
-              ) : null}
+                {deleteError ? (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[14px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]"
+                  >
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <p>{deleteError}</p>
+                  </div>
+                ) : null}
 
-              {deleteError ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[14px] leading-[20px] text-danger"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <p>{deleteError}</p>
-                </div>
-              ) : null}
-
-              <TextField
-                id={confirmInputId}
-                label={`พิมพ์ ${CONFIRM_PHRASE} เพื่อยืนยัน`}
-                placeholder={CONFIRM_PHRASE}
-                autoComplete="off"
-                spellCheck={false}
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                disabled={deleting}
-              />
-
-              <div className="flex flex-col gap-2 pt-1 md:flex-row-reverse md:items-center md:justify-start">
-                <Button
-                  variant="danger"
-                  size="lg"
-                  fullWidth
-                  loading={deleting}
-                  disabled={confirmText.trim() !== CONFIRM_PHRASE || isOffline}
-                  onClick={() => void handleDeleteSubmit()}
-                  className="md:w-auto"
-                >
-                  ลบบัญชีถาวร
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  fullWidth
+                <TextField
+                  id={confirmInputId}
+                  label={`พิมพ์ ${CONFIRM_PHRASE} เพื่อยืนยัน`}
+                  placeholder={CONFIRM_PHRASE}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
                   disabled={deleting}
-                  onClick={() => setDeleteOpen(false)}
-                  className="md:w-auto"
-                >
-                  ยกเลิก
-                </Button>
+                />
               </div>
+            </div>
+
+            {/* Actions: a fixed bar on mobile, right-aligned in the modal on desktop */}
+            <div className="flex shrink-0 flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] md:flex-row-reverse md:items-center md:justify-start md:gap-2.5 md:rounded-b-[20px] md:border-t-0 md:px-7 md:pt-0 md:pb-7">
+              {deleteActions}
             </div>
           </div>
         </div>
       ) : null}
-
       {/* Re-authentication sheet / dialog (Figma 6.7) */}
       <Sheet
         open={reauthOpen}
@@ -481,30 +480,29 @@ export function PrivacyClient({
         hideCloseButton
         headerDivider={false}
       >
-        <div className="flex flex-col items-center gap-4 pb-2 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-soft text-primary">
-            <Lock className="h-6 w-6" aria-hidden="true" />
+        <div className="flex flex-col items-center gap-3.5 px-2 pb-2 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <Lock className="h-[26px] w-[26px]" aria-hidden="true" />
           </div>
 
-          <div>
-            <h3 className="text-[20px] leading-[28px] font-bold text-text">
-              เข้าสู่ระบบอีกครั้งเพื่อยืนยัน
-            </h3>
-            <p className="mt-1.5 text-[14px] leading-[22px] text-text-muted md:text-[15px]">
-              เพื่อความปลอดภัย ต้องเข้าสู่ระบบภายใน {LIMITS.recentLoginForErasureMinutes}{" "}
-              นาทีก่อนลบบัญชี ใช้บัญชีเดิม
-            </p>
+          <h3 className="text-[20px] leading-[30px] font-semibold text-text">
+            เข้าสู่ระบบอีกครั้งเพื่อยืนยัน
+          </h3>
+          <p className="text-[15px] leading-[24px] text-text-muted">
+            เพื่อความปลอดภัย ต้องเข้าสู่ระบบภายใน {LIMITS.recentLoginForErasureMinutes}{" "}
+            นาทีก่อนลบบัญชี ใช้บัญชีเดิม
             {me.email ? (
-              <p className="mt-1 text-[15px] leading-[22px] font-medium text-text">
-                {maskedEmail}
-              </p>
+              <>
+                {" "}
+                <span className="whitespace-nowrap">{maskedEmail}</span>
+              </>
             ) : null}
-          </div>
+          </p>
 
           {reauthMismatch ? (
             <div
               role="alert"
-              className="w-full rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-left text-[13px] leading-[20px] text-danger"
+              className="w-full rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-left text-[13px] leading-[20px] text-danger md:text-[15px] md:leading-[22px]"
             >
               {accountErrorCopy("REAUTH_ACCOUNT_MISMATCH", { maskedEmail })}
             </div>
@@ -512,13 +510,9 @@ export function PrivacyClient({
 
           <GoogleSignInButton href={reauthHref} disabled={isOffline} />
 
-          <button
-            type="button"
-            onClick={() => setReauthOpen(false)}
-            className={buttonClasses({ variant: "ghost", size: "sm" })}
-          >
+          <Button variant="ghost" size="lg" fullWidth onClick={() => setReauthOpen(false)}>
             ยกเลิก
-          </button>
+          </Button>
         </div>
       </Sheet>
     </>
