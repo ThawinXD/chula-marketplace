@@ -193,7 +193,11 @@ export async function removeAdminItemAction(input: {
 export async function queryAdminItemsAction(
   query: AdminItemsQuery,
 ): Promise<AdminActionResult<{ items: AdminItemSummary[] }>> {
-  const parsed = AdminItemsQuerySchema.safeParse(query);
+  const parsed = AdminItemsQuerySchema.safeParse({
+    ...query,
+    // The schema reads URL text ("true"/"false"); the page passes the legal-hold filter as a boolean.
+    held: query.held === undefined ? undefined : String(query.held),
+  });
   if (!parsed.success) {
     return { ok: false, code: "VALIDATION_FAILED" };
   }

@@ -44,6 +44,7 @@ import {
   createAdminTakedownAction,
   decideAdminTakedownAction,
   queryAdminAccessLogsAction,
+  queryAdminItemsAction,
   removeAdminItemAction,
   restoreAdminItemAction,
 } from "./actions";
@@ -62,6 +63,24 @@ describe("admin actions", () => {
       callOrder.push("removeItem");
       return { ok: true };
     });
+  });
+
+  it("accepts the legal-hold filter as a boolean and sends it to the API", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "admin-sess");
+    apiMock.fetchMe.mockResolvedValue({ id: "admin-1", role: "ADMIN" });
+    apiMock.fetchAdminItems.mockResolvedValue({ items: [] });
+
+    for (const held of [true, false]) {
+      const res = await queryAdminItemsAction({ held });
+      expect(res).toEqual({ ok: true, data: { items: [] } });
+      expect(apiMock.fetchAdminItems).toHaveBeenLastCalledWith(
+        "admin-sess",
+        expect.objectContaining({ held }),
+        expect.anything(),
+      );
+    }
+    const underReview = await queryAdminItemsAction({ phase: "UNDER_REVIEW" });
+    expect(underReview.ok).toBe(true);
   });
 
   it("rejects guests and non-admin accounts with FORBIDDEN", async () => {
