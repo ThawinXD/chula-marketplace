@@ -129,6 +129,8 @@ On your laptop, `pnpm migrate` does the same against the local stack (see the ma
 
 `BACKUP_TAG=erasure` runs every 15 minutes. It backs up only if an account was erased since the newest snapshot, and it doesn't prune. If the server's disk died, a restore would only have the snapshots, and an erasure newer than all of them would be undone; this keeps that to the last 15 minutes or so. An erasure up to 5 minutes before the newest snapshot also counts, because it may have committed after that dump started.
 
+The `backup` service mounts a `restic_cache` volume (`/var/cache/restic`) holding both restic's metadata cache and a per-repository `last-backup-*` timestamp file. On idle `erasure` ticks, `backup.sh` checks Postgres against that local timestamp first so it makes zero B2 calls when no new erasure occurred; when a check must hit B2 (first run, missing stamp, or a newer erasure), it uses `restic snapshots --no-lock`.
+
 All three kinds count towards the same 21 days.
 
 * restic runs `pg_dump` itself and saves a snapshot only if the dump succeeds, so a half-finished dump never becomes the newest backup.

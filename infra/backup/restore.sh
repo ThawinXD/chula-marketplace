@@ -71,4 +71,5 @@ SQL
 } | psql_ --output=/dev/null      # query results only; errors and warnings still print
 
 echo "Restored snapshot $snapshot, keeping the erasures recorded since."
+rm -f "${BACKUP_STATE_DIR:-/var/cache/restic/state}"/last-backup-* 2>/dev/null || true
 echo "Next, before the API starts: run the reapply-erasures job (as app_owner), then rebuild the search index."

@@ -189,6 +189,53 @@ describe('backup.sh', () => {
     expect(all).toHaveLength(count + 1);
     expect(all.find((s) => Date.parse(s.time) === Math.max(...all.map((x) => Date.parse(x.time))))?.tags).toEqual(['erasure']);
   });
+
+  it('skips opening the repository on idle erasure checks using the local stamp, scoped per repository', async () => {
+    // Keep only an erasure older than the 5-minute safety margin, then take a backup to stamp now.
+    await sourceClient.query(`DELETE FROM erasures`);
+    await sourceClient.query(`INSERT INTO erasures (user_id, erased_at) VALUES ($1, NOW() - interval '10 minutes')`, [randomUUID()]);
+    expect((await backup()).exitCode).toBe(0);
+    const count = (await snapshots()).length;
+
+    // A broken password proves restic is never called when Postgres shows no newer erasure.
+    const idle = await backup({ BACKUP_TAG: 'erasure', RESTIC_PASSWORD_FILE: '/dev/null' });
+    expect(idle.exitCode, idle.output).toBe(0);
+    expect(idle.stdout).toContain('nothing to do');
+    expect(await snapshots()).toHaveLength(count);
+
+    // Another repository URL never reuses /repo's stamp file.
+    const otherRepo = await backup({ BACKUP_TAG: 'erasure', RESTIC_REPOSITORY: '/no-repository-here' });
+    expect(otherRepo.exitCode).toBe(1);
+    expect(otherRepo.stderr).toContain('restic init');
+  });
+
+  it('falls back to a read-only --no-lock lookup when the local stamp is missing and repopulates it', async () => {
+    expect((await run(tools, ['chmod', '-R', 'a+rX', '/repo'])).exitCode).toBe(0);
+    const stateDir = '/tmp/erasure-ro-state';
+    const cacheDir = '/tmp/erasure-ro-cache';
+    await run(tools, ['rm', '-rf', stateDir, cacheDir]);
+
+    // Running as postgres against a read-only /repo fails if restic tries to write a lock file.
+    const cold = await tools.exec(['backup.sh'], {
+      user: 'postgres',
+      env: { BACKUP_TAG: 'erasure', BACKUP_STATE_DIR: stateDir, RESTIC_CACHE_DIR: cacheDir },
+    });
+    expect(cold.exitCode, cold.output).toBe(0);
+    expect(cold.stdout).toContain('nothing to do');
+
+    // The fallback populated the local stamp, so the next check skips restic completely.
+    const warm = await tools.exec(['backup.sh'], {
+      user: 'postgres',
+      env: {
+        BACKUP_TAG: 'erasure',
+        BACKUP_STATE_DIR: stateDir,
+        RESTIC_CACHE_DIR: cacheDir,
+        RESTIC_PASSWORD_FILE: '/dev/null',
+      },
+    });
+    expect(warm.exitCode, warm.output).toBe(0);
+    expect(warm.stdout).toContain('nothing to do');
+  });
 });
 
 describe('restore.sh', () => {

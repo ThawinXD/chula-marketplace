@@ -213,7 +213,8 @@ expect_fail dc run --rm -T backup                                   # no reposit
 dc run --rm -T backup restic init
 dc run --rm -T backup
 dc run --rm -T -e BACKUP_TAG=pre-deploy backup
-dc run --rm -T -e BACKUP_TAG=erasure backup | grep 'nothing to do'
+dc run --rm -T backup bash -c 'test -n "$(ls -A /var/cache/restic/cache)" && test -n "$(ls -A /var/cache/restic/state)"'
+dc run --rm -T -e BACKUP_TAG=erasure -e RESTIC_PASSWORD_FILE=/dev/null backup | grep 'nothing to do'
 dc exec -T postgres psql -X -q -U app_owner -d marketplace -c "INSERT INTO erasures (user_id) VALUES (gen_random_uuid())"
 dc run --rm -T -e BACKUP_TAG=erasure backup | grep 'snapshot .* saved'
 dc run --rm -T backup restic snapshots --compact

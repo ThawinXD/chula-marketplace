@@ -128,8 +128,11 @@ services:
     env_file: .env.backup                   # PG_OWNER_URL, RESTIC_REPOSITORY, the backup bucket key
     environment:
       RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+      RESTIC_CACHE_DIR: /var/cache/restic/cache
+      BACKUP_STATE_DIR: /var/cache/restic/state
     volumes:
       - ./secrets/restic_password:/run/secrets/restic_password:ro
+      - restic_cache:/var/cache/restic
     depends_on:
       postgres: { condition: service_healthy }
     networks: [backend, edge]               # edge: the backup bucket is on the internet
@@ -158,3 +161,4 @@ volumes:
   garage_meta: {}
   garage_data: {}
   meili_data: {}
+  restic_cache: {}
