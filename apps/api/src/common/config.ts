@@ -61,8 +61,8 @@ export const ConfigSchema = z.object({
   MAX_ACTIVE_LISTINGS: z.coerce.number().int().min(1).max(50).default(5),
 
   // Policy versions (bumping forces users to re-acknowledge)
-  POLICY_TOS_VERSION: z.string().min(1).default('2026-12'),
-  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12-17'),
+  POLICY_TOS_VERSION: z.string().min(1).default('2026-12-19'),
+  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12-19'),
 
   // Garage (S3-compatible object storage)
   S3_INTERNAL_ENDPOINT: z.url(),

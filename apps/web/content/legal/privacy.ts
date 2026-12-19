@@ -3,8 +3,8 @@ import type { LegalContent } from "./terms";
 export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ประกาศความเป็นส่วนตัว",
-    versionLabel: "ฉบับที่ 2 · 17 ธ.ค. 2569",
-    versionLabelLong: "ฉบับที่ 2 · มีผลตั้งแต่วันที่ 17 ธันวาคม 2569",
+    versionLabel: "ฉบับที่ 3 · 19 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 3 · มีผลตั้งแต่วันที่ 19 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
       { icon: "user", text: "เราเก็บเท่าที่จำเป็น คือ ข้อมูลจากบัญชี Google ประกาศของคุณ และบันทึกการใช้งาน" },
@@ -66,7 +66,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "deletion",
         heading: "6. การลบข้อมูล",
         paragraphs: [
-          "เมื่อประกาศขายแล้ว ถูกลบ หรือพ้นช่วงผ่อนผัน 72 ชั่วโมง รูปสินค้าและช่องทางติดต่อของประกาศนั้นจะถูกลบถาวร เว้นแต่มีการระงับไว้เป็นหลักฐานตามกฎหมาย ข้อมูลประกาศที่เหลือถูกลบ 90 วันหลังประกาศสิ้นสุด",
+          "เมื่อประกาศขายแล้ว ถูกลบ หรือพ้นช่วงผ่อนผัน 72 ชั่วโมง รูปสินค้าและช่องทางติดต่อของประกาศนั้นจะถูกลบถาวร เว้นแต่มีการระงับไว้เป็นหลักฐานตามกฎหมาย ข้อมูลประกาศที่เหลือถูกลบ 90 วันหลังประกาศสิ้นสุด ถ้ามีการแชร์ลิงก์ประกาศไปแล้ว แอปที่แชร์ เช่น LINE หรือ Facebook อาจเก็บรูปตัวอย่างลิงก์ไว้เอง เราลบได้เฉพาะสำเนาบนระบบของเรา",
           "ประกาศที่ขายแล้ว เราเก็บชื่อ ราคา และวันที่ขาย เป็นประวัติการขายในบัญชีของคุณ เห็นได้เฉพาะคุณ และเก็บไว้จนกว่าคุณจะลบเอง ที่หน้าประกาศของฉัน หรือลบบัญชี",
           "เมื่อคุณลบบัญชี ข้อมูลส่วนตัว รูปโปรไฟล์ ช่องทางติดต่อ ประวัติการขาย และประกาศที่แสดงอยู่จะถูกลบ ส่วนบันทึกการใช้งานจะคงไว้ตามระยะเวลาที่กฎหมายกำหนดและข้อมูลสำรองจะหมดอายุตามรอบภายใน 30 วัน",
         ],
@@ -117,8 +117,8 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   },
   en: {
     title: "Privacy Notice",
-    versionLabel: "Version 2 · 17 Dec 2026",
-    versionLabelLong: "Version 2 · Effective 17 December 2026",
+    versionLabel: "Version 3 · 19 Dec 2026",
+    versionLabelLong: "Version 3 · Effective 19 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
       { icon: "user", text: "We collect only what is necessary: Google account identity, your listings, and required access logs." },
@@ -170,7 +170,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "deletion",
         heading: "6. Data Deletion",
         paragraphs: [
-          "Ended listings have their photos and contact links permanently deleted unless under a legal hold; the rest of the listing is deleted 90 days after it ends.",
+          "Ended listings have their photos and contact links permanently deleted unless under a legal hold; the rest of the listing is deleted 90 days after it ends. If a listing link was shared, the app it was shared in (such as LINE or Facebook) may keep its own copy of the preview image; we can delete only the copies on our systems.",
           "For listings you marked sold, we keep the title, price and sold date as your sales history. Only you can see it, and it stays until you delete it on My listings or delete your account.",
           "Account deletion removes personal profile fields, uploaded avatars, your sales history, and active listings immediately; backups age out within 30 days.",
         ],

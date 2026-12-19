@@ -67,18 +67,21 @@ describe("format helpers", () => {
       priceThb: 350,
       categoryName: "เครื่องใช้ไฟฟ้า",
       dormName: "ตึกจำปา",
+      coverImage: "",
     });
     const v2 = computeOgCardVersion({
       title: "พัดลม",
       priceThb: 350,
       categoryName: "เครื่องใช้ไฟฟ้า",
       dormName: "ตึกจำปา",
+      coverImage: "",
     });
     const v3 = computeOgCardVersion({
       title: "พัดลม",
       priceThb: 300,
       categoryName: "เครื่องใช้ไฟฟ้า",
       dormName: "ตึกจำปา",
+      coverImage: "",
     });
     expect(v1).toMatch(/^[0-9a-f]{8}$/);
     expect(v1).toBe(v2);

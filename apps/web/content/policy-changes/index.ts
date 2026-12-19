@@ -15,6 +15,24 @@ export interface PolicyChangeSummary {
 }
 
 export const POLICY_CHANGES_BY_VERSION: Readonly<Record<string, PolicyChangeSummary>> = {
+  "2026-12-19": {
+    version: "2026-12-19",
+    dateLabel: "19 ธ.ค. 2569",
+    changes: [
+      {
+        title: "ลิงก์ประกาศที่แชร์แสดงรูปสินค้า",
+        description: "เมื่อแชร์ลิงก์ใน LINE หรือ Facebook ตัวอย่างลิงก์จะแสดงรูปแรกของประกาศพร้อมชื่อและราคา",
+        icon: "share",
+        tone: "info",
+      },
+      {
+        title: "แอปที่แชร์อาจเก็บรูปตัวอย่างไว้เอง",
+        description: "เมื่อประกาศสิ้นสุด เราลบรูปบนระบบของเรา แต่ลบสำเนาที่แอปอื่นเก็บจากลิงก์ที่แชร์ไปแล้วไม่ได้",
+        icon: "shield",
+        tone: "primary",
+      },
+    ],
+  },
   "2026-12-17": {
     version: "2026-12-17",
     dateLabel: "17 ธ.ค. 2569",

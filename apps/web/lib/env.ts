@@ -6,6 +6,12 @@ const BooleanFlagSchema = z
   .optional()
   .transform((v) => v?.toLowerCase() === "true");
 
+/** On unless set to "false" (a kill switch that defaults to on). */
+const DefaultOnFlagSchema = z
+  .string()
+  .optional()
+  .transform((v) => v?.trim().toLowerCase() !== "false");
+
 const ServerEnvSchema = z.object({
   API_BASE_URL: z
     .string()
@@ -20,7 +26,8 @@ const ServerEnvSchema = z.object({
   OAUTH_COOKIE_SECRET: z.string().optional().default(""),
   AUTH_REQUIRE_CHULA: BooleanFlagSchema,
   CHULA_HD: z.string().optional().default("student.chula.ac.th"),
-  OG_USE_PRODUCT_PHOTO: BooleanFlagSchema,
+  // Link previews show the listing's cover photo on a generated card; "false" returns to the text-only card.
+  OG_USE_PRODUCT_PHOTO: DefaultOnFlagSchema,
   MAINTENANCE_BANNER: z
     .string()
     .optional()

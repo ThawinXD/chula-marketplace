@@ -46,8 +46,8 @@ export interface LegalContent {
 export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ข้อกำหนดการใช้งาน",
-    versionLabel: "ฉบับที่ 1 · 4 ธ.ค. 2569",
-    versionLabelLong: "ฉบับที่ 1 · มีผลตั้งแต่วันที่ 4 ธันวาคม 2569",
+    versionLabel: "ฉบับที่ 2 · 19 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 2 · มีผลตั้งแต่วันที่ 19 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
       { icon: "info", text: "ตลาดหอเป็นเพียงพื้นที่ลงประกาศซื้อขายของมือสองสำหรับนิสิตหอพักจุฬาฯ เราไม่รับชำระเงินและไม่เป็นตัวกลางในการซื้อขาย" },
@@ -86,7 +86,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
         heading: "4. กติกาการลงประกาศ",
         paragraphs: [
           "ผู้ขายสามารถลงประกาศที่แสดงอยู่พร้อมกันได้ไม่เกินจำนวนที่ระบบกำหนดซึ่งแสดงไว้ที่หน้าลงขาย หากมีการปรับลดจำนวนสูงสุด ประกาศที่แสดงอยู่แล้วจะไม่ถูกปิดโดยอัตโนมัติ",
-          "แต่ละประกาศแสดงผล 14 วัน เมื่อหมดอายุจะมีช่วงผ่อนผัน 72 ชั่วโมงสำหรับต่ออายุ หากไม่ต่ออายุ รูปภาพและช่องทางติดต่อของประกาศจะถูกลบถาวร",
+          "แต่ละประกาศแสดงผล 14 วัน เมื่อหมดอายุจะมีช่วงผ่อนผัน 72 ชั่วโมงสำหรับต่ออายุ หากไม่ต่ออายุ รูปภาพและช่องทางติดต่อของประกาศจะถูกลบถาวร ถ้ามีการแชร์ลิงก์ประกาศไปแล้ว แอปที่แชร์ เช่น LINE หรือ Facebook อาจเก็บรูปตัวอย่างลิงก์ไว้เอง เราลบได้เฉพาะสำเนาบนระบบของเรา",
         ],
       },
       {
@@ -174,8 +174,8 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
   },
   en: {
     title: "Terms of Service",
-    versionLabel: "Version 1 · 4 Dec 2026",
-    versionLabelLong: "Version 1 · Effective 4 December 2026",
+    versionLabel: "Version 2 · 19 Dec 2026",
+    versionLabelLong: "Version 2 · Effective 19 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
       { icon: "info", text: "Talad Hor is a listing board for Chulalongkorn University dorm students. We do not process payments or act as an intermediary." },
@@ -213,7 +213,7 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
         heading: "4. Listing Rules",
         paragraphs: [
           "Each seller may have up to the active listing limit shown on the sell page. Lowering the limit never closes existing live listings.",
-          "Listings stay live for 14 days, followed by a 72-hour renewal grace period before photos and contact links are permanently deleted.",
+          "Listings stay live for 14 days, followed by a 72-hour renewal grace period before photos and contact links are permanently deleted. If a listing link was shared, the app it was shared in (such as LINE or Facebook) may keep its own copy of the preview image; we can delete only the copies on our systems.",
         ],
       },
       {

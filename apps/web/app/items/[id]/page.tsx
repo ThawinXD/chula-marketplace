@@ -60,12 +60,13 @@ export async function generateMetadata(props: PageProps<"/items/[id]">): Promise
     priceThb: item.priceThb,
     categoryName,
     dormName,
+    coverImage: env.OG_USE_PRODUCT_PHOTO
+      ? item.coverImageBaseUrl || item.images?.[0]?.baseUrl || ""
+      : "",
   });
 
-  const ogImageUrl =
-    env.OG_USE_PRODUCT_PHOTO && item.coverImageBaseUrl
-      ? `${item.coverImageBaseUrl}-full.webp`
-      : `/og/items/${item.id}?v=${cardVersion}`;
+  // Always the generated 1200x630 card, never the stored photo itself.
+  const ogImageUrl = `/og/items/${item.id}?v=${cardVersion}`;
 
   return {
     title: `${item.title} ${formatPriceThb(item.priceThb)}`,

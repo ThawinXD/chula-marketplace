@@ -118,7 +118,7 @@ describe("legal document on desktop", () => {
     render(<LegalDocument activeTab="terms" contentByLang={TERMS_CONTENT} />);
     const crumbs = screen.getByRole("navigation", { name: "ตำแหน่งหน้า" });
     expect(within(crumbs).getByRole("link", { name: "หน้าแรก" }).getAttribute("href")).toBe("/");
-    expect(screen.getByText("ฉบับที่ 1 · มีผลตั้งแต่วันที่ 4 ธันวาคม 2569")).toBeTruthy();
+    expect(screen.getByText("ฉบับที่ 2 · มีผลตั้งแต่วันที่ 19 ธันวาคม 2569")).toBeTruthy();
   });
 
   it("switches the document language", () => {

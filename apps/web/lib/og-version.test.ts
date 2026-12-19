@@ -7,6 +7,7 @@ describe("computeOgCardVersion", () => {
     priceThb: 350,
     categoryName: "เครื่องใช้ไฟฟ้า",
     dormName: "ตึกจำปี",
+    coverImage: "https://img.example.com/items/item-1/9b2f0c1e-0000-4000-8000-000000000001",
   };
 
   it("returns a deterministic 8-char lowercase hex token", () => {
@@ -17,7 +18,7 @@ describe("computeOgCardVersion", () => {
     expect(v1).toBe(v2);
   });
 
-  it("changes when title, priceThb, categoryName, or dormName changes", () => {
+  it("changes when title, priceThb, categoryName, dormName, or the cover photo changes", () => {
     const baseline = computeOgCardVersion(base);
 
     expect(
@@ -28,6 +29,14 @@ describe("computeOgCardVersion", () => {
     expect(computeOgCardVersion({ ...base, categoryName: "ของใช้ในห้อง" })).not.toBe(baseline);
     expect(computeOgCardVersion({ ...base, dormName: "ตึกชวนชม" })).not.toBe(baseline);
     expect(computeOgCardVersion({ ...base, dormName: "" })).not.toBe(baseline);
+    expect(
+      computeOgCardVersion({
+        ...base,
+        coverImage: "https://img.example.com/items/item-1/9b2f0c1e-0000-4000-8000-000000000002",
+      }),
+    ).not.toBe(baseline);
+    // Switching the photo card off (no cover in the card) also changes the version.
+    expect(computeOgCardVersion({ ...base, coverImage: "" })).not.toBe(baseline);
   });
 
   it("stays stable when unrendered fields like description or seller metadata differ", () => {
@@ -49,12 +58,14 @@ describe("computeOgCardVersion", () => {
       priceThb: itemA.priceThb,
       categoryName: itemA.categoryName,
       dormName: itemA.dormName,
+      coverImage: itemA.coverImage,
     });
     const versionB = computeOgCardVersion({
       title: itemB.title,
       priceThb: itemB.priceThb,
       categoryName: itemB.categoryName,
       dormName: itemB.dormName,
+      coverImage: itemB.coverImage,
     });
 
     expect(versionA).toBe(versionB);
@@ -71,12 +82,14 @@ describe("computeOgCardVersion", () => {
       priceThb: 100,
       categoryName: "CD",
       dormName: "EF",
+      coverImage: "",
     });
     const boundaryB = computeOgCardVersion({
       title: "A",
       priceThb: 100,
       categoryName: "BCD",
       dormName: "EF",
+      coverImage: "",
     });
     expect(boundaryA).not.toBe(boundaryB);
   });
