@@ -50,7 +50,7 @@ type PendingAvatarState =
   | null;
 
 type ProfileFieldErrors = Partial<
-  Record<"customName" | "line" | "instagram" | "facebook", string>
+  Record<"customName" | "dormBuildingId" | "line" | "instagram" | "facebook", string>
 >;
 
 function SellerPreviewCard({
@@ -420,12 +420,33 @@ export function ProfileForm({
           }
           if (updateRes.fields) {
             const mapped: ProfileFieldErrors = {};
-            if (updateRes.fields.customName) mapped.customName = customNameErrorCopy("CONTACT_INFO", customName);
-            if (updateRes.fields["defaultContactLinks.line"]) mapped.line = SELL_FIELD_COPY.line;
-            if (updateRes.fields["defaultContactLinks.instagram"])
+            if (updateRes.fields.customName) {
+              mapped.customName = customNameErrorCopy(
+                updateRes.fields.customName === "LENGTH" ? "LENGTH" : "CONTACT_INFO",
+                customName,
+              );
+            }
+            if (updateRes.fields.defaultDormBuildingId) {
+              mapped.dormBuildingId = SELL_FIELD_COPY.dormBuildingId;
+            }
+            if (
+              updateRes.fields["defaultContactLinks.line"] ||
+              updateRes.fields["contactLinks.line"]
+            ) {
+              mapped.line = SELL_FIELD_COPY.line;
+            }
+            if (
+              updateRes.fields["defaultContactLinks.instagram"] ||
+              updateRes.fields["contactLinks.instagram"]
+            ) {
               mapped.instagram = SELL_FIELD_COPY.instagram;
-            if (updateRes.fields["defaultContactLinks.facebook"])
+            }
+            if (
+              updateRes.fields["defaultContactLinks.facebook"] ||
+              updateRes.fields["contactLinks.facebook"]
+            ) {
               mapped.facebook = SELL_FIELD_COPY.facebook;
+            }
             setFieldErrors(mapped);
           }
           setBannerError(profileErrorCopy(updateRes.code, updateRes.retryAfterSec));
@@ -606,9 +627,13 @@ export function ProfileForm({
                 label="หอพักของฉัน (ไม่บังคับ)"
                 placeholder="ไม่ระบุตึก"
                 value={defaultDormId}
-                onChange={setDefaultDormId}
+                onChange={(val) => {
+                  setDefaultDormId(val);
+                  setFieldErrors((prev) => ({ ...prev, dormBuildingId: undefined }));
+                }}
                 options={dormOptions}
                 helperText="เลือกหอให้อัตโนมัติตอนลงขาย เปลี่ยนได้ในแต่ละประกาศ"
+                error={fieldErrors.dormBuildingId}
                 sheetTitle="เลือกหอพักเริ่มต้น"
               />
             </section>

@@ -136,12 +136,12 @@ function AvatarCropperModal({
     1,
     Math.round(stageWidth * (isDesktop ? CIRCLE_RATIO_DESKTOP : CIRCLE_RATIO_MOBILE)),
   );
-  useOverlayLock(true, true, onCancel, panelRef);
   const [loaded, setLoaded] = useState<LoadedBitmapState | null>(null);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [encoding, setEncoding] = useState(false);
+  useOverlayLock(true, !encoding, onCancel, panelRef);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const dragOriginRef = useRef<{ pointerId: number; startX: number; startY: number; origX: number; origY: number } | null>(null);
 
@@ -414,11 +414,12 @@ function AvatarCropperModal({
             </h2>
             <button
               type="button"
+              disabled={encoding}
               onClick={onCancel}
               aria-label="ปิด"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <X className="h-[22px] w-[22px]" />
+              <X className="h-[22px] w-[22px]" aria-hidden="true" />
             </button>
           </div>
 
@@ -483,8 +484,9 @@ function AvatarCropperModal({
       <div className="grid grid-cols-[1fr_auto_1fr] items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
         <button
           type="button"
+          disabled={encoding}
           onClick={onCancel}
-          className="justify-self-start text-[15px] leading-[24px] text-white cursor-pointer"
+          className="justify-self-start text-[15px] leading-[24px] text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           ยกเลิก
         </button>

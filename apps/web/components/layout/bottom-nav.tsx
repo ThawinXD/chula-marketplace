@@ -56,8 +56,9 @@ function BottomNavItems({ active }: { active: NavKey | null }) {
           <Link
             key={item.key}
             href={item.href}
+            aria-current={isActive ? "page" : undefined}
             className={[
-              "flex flex-col items-center justify-center gap-0.5 py-1 transition-colors",
+              "flex flex-col items-center justify-center gap-0.5 py-1 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
               colorClass,
             ].join(" ")}
           >

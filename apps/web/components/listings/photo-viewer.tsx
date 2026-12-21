@@ -88,7 +88,7 @@ export function PhotoViewer({
           type="button"
           onClick={onClose}
           aria-label="ปิด"
-          className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/15 transition-colors hover:bg-white/25 md:h-12 md:w-12"
+          className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/15 transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:h-12 md:w-12"
         >
           <X className="h-6 w-6" aria-hidden="true" />
         </button>
@@ -151,7 +151,7 @@ export function PhotoViewer({
               type="button"
               onClick={() => go(-1)}
               aria-label="รูปก่อนหน้า"
-              className="absolute left-10 top-1/2 hidden h-[52px] w-[52px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/15 transition-colors hover:bg-white/25 md:inline-flex"
+              className="absolute left-10 top-1/2 hidden h-[52px] w-[52px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/15 transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:inline-flex"
             >
               <ChevronLeft className="h-6 w-6" aria-hidden="true" />
             </button>
@@ -159,7 +159,7 @@ export function PhotoViewer({
               type="button"
               onClick={() => go(1)}
               aria-label="รูปถัดไป"
-              className="absolute right-10 top-1/2 hidden h-[52px] w-[52px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/15 transition-colors hover:bg-white/25 md:inline-flex"
+              className="absolute right-10 top-1/2 hidden h-[52px] w-[52px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/15 transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:inline-flex"
             >
               <ChevronRight className="h-6 w-6" aria-hidden="true" />
             </button>
@@ -188,7 +188,7 @@ export function PhotoViewer({
                   aria-label={`ดูรูปที่ ${i + 1}`}
                   aria-current={i === index ? "true" : undefined}
                   className={[
-                    "relative h-[72px] w-[96px] cursor-pointer overflow-hidden rounded-[10px] border-2 transition-opacity",
+                    "relative h-[72px] w-[96px] cursor-pointer overflow-hidden rounded-[10px] border-2 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
                     i === index ? "border-white" : "border-transparent opacity-55 hover:opacity-90",
                   ].join(" ")}
                 >

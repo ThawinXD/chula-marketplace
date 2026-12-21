@@ -62,7 +62,12 @@ export async function updateProfileAction(
 ): Promise<ProfileActionResult> {
   const parsed = ProfileUpdateRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, code: "VALIDATION_FAILED" };
+    const fields: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const path = issue.path.join(".") || "_root";
+      if (!fields[path]) fields[path] = issue.message;
+    }
+    return { ok: false, code: "VALIDATION_FAILED", fields };
   }
 
   const token = await getSessionToken();

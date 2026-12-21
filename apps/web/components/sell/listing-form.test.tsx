@@ -381,4 +381,135 @@ describe("ListingForm (edit)", () => {
     fireEvent.change(titleInput, { target: { value: "" } });
     expect(sessionStorage.getItem("draft:sell")).toBeNull();
   });
+
+  it("restores cleared fields, deleted existing images, and reordered uploaded images in edit mode", async () => {
+    const multiImageItem: SellerItem = {
+      ...existingItem,
+      description: "รายละเอียดเดิม",
+      tags: ["พัดลม", "ของหอ"],
+      contactLinks: { line: "nat.champa", instagram: "nat.ig" },
+      images: [
+        { id: "img-1", baseUrl: "http://img.localhost/items/x/img-1", width: 800, height: 800 },
+        { id: "img-2", baseUrl: "http://img.localhost/items/x/img-2", width: 800, height: 800 },
+      ],
+    };
+    const newUploadId = "33333333-3333-4333-8333-333333333333";
+
+    sessionStorage.setItem(
+      `draft:edit:${multiImageItem.id}`,
+      JSON.stringify({
+        userId: "u1",
+        title: multiImageItem.title,
+        description: "",
+        priceText: String(multiImageItem.priceThb),
+        categoryId: String(multiImageItem.categoryId),
+        dormBuildingId: "",
+        tags: [],
+        contactLinks: { line: "", instagram: "nat.ig", facebook: "" },
+        uploadIds: [newUploadId],
+        editImages: [
+          { kind: "upload", id: newUploadId },
+          { kind: "existing", id: "img-2" },
+        ],
+        updatedAt: Date.now(),
+      }),
+    );
+
+    editListingMock.mockResolvedValueOnce({
+      ok: true,
+      item: { ...multiImageItem, description: "", dormBuildingId: null, tags: [] },
+    });
+
+    const { container } = render(
+      <ListingForm
+        mode="edit"
+        userId="u1"
+        meta={meta}
+        profile={profile}
+        initialQuota={{ live: 3, max: 5 }}
+        existingItem={multiImageItem}
+        nowIso={NOW}
+      />,
+    );
+
+    expect((screen.getByLabelText("รายละเอียด") as HTMLTextAreaElement).value).toBe("");
+    expect((screen.getByLabelText("LINE ID") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Instagram") as HTMLInputElement).value).toBe("nat.ig");
+    expect(screen.queryByText("#พัดลม")).toBeNull();
+    expect(screen.getAllByTestId("photo-tile")).toHaveLength(2);
+
+    await act(async () => {
+      submit(container);
+    });
+
+    expect(editListingMock).toHaveBeenCalledWith(
+      multiImageItem.id,
+      expect.objectContaining({
+        description: "",
+        dormBuildingId: null,
+        tags: [],
+        contactLinks: { instagram: "nat.ig" },
+        images: [{ uploadId: newUploadId }, { imageId: "img-2" }],
+      }),
+    );
+  });
+
+  it("clears edit draft when reverted to match existingItem and preserves draft when all text cleared", () => {
+    const { unmount } = renderEdit();
+    const titleInput = screen.getByLabelText("ชื่อสินค้า");
+
+    fireEvent.change(titleInput, { target: { value: "ชื่อใหม่" } });
+    expect(sessionStorage.getItem(`draft:edit:${existingItem.id}`)).not.toBeNull();
+
+    // Clearing title in edit mode must keep the draft because it differs from existingItem.
+    fireEvent.change(titleInput, { target: { value: "" } });
+    expect(sessionStorage.getItem(`draft:edit:${existingItem.id}`)).not.toBeNull();
+
+    // Reverting title back to existingItem clears the edit draft.
+    fireEvent.change(titleInput, { target: { value: existingItem.title } });
+    expect(sessionStorage.getItem(`draft:edit:${existingItem.id}`)).toBeNull();
+    unmount();
+  });
+
+  it("maps nested validation field paths, unmapped server validation banner, and edit IMAGE_INVALID fallback", async () => {
+    editListingMock.mockResolvedValueOnce({
+      ok: false,
+      code: "VALIDATION_FAILED",
+      fields: {
+        "tags.0": "INVALID_TAG",
+        "images.0.uploadId": "BAD_UPLOAD",
+        dormBuildingId: "UNKNOWN_DORM_BUILDING",
+      },
+    });
+    const first = renderEdit();
+    await act(async () => {
+      submit(first.container);
+    });
+    expect(screen.getByText(/แท็กยาวได้ไม่เกิน/)).toBeTruthy();
+    expect(screen.getByText(/ใส่รูปอย่างน้อย/)).toBeTruthy();
+    expect(screen.getByText("ตึกที่เลือกไม่ถูกต้องหรือไม่มีในระบบ")).toBeTruthy();
+    first.unmount();
+
+    editListingMock.mockResolvedValueOnce({
+      ok: false,
+      code: "VALIDATION_FAILED",
+      fields: { _root: "At least one field must be provided" },
+    });
+    const second = renderEdit();
+    await act(async () => {
+      submit(second.container);
+    });
+    expect(screen.getByText("ข้อมูลบางช่องไม่ถูกต้อง กรุณาตรวจสอบก่อนบันทึก")).toBeTruthy();
+    second.unmount();
+
+    editListingMock.mockResolvedValueOnce({
+      ok: false,
+      code: "IMAGE_INVALID",
+    });
+    const third = renderEdit();
+    await act(async () => {
+      submit(third.container);
+    });
+    expect(screen.getByText("รูปนี้ใช้ไม่ได้ เลือกไฟล์ JPEG หรือ PNG")).toBeTruthy();
+  });
 });

@@ -100,4 +100,15 @@ describe("profile actions", () => {
     expect(deletedCookies).toContain(SESSION_COOKIE_NAME);
     expect(deletedCookies).toContain(SIGNED_IN_HINT_COOKIE_NAME);
   });
+
+  it("returns field errors when updateProfileAction fails schema validation", async () => {
+    const res = await updateProfileAction({
+      defaultDormBuildingId: -1,
+    });
+    expect(res).toMatchObject({
+      ok: false,
+      code: "VALIDATION_FAILED",
+      fields: expect.objectContaining({ defaultDormBuildingId: expect.any(String) }),
+    });
+  });
 });

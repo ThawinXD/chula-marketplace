@@ -106,6 +106,7 @@ export const SELL_FIELD_COPY = {
   title: `ชื่อสินค้าต้องมี ${LIMITS.titleChars.min}–${LIMITS.titleChars.max} ตัวอักษร`,
   priceThb: `ใส่ราคาเป็นตัวเลข 0–${LIMITS.priceThb.max.toLocaleString("th-TH")} บาท ใส่ 0 ถ้าให้ฟรี`,
   categoryId: "กรุณาเลือกหมวดหมู่",
+  dormBuildingId: "ตึกที่เลือกไม่ถูกต้องหรือไม่มีในระบบ",
   description: `รายละเอียดยาวได้ไม่เกิน ${LIMITS.descriptionMaxChars.toLocaleString("th-TH")} ตัวอักษร`,
   tags: `แท็กยาวได้ไม่เกิน ${LIMITS.tagMaxChars} ตัวอักษร ใส่ได้ ${LIMITS.tagsPerListing} แท็ก`,
   contactLinks: "ใส่ช่องทางติดต่ออย่างน้อย 1 ช่องทาง",
@@ -189,6 +190,10 @@ export function sellBannerErrorCopy(
     }
     case "INVALID_STATE":
       return "ประกาศนี้เปลี่ยนสถานะไปแล้ว รีเฟรชเพื่อดูสถานะล่าสุด";
+    case "VALIDATION_FAILED":
+      return options?.isEdit
+        ? "ข้อมูลบางช่องไม่ถูกต้อง กรุณาตรวจสอบก่อนบันทึก"
+        : "ข้อมูลบางช่องไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง";
     case "POLICY_ACK_REQUIRED":
       return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนดำเนินการต่อ";
     case "OFFLINE":

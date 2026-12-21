@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetOverlayStackForTest } from "@/components/ui/dialog";
 import { meFixture, metaFixture } from "./account-test-fixtures";
 import { PrivacyClient } from "./privacy-client";
 
@@ -22,7 +23,10 @@ vi.mock("@/app/me/privacy/actions", () => ({
 }));
 
 describe("PrivacyClient", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    resetOverlayStackForTest();
+  });
 
   it("shows the download button without an icon and the downloads-left line", () => {
     render(
@@ -45,6 +49,23 @@ describe("PrivacyClient", () => {
     const confirm = screen.getByRole("button", { name: "ลบบัญชีถาวร" });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
     expect(dialog.textContent).toContain("สิ่งที่ต้องเก็บไว้ตามกฎหมาย");
+  });
+
+  it("closes nested reauth Sheet first on Escape and preserves body scroll lock until delete modal closes", () => {
+    render(<PrivacyClient me={meFixture()} meta={metaFixture()} reauthMismatch />);
+
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(screen.getByRole("dialog", { name: "ลบบัญชีถาวร?" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "เข้าสู่ระบบอีกครั้งเพื่อยืนยัน" })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "เข้าสู่ระบบอีกครั้งเพื่อยืนยัน" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "ลบบัญชีถาวร?" })).toBeTruthy();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "ลบบัญชีถาวร?" })).toBeNull();
+    expect(document.body.style.overflow).toBe("");
   });
 });
 

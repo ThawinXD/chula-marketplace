@@ -73,7 +73,10 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-[52px] w-full max-w-[1292px] items-center justify-between gap-4 px-4 md:h-[73px] md:px-6">
-        <Link href="/" className="inline-flex shrink-0 items-center gap-2">
+        <Link
+          href="/"
+          className="inline-flex shrink-0 items-center gap-2 rounded-[8px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
           <BrandMark size={32} />
           <span className="whitespace-nowrap text-[20px] leading-[30px] font-semibold text-text">ตลาดหอ</span>
         </Link>
@@ -112,9 +115,9 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
                 type="button"
                 onClick={handleClearQuery}
                 aria-label="ล้างคำค้นหา"
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-text-subtle hover:bg-black/5 hover:text-text cursor-pointer"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-text-subtle hover:bg-black/5 hover:text-text cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             ) : null}
           </div>

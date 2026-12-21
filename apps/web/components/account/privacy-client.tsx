@@ -20,11 +20,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { deleteAccountAction, updateEmailPreferencesAction } from "@/app/me/privacy/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Button } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/dialog";
+import { Sheet, useOverlayLock } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
@@ -45,6 +45,20 @@ function parseFilenameFromHeader(header: string | null): string | null {
   return match?.[1] ?? null;
 }
 
+/** Child-mounted overlay registration so JSX sibling order determines stack order. */
+function DeleteOverlayLock({
+  dismissible,
+  onClose,
+  panelRef,
+}: {
+  dismissible: boolean;
+  onClose: () => void;
+  panelRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  useOverlayLock(true, dismissible, onClose, panelRef);
+  return null;
+}
+
 export function PrivacyClient({
   me,
   meta,
@@ -63,6 +77,7 @@ export function PrivacyClient({
   const expirySwitchId = useId();
   const moderationSwitchId = useId();
   const deleteTitleId = useId();
+  const deletePanelRef = useRef<HTMLDivElement>(null);
 
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -91,21 +106,7 @@ export function PrivacyClient({
   const policySummary = getPolicyChanges(policyVersion);
   const reauthHref = "/api/auth/google/start?reauth=1";
 
-  useEffect(() => {
-    if (!deleteOpen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !deleting && !reauthOpen) {
-        setDeleteOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [deleteOpen, deleting, reauthOpen]);
+  const closeDelete = () => setDeleteOpen(false);
 
   async function handleExportData() {
     if (exporting) return;
@@ -238,7 +239,6 @@ export function PrivacyClient({
   const cardTitleClass = "text-[15px] leading-[24px] font-medium";
   const cardTextClass =
     "text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]";
-  const closeDelete = () => setDeleteOpen(false);
 
   const deleteActions = (
     <>
@@ -424,7 +424,9 @@ export function PrivacyClient({
       {/* Delete account: a full page on mobile, a centred modal on desktop */}
       {deleteOpen ? (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-bg md:items-center md:justify-center md:bg-scrim md:p-4"
+          ref={deletePanelRef}
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex flex-col bg-bg focus:outline-none md:items-center md:justify-center md:bg-scrim md:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby={deleteTitleId}
@@ -434,6 +436,11 @@ export function PrivacyClient({
             }
           }}
         >
+          <DeleteOverlayLock
+            dismissible={!deleting}
+            onClose={closeDelete}
+            panelRef={deletePanelRef}
+          />
           {/* Mobile app bar */}
           <div className="shrink-0 border-b border-border bg-surface pt-[env(safe-area-inset-top)] md:hidden">
             <div className="flex h-14 items-center gap-1 px-2">
@@ -442,9 +449,9 @@ export function PrivacyClient({
                 disabled={deleting}
                 onClick={closeDelete}
                 aria-label="ย้อนกลับ"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <ChevronLeft className="h-6 w-6" />
+                <ChevronLeft className="h-6 w-6" aria-hidden="true" />
               </button>
               <p className="flex-1 truncate text-[17px] leading-[26px] font-semibold text-text">
                 ลบบัญชี
@@ -452,7 +459,9 @@ export function PrivacyClient({
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col md:w-full md:max-w-[520px] md:flex-none md:rounded-[20px] md:bg-surface md:shadow-xl">
+          <div
+            className="flex min-h-0 flex-1 flex-col md:w-full md:max-w-[520px] md:flex-none md:rounded-[20px] md:bg-surface md:shadow-xl"
+          >
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:max-h-[calc(90dvh-104px)] md:px-7 md:pt-7 md:pb-4">
               <div className="flex flex-col gap-4">
                 <div className="flex h-14 w-14 items-center justify-center rounded-full bg-danger-soft text-danger">
@@ -565,6 +574,7 @@ export function PrivacyClient({
       <Sheet
         open={reauthOpen}
         onClose={() => setReauthOpen(false)}
+        ariaLabel="เข้าสู่ระบบอีกครั้งเพื่อยืนยัน"
         hideCloseButton
         headerDivider={false}
       >

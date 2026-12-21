@@ -145,7 +145,14 @@ export function AdminTakedownsClient({
         setRecordOpen(false);
         return;
       }
-      if (res.code === "VALIDATION_FAILED" && res.details?.field === "reference") {
+      const fieldMap =
+        res.details?.fields && typeof res.details.fields === "object"
+          ? (res.details.fields as Record<string, unknown>)
+          : undefined;
+      if (
+        res.code === "VALIDATION_FAILED" &&
+        (res.details?.field === "reference" || Boolean(fieldMap?.reference))
+      ) {
         setDialogError(adminErrorCopy("VALIDATION_FAILED", "takedown_reference"));
         return;
       }

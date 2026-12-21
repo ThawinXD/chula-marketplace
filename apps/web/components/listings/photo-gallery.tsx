@@ -89,17 +89,17 @@ export function PhotoGallery({
               type="button"
               onClick={prev}
               aria-label="รูปก่อนหน้า"
-              className="absolute left-4 top-1/2 -translate-y-1/2 hidden md:inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
+              className="absolute left-4 top-1/2 -translate-y-1/2 hidden md:inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={next}
               aria-label="รูปถัดไป"
-              className="absolute right-4 top-1/2 -translate-y-1/2 hidden md:inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer"
+              className="absolute right-4 top-1/2 -translate-y-1/2 hidden md:inline-flex h-11 w-11 items-center justify-center rounded-full bg-surface/95 text-text shadow-md hover:bg-surface cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <ChevronRight className="h-5 w-5" />
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>
             <span className="absolute bottom-3 right-3 rounded-full bg-text/85 px-2.5 py-0.5 text-[12px] leading-[16px] font-medium text-on-primary md:bottom-4 md:right-4 md:rounded-[12px] md:px-3 md:py-1 md:text-[15px] md:leading-[20px]">
               <span className="md:hidden">
@@ -123,7 +123,7 @@ export function PhotoGallery({
               aria-label={`ดูรูปที่ ${i + 1}`}
               aria-current={i === index ? "true" : undefined}
               className={[
-                "relative h-[90px] w-[120px] shrink-0 overflow-hidden rounded-[10px] border-2 transition-colors cursor-pointer",
+                "relative h-[90px] w-[120px] shrink-0 overflow-hidden rounded-[10px] border-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                 i === index ? "border-primary" : "border-transparent opacity-75 hover:opacity-100",
               ].join(" ")}
             >

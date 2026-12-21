@@ -51,6 +51,7 @@ import {
   saveListingDraft,
   sellDraftKey,
   type ListingDraft,
+  type ListingDraftImageEntry,
 } from "@/lib/draft-storage";
 import { clearHeaderProfile } from "@/lib/header-profile";
 import { formatRelativeThaiTime, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
@@ -78,6 +79,7 @@ type FieldErrorMap = Partial<
     | "title"
     | "priceThb"
     | "categoryId"
+    | "dormBuildingId"
     | "description"
     | "tags"
     | "contactLinks"
@@ -136,12 +138,45 @@ function ListingFormInner({
   // Initial form state (hydrating from sessionStorage draft on client mount without effect setState)
   const [tiles, setTiles] = useState<PhotoTile[]>(() => {
     if (mode === "edit" && existingItem) {
-      return existingItem.images.map((img) => ({
+      if (initialDraft?.editImages) {
+        const existingById = new Map(existingItem.images.map((img) => [img.id, img]));
+        return initialDraft.editImages.flatMap<PhotoTile>((entry) => {
+          if (entry.kind === "existing") {
+            const img = existingById.get(entry.id);
+            return img
+              ? [{ kind: "existing", localId: img.id, imageId: img.id, baseUrl: img.baseUrl }]
+              : [];
+          }
+          return [
+            {
+              kind: "upload",
+              localId: entry.id,
+              previewUrl: null,
+              status: "done",
+              progress: 100,
+              uploadId: entry.id,
+            },
+          ];
+        });
+      }
+      const existingTiles: PhotoTile[] = existingItem.images.map((img) => ({
         kind: "existing",
         localId: img.id,
         imageId: img.id,
         baseUrl: img.baseUrl,
       }));
+      if (initialDraft && initialDraft.uploadIds.length > 0) {
+        const uploadedTiles: PhotoTile[] = initialDraft.uploadIds.map((uploadId) => ({
+          kind: "upload",
+          localId: uploadId,
+          previewUrl: null,
+          status: "done",
+          progress: 100,
+          uploadId,
+        }));
+        return [...existingTiles, ...uploadedTiles];
+      }
+      return existingTiles;
     }
     if (mode === "create" && initialDraft && initialDraft.uploadIds.length > 0) {
       return initialDraft.uploadIds.map((uploadId) => ({
@@ -155,12 +190,22 @@ function ListingFormInner({
     }
     return [];
   });
-  const [title, setTitle] = useState(initialDraft?.title || existingItem?.title || "");
+  const [title, setTitle] = useState(
+    initialDraft !== null ? initialDraft.title : existingItem?.title ?? "",
+  );
   const [priceText, setPriceText] = useState(
-    initialDraft?.priceText || (existingItem ? String(existingItem.priceThb) : ""),
+    initialDraft !== null
+      ? initialDraft.priceText
+      : existingItem
+        ? String(existingItem.priceThb)
+        : "",
   );
   const [categoryId, setCategoryId] = useState(
-    initialDraft?.categoryId || (existingItem ? String(existingItem.categoryId) : ""),
+    initialDraft !== null
+      ? initialDraft.categoryId
+      : existingItem
+        ? String(existingItem.categoryId)
+        : "",
   );
   const [dormBuildingId, setDormBuildingId] = useState(
     initialDraft !== null
@@ -172,35 +217,27 @@ function ListingFormInner({
           : "",
   );
   const [description, setDescription] = useState(
-    initialDraft?.description || existingItem?.description || "",
+    initialDraft !== null ? initialDraft.description : existingItem?.description ?? "",
   );
   const [tags, setTags] = useState<string[]>(
-    initialDraft && initialDraft.tags.length > 0
-      ? initialDraft.tags
-      : existingItem?.tags ?? [],
+    initialDraft !== null ? initialDraft.tags : existingItem?.tags ?? [],
   );
   const [customTag, setCustomTag] = useState("");
 
-  const hasDraftContacts = Boolean(
-    initialDraft?.contactLinks.line ||
-      initialDraft?.contactLinks.instagram ||
-      initialDraft?.contactLinks.facebook,
-  );
-
   const [line, setLine] = useState(
-    hasDraftContacts
-      ? initialDraft?.contactLinks.line ?? ""
+    initialDraft !== null
+      ? initialDraft.contactLinks.line
       : existingItem?.contactLinks?.line ?? (mode === "create" ? savedContacts?.line ?? "" : ""),
   );
   const [instagram, setInstagram] = useState(
-    hasDraftContacts
-      ? initialDraft?.contactLinks.instagram ?? ""
+    initialDraft !== null
+      ? initialDraft.contactLinks.instagram
       : existingItem?.contactLinks?.instagram ??
           (mode === "create" ? savedContacts?.instagram ?? "" : ""),
   );
   const [facebook, setFacebook] = useState(
-    hasDraftContacts
-      ? initialDraft?.contactLinks.facebook ?? ""
+    initialDraft !== null
+      ? initialDraft.contactLinks.facebook
       : existingItem?.contactLinks?.facebook ??
           (mode === "create" ? savedContacts?.facebook ?? "" : ""),
   );
@@ -230,15 +267,56 @@ function ListingFormInner({
       )
       .map((t) => t.uploadId as string);
 
-    const hasAnyInput =
-      title.trim() !== "" ||
-      description.trim() !== "" ||
-      priceText.trim() !== "" ||
-      tags.length > 0 ||
-      uploadedIds.length > 0;
-    if (!hasAnyInput) {
-      clearListingDraft(draftKey);
-      return;
+    const editImages =
+      mode === "edit"
+        ? tiles.flatMap<ListingDraftImageEntry>((t) => {
+            if (t.kind === "existing") return [{ kind: "existing", id: t.imageId }];
+            if (t.kind === "upload" && t.status === "done" && t.uploadId) {
+              return [{ kind: "upload", id: t.uploadId }];
+            }
+            return [];
+          })
+        : undefined;
+
+    if (mode === "edit" && existingItem) {
+      const baseDormId = existingItem.dormBuildingId ? String(existingItem.dormBuildingId) : "";
+      const imagesChanged =
+        (editImages?.length ?? 0) !== existingItem.images.length ||
+        Boolean(
+          editImages?.some(
+            (entry, index) =>
+              entry.kind !== "existing" || entry.id !== existingItem.images[index]?.id,
+          ),
+        );
+      const tagsChanged =
+        tags.length !== existingItem.tags.length ||
+        tags.some((t, index) => t !== existingItem.tags[index]);
+      const hasEditChanges =
+        imagesChanged ||
+        title !== existingItem.title ||
+        priceText !== String(existingItem.priceThb) ||
+        categoryId !== String(existingItem.categoryId) ||
+        dormBuildingId !== baseDormId ||
+        description !== existingItem.description ||
+        tagsChanged ||
+        line !== (existingItem.contactLinks?.line ?? "") ||
+        instagram !== (existingItem.contactLinks?.instagram ?? "") ||
+        facebook !== (existingItem.contactLinks?.facebook ?? "");
+      if (!hasEditChanges) {
+        clearListingDraft(draftKey);
+        return;
+      }
+    } else {
+      const hasAnyInput =
+        title.trim() !== "" ||
+        description.trim() !== "" ||
+        priceText.trim() !== "" ||
+        tags.length > 0 ||
+        uploadedIds.length > 0;
+      if (!hasAnyInput) {
+        clearListingDraft(draftKey);
+        return;
+      }
     }
 
     saveListingDraft(draftKey, {
@@ -251,10 +329,13 @@ function ListingFormInner({
       tags,
       contactLinks: { line, instagram, facebook },
       uploadIds: uploadedIds,
+      editImages,
       updatedAt: Date.now(),
     });
   }, [
     draftKey,
+    mode,
+    existingItem,
     userId,
     title,
     description,
@@ -376,6 +457,7 @@ function ListingFormInner({
       "title",
       "priceThb",
       "categoryId",
+      "dormBuildingId",
       "description",
       "tags",
       "contactLinks",
@@ -396,18 +478,36 @@ function ListingFormInner({
   function mapServerFieldErrors(fields: Record<string, string>): FieldErrorMap {
     const mapped: FieldErrorMap = {};
     for (const key of Object.keys(fields)) {
-      if (key === "uploadIds" || key === "images") mapped.images = SELL_FIELD_COPY.images;
-      else if (key === "title") mapped.title = SELL_FIELD_COPY.title;
-      else if (key === "priceThb") mapped.priceThb = SELL_FIELD_COPY.priceThb;
-      else if (key === "categoryId") mapped.categoryId = SELL_FIELD_COPY.categoryId;
-      else if (key === "description") mapped.description = SELL_FIELD_COPY.description;
-      else if (key === "tags") mapped.tags = SELL_FIELD_COPY.tags;
-      else if (key === "contactLinks") mapped.contactLinks = SELL_FIELD_COPY.contactLinks;
-      else if (key === "contactLinks.line") mapped.line = SELL_FIELD_COPY.line;
-      else if (key === "contactLinks.instagram") mapped.instagram = SELL_FIELD_COPY.instagram;
-      else if (key === "contactLinks.facebook") mapped.facebook = SELL_FIELD_COPY.facebook;
-      else if (key === "contactVisibilityAck")
+      if (
+        key === "uploadIds" ||
+        key.startsWith("uploadIds.") ||
+        key === "images" ||
+        key.startsWith("images.")
+      ) {
+        mapped.images = SELL_FIELD_COPY.images;
+      } else if (key === "title") {
+        mapped.title = SELL_FIELD_COPY.title;
+      } else if (key === "priceThb") {
+        mapped.priceThb = SELL_FIELD_COPY.priceThb;
+      } else if (key === "categoryId") {
+        mapped.categoryId = SELL_FIELD_COPY.categoryId;
+      } else if (key === "dormBuildingId") {
+        mapped.dormBuildingId = SELL_FIELD_COPY.dormBuildingId;
+      } else if (key === "description") {
+        mapped.description = SELL_FIELD_COPY.description;
+      } else if (key === "tags" || key.startsWith("tags.")) {
+        mapped.tags = SELL_FIELD_COPY.tags;
+      } else if (key === "contactLinks") {
+        mapped.contactLinks = SELL_FIELD_COPY.contactLinks;
+      } else if (key === "contactLinks.line") {
+        mapped.line = SELL_FIELD_COPY.line;
+      } else if (key === "contactLinks.instagram") {
+        mapped.instagram = SELL_FIELD_COPY.instagram;
+      } else if (key === "contactLinks.facebook") {
+        mapped.facebook = SELL_FIELD_COPY.facebook;
+      } else if (key === "contactVisibilityAck") {
         mapped.contactVisibilityAck = SELL_FIELD_COPY.contactVisibilityAck;
+      }
     }
     return mapped;
   }
@@ -572,10 +672,14 @@ function ListingFormInner({
           }
           return;
         }
-        if (res.code === "VALIDATION_FAILED" && res.fields) {
-          const mapped = mapServerFieldErrors(res.fields);
+        if (res.code === "VALIDATION_FAILED") {
+          const mapped = res.fields ? mapServerFieldErrors(res.fields) : {};
           setFieldErrors(mapped);
-          scrollToFirstError(mapped);
+          if (Object.keys(mapped).length > 0) {
+            scrollToFirstError(mapped);
+          } else {
+            setBannerError(sellBannerErrorCopy("VALIDATION_FAILED"));
+          }
           return;
         }
         setBannerError(
@@ -641,13 +745,20 @@ function ListingFormInner({
             );
             setFieldErrors({ images: msg });
             scrollToFirstError({ images: msg });
+          } else {
+            setFieldErrors({ images: PHOTO_UPLOAD_COPY.unsupportedFormat });
+            scrollToFirstError({ images: PHOTO_UPLOAD_COPY.unsupportedFormat });
           }
           return;
         }
-        if (res.code === "VALIDATION_FAILED" && res.fields) {
-          const mapped = mapServerFieldErrors(res.fields);
+        if (res.code === "VALIDATION_FAILED") {
+          const mapped = res.fields ? mapServerFieldErrors(res.fields) : {};
           setFieldErrors(mapped);
-          scrollToFirstError(mapped);
+          if (Object.keys(mapped).length > 0) {
+            scrollToFirstError(mapped);
+          } else {
+            setBannerError(sellBannerErrorCopy("VALIDATION_FAILED", { isEdit: true }));
+          }
           return;
         }
         setBannerError(
@@ -848,7 +959,10 @@ function ListingFormInner({
             <section id="field-images" className={SECTION_CLASS}>
               <PhotoUploader
                 tiles={tiles}
-                onChange={setTiles}
+                onChange={(action) => {
+                  setTiles(action);
+                  setFieldErrors((prev) => (prev.images ? { ...prev, images: undefined } : prev));
+                }}
                 error={fieldErrors.images}
                 disabled={submitting || isOffline}
                 onSessionExpired={() => setSessionExpiredOpen(true)}
@@ -923,7 +1037,7 @@ function ListingFormInner({
                   />
                 </div>
 
-                <div className="flex min-w-0 flex-col gap-1.5">
+                <div id="field-dormBuildingId" className="flex min-w-0 flex-col gap-1.5">
                   <Select
                     id="input-dorm"
                     label="ตึก (ไม่บังคับ)"
@@ -932,8 +1046,12 @@ function ListingFormInner({
                     sheetSubtitle="ไม่บังคับ"
                     flatSheet
                     value={dormBuildingId}
-                    onChange={setDormBuildingId}
+                    onChange={(val) => {
+                      setDormBuildingId(val);
+                      setFieldErrors((prev) => ({ ...prev, dormBuildingId: undefined }));
+                    }}
                     options={dormOptions}
+                    error={fieldErrors.dormBuildingId}
                     disabled={submitting}
                   />
                   {dormFromProfile ? (
@@ -999,7 +1117,10 @@ function ListingFormInner({
                         <span>#{tag}</span>
                         <button
                           type="button"
-                          onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
+                          onClick={() => {
+                            setTags((prev) => prev.filter((t) => t !== tag));
+                            setFieldErrors((prev) => ({ ...prev, tags: undefined }));
+                          }}
                           disabled={submitting}
                           aria-label={`ลบแท็ก ${tag}`}
                           className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-primary/10 cursor-pointer"

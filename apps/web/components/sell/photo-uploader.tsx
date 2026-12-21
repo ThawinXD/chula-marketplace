@@ -603,7 +603,7 @@ export function PhotoUploader({
                     onClick={() => handleMakeCover(tile.localId)}
                     title="ตั้งเป็นรูปหลัก"
                     aria-label={`ตั้งรูปที่ ${index + 1} เป็นรูปหลัก`}
-                    className="absolute bottom-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-text hover:text-primary cursor-pointer md:bottom-2 md:right-2 md:h-7 md:w-7"
+                    className="absolute bottom-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-text hover:text-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:bottom-2 md:right-2 md:h-7 md:w-7"
                   >
                     <Star className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -614,14 +614,21 @@ export function PhotoUploader({
                     type="button"
                     onClick={() => handleRemove(tile)}
                     aria-label={`ลบรูปที่ ${index + 1}`}
-                    className="absolute right-1.5 top-1.5 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-text hover:text-danger cursor-pointer md:right-2 md:top-2 md:h-7 md:w-7"
+                    className="absolute right-1.5 top-1.5 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-text hover:text-danger cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:right-2 md:top-2 md:h-7 md:w-7"
                   >
-                    <X className="h-3.5 w-3.5 md:h-4 md:w-4" />
+                    <X className="h-3.5 w-3.5 md:h-4 md:w-4" aria-hidden="true" />
                   </button>
                 ) : null}
 
                 {isBusy && tile.kind === "upload" ? (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-text/55 px-2 text-on-primary">
+                  <div
+                    role="progressbar"
+                    aria-label={`กำลังอัปโหลดรูปที่ ${index + 1}`}
+                    aria-valuenow={tile.progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-text/55 px-2 text-on-primary"
+                  >
                     <span className="text-[12px] font-medium md:text-[15px] md:leading-[22px]">
                       {tile.status === "preparing" ? "กำลังย่อรูป…" : `${tile.progress}%`}
                     </span>
@@ -638,7 +645,8 @@ export function PhotoUploader({
                   <button
                     type="button"
                     onClick={() => handleRetry(tile)}
-                    className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-danger/85 p-2 text-center text-on-primary cursor-pointer"
+                    aria-describedby={tile.errorMessage ? `photo-err-${tile.localId}` : undefined}
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-danger/85 p-2 text-center text-on-primary cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
                   >
                     <RefreshCw className="h-5 w-5" aria-hidden="true" />
                     <span className="text-[12px] font-semibold md:text-[15px] md:leading-[22px]">
@@ -649,7 +657,11 @@ export function PhotoUploader({
               </div>
 
               {isFailed && tile.kind === "upload" && tile.errorMessage ? (
-                <p role="alert" className="text-[11px] leading-[15px] text-danger md:text-[15px] md:leading-[22px]">
+                <p
+                  id={`photo-err-${tile.localId}`}
+                  role="alert"
+                  className="text-[11px] leading-[15px] text-danger md:text-[15px] md:leading-[22px]"
+                >
                   {tile.errorMessage}
                 </p>
               ) : null}
@@ -662,7 +674,7 @@ export function PhotoUploader({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className={[
-              "flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-[12px] border border-dashed bg-surface text-text-muted transition-colors hover:border-primary hover:text-primary cursor-pointer md:gap-1.5 md:bg-surface-muted",
+              "flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-[12px] border border-dashed bg-surface text-text-muted transition-colors hover:border-primary hover:text-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:gap-1.5 md:bg-surface-muted",
               fileDragOver
                 ? "border-primary text-primary"
                 : error

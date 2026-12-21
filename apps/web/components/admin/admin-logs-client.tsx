@@ -278,31 +278,44 @@ export function AdminLogsClient({
                   const device = row.userAgent ? parseSessionDevice(row.userAgent).label : "—";
                   const expanded = expandedId === row.id;
                   const hasExtraMetadata = Object.keys(row.metadata ?? {}).length > 0;
+                  const detailRowId = `access-log-detail-${row.id}`;
+                  const eventText = `${evLabel ? `${evLabel} · ` : ""}${row.eventType}`;
 
                   return (
                     <Fragment key={row.id}>
-                      <tr
-                        onClick={() =>
-                          hasExtraMetadata && setExpandedId((prev) => (prev === row.id ? null : row.id))
-                        }
-                        className={[
-                          "transition-colors",
-                          hasExtraMetadata ? "cursor-pointer hover:bg-surface-muted/50" : "",
-                        ].join(" ")}
-                      >
+                      <tr className={hasExtraMetadata ? "transition-colors hover:bg-surface-muted/50" : "transition-colors"}>
                         <td className="px-5 py-[11px] whitespace-nowrap text-text">
                           {formatThaiShortDateTime(row.createdAt)}
                         </td>
                         <td className="px-3 py-[11px] wrap-anywhere text-text">
-                          {evLabel ? `${evLabel} · ` : ""}
-                          {row.eventType}
+                          {hasExtraMetadata ? (
+                            <button
+                              type="button"
+                              aria-expanded={expanded}
+                              aria-controls={detailRowId}
+                              onClick={() =>
+                                setExpandedId((prev) => (prev === row.id ? null : row.id))
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-[6px] text-left wrap-anywhere text-text hover:text-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            >
+                              <ChevronRight
+                                className={[
+                                  "h-4 w-4 shrink-0 text-text-muted transition-transform",
+                                  expanded ? "rotate-90" : "",
+                                ].join(" ")}
+                                aria-hidden="true"
+                              />
+                              <span>{eventText}</span>
+                            </button>
+                          ) : (
+                            eventText
+                          )}
                         </td>
                         <td className="px-3 py-[11px] whitespace-nowrap">
                           {row.actorId ? (
                             <Link
                               href={`/admin/users?q=${encodeURIComponent(row.actorId)}&user=${encodeURIComponent(row.actorId)}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-text underline-offset-2 hover:text-primary hover:underline"
+                              className="rounded-[4px] text-text underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                               title={row.actorId}
                             >
                               {shortHexId(row.actorId)}
@@ -326,7 +339,7 @@ export function AdminLogsClient({
                         <td className="px-5 py-[11px] whitespace-nowrap text-text">{device}</td>
                       </tr>
                       {expanded ? (
-                        <tr className="bg-bg">
+                        <tr id={detailRowId} className="bg-bg">
                           <td colSpan={6} className="px-5 py-2.5">
                             <pre className="overflow-x-auto font-mono text-[15px] leading-[22px] text-text-muted">
                               {JSON.stringify(row.metadata, null, 2)}

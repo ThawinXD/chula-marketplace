@@ -79,6 +79,8 @@ export function Select({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
         setOpen(false);
         triggerRef.current?.focus();
       }
@@ -90,6 +92,13 @@ export function Select({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open, isMobile]);
+
+  useEffect(() => {
+    if (!open || isMobile || activeIndex < 0) return;
+    document.getElementById(`${listboxId}-opt-${activeIndex}`)?.scrollIntoView?.({
+      block: "nearest",
+    });
+  }, [open, isMobile, activeIndex, listboxId]);
 
   const selectedOption = options.find((opt) => opt.value === value) ?? null;
 
@@ -212,7 +221,7 @@ export function Select({
                   </span>
                 ) : null}
               </span>
-              {isSelected ? <Check className="h-5 w-5 shrink-0 text-primary" /> : null}
+              {isSelected ? <Check className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" /> : null}
             </button>
           </li>
         );

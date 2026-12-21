@@ -86,7 +86,7 @@ export function AdminListRow({
       onClick={onClick}
       aria-current={selected ? "true" : undefined}
       className={[
-        "flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left transition-colors",
+        "flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
         selected ? "bg-primary-soft" : "hover:bg-surface-muted/60",
       ].join(" ")}
     >
@@ -136,7 +136,7 @@ export function AdminSearchBox({
           type="button"
           aria-label="ล้างคำค้นหา"
           onClick={onClear}
-          className="absolute top-1/2 right-2.5 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-border/60"
+          className="absolute top-1/2 right-2.5 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-border/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           {clearIcon}
         </button>

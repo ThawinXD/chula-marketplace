@@ -91,6 +91,7 @@ describe("ReportFlow", () => {
     const user = userEvent.setup();
     mocks.submitReportAction.mockResolvedValue({ ok: true });
     const { onMarkedReported } = renderFlow();
+    expect(screen.getByRole("dialog", { name: "รายงานประกาศ" })).toBeTruthy();
 
     for (const label of [
       "หลอกลวง / มิจฉาชีพ",

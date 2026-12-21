@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { fetchMyItem, isApiError } from "@/lib/api-client";
 import { requireAuth } from "@/lib/auth";
 import { getSafeMeta } from "@/lib/cached-data";
+import { myListingsHrefForPhase } from "@/lib/seller-tab";
 
 export const metadata: Metadata = {
   title: "แก้ไขประกาศ",
@@ -38,9 +39,9 @@ async function EditListingContent({
     throw error;
   }
 
-  // Only LIVE listings may be edited; expired ones must be renewed first
+  // Only LIVE listings may be edited; send each non-live phase to its matching listings tab.
   if (item.phase !== "LIVE") {
-    redirect("/me/listings?tab=expired");
+    redirect(myListingsHrefForPhase(item.phase));
   }
 
   return (

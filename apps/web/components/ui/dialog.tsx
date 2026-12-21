@@ -19,10 +19,73 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+interface OverlayEntry {
+  id: symbol;
+  panelRef: RefObject<HTMLDivElement | null>;
+  isDismissible: () => boolean;
+  onClose: () => void;
+}
+
+const overlayStack: OverlayEntry[] = [];
+let savedBodyOverflow: string | null = null;
+let stackKeyListenerAttached = false;
+
+function handleOverlayStackKeyDown(e: KeyboardEvent) {
+  const top = overlayStack[overlayStack.length - 1];
+  if (!top) return;
+
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    if (top.isDismissible()) {
+      top.onClose();
+    }
+    return;
+  }
+
+  if (e.key === "Tab") {
+    const panel = top.panelRef.current;
+    if (!panel) return;
+    const focusables = getFocusableElements(panel);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      panel.focus({ preventScroll: true });
+      return;
+    }
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !panel.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !panel.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+}
+
+export function resetOverlayStackForTest(): void {
+  overlayStack.length = 0;
+  if (typeof document !== "undefined" && savedBodyOverflow !== null) {
+    document.body.style.overflow = savedBodyOverflow;
+  } else if (typeof document !== "undefined") {
+    document.body.style.overflow = "";
+  }
+  savedBodyOverflow = null;
+  if (typeof window !== "undefined" && stackKeyListenerAttached) {
+    window.removeEventListener("keydown", handleOverlayStackKeyDown);
+    stackKeyListenerAttached = false;
+  }
+}
+
 /**
- * Modal behaviour shared by the dialogs and the photo viewer: locks page scroll, focuses the
- * panel's first focusable element, closes on Escape (when dismissible), keeps Tab inside the
- * panel, and returns focus to whatever had it before.
+ * Modal behaviour shared by the dialogs and the photo viewer: manages a single
+ * overlay stack so page scroll remains locked across nested/out-of-order closes,
+ * handles Escape and Tab trapping strictly for the topmost overlay, and restores
+ * focus safely on close.
  */
 export function useOverlayLock(
   open: boolean,
@@ -42,52 +105,75 @@ export function useOverlayLock(
     if (!open) return;
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+
+    if (overlayStack.length === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      if (!stackKeyListenerAttached) {
+        window.addEventListener("keydown", handleOverlayStackKeyDown);
+        stackKeyListenerAttached = true;
+      }
+    }
+
+    const entryId = Symbol("overlay");
+    const entry: OverlayEntry = {
+      id: entryId,
+      panelRef,
+      isDismissible: () => dismissibleRef.current,
+      onClose: () => onCloseRef.current(),
+    };
 
     const panel = panelRef.current;
-    if (panel && !panel.contains(document.activeElement)) {
+    // React commits child effects before parent effects; keep an ancestor overlay below any already-mounted descendant.
+    const descendantIdx = panel
+      ? overlayStack.findIndex(
+          (existing) =>
+            existing.panelRef.current !== null && panel.contains(existing.panelRef.current),
+        )
+      : -1;
+    if (descendantIdx >= 0) {
+      overlayStack.splice(descendantIdx, 0, entry);
+    } else {
+      overlayStack.push(entry);
+    }
+
+    const isTop = overlayStack[overlayStack.length - 1]?.id === entryId;
+    if (isTop && panel && !panel.contains(document.activeElement)) {
       const focusables = getFocusableElements(panel);
       (focusables[0] ?? panel).focus({ preventScroll: true });
     }
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (dismissibleRef.current) {
-          e.stopPropagation();
-          onCloseRef.current();
+    return () => {
+      const idx = overlayStack.findIndex((entry) => entry.id === entryId);
+      if (idx >= 0) {
+        overlayStack.splice(idx, 1);
+      }
+
+      if (overlayStack.length === 0) {
+        document.body.style.overflow = savedBodyOverflow ?? "";
+        savedBodyOverflow = null;
+        if (stackKeyListenerAttached) {
+          window.removeEventListener("keydown", handleOverlayStackKeyDown);
+          stackKeyListenerAttached = false;
+        }
+        if (previouslyFocused && previouslyFocused.isConnected) {
+          previouslyFocused.focus({ preventScroll: true });
         }
         return;
       }
 
-      if (e.key === "Tab" && panelRef.current) {
-        const focusables = getFocusableElements(panelRef.current);
-        if (focusables.length === 0) {
-          e.preventDefault();
-          panelRef.current.focus({ preventScroll: true });
-          return;
-        }
-        const first = focusables[0]!;
-        const last = focusables[focusables.length - 1]!;
-        const active = document.activeElement;
-        if (e.shiftKey) {
-          if (active === first || !panelRef.current.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (active === last || !panelRef.current.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-      if (previouslyFocused && previouslyFocused.isConnected) {
+      const top = overlayStack[overlayStack.length - 1];
+      const topPanel = top?.panelRef.current;
+      if (
+        topPanel &&
+        previouslyFocused &&
+        previouslyFocused.isConnected &&
+        topPanel.contains(previouslyFocused)
+      ) {
         previouslyFocused.focus({ preventScroll: true });
+      } else if (topPanel && !topPanel.contains(document.activeElement)) {
+        const focusables = getFocusableElements(topPanel);
+        (focusables[0] ?? topPanel).focus({ preventScroll: true });
       }
     };
   }, [open, panelRef]);
@@ -97,6 +183,7 @@ export interface DialogProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  ariaLabel?: string;
   /** A line under the title, read as the dialog's description. */
   subtitle?: string;
   titleSize?: "md" | "lg";
@@ -110,6 +197,7 @@ export function Dialog({
   open,
   onClose,
   title,
+  ariaLabel,
   subtitle,
   titleSize = "md",
   children,
@@ -129,6 +217,7 @@ export function Dialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
+      aria-label={!title ? ariaLabel : undefined}
       aria-describedby={title && subtitle ? subtitleId : undefined}
       onClick={(e) => {
         if (dismissible && e.target === e.currentTarget) onClose();
@@ -175,9 +264,9 @@ export function Dialog({
                 type="button"
                 onClick={onClose}
                 aria-label="ปิด"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             ) : null}
           </div>
@@ -192,6 +281,7 @@ export interface SheetProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  ariaLabel?: string;
   headerAction?: ReactNode;
   hideCloseButton?: boolean;
   headerDivider?: boolean;
@@ -209,6 +299,7 @@ export function Sheet({
   open,
   onClose,
   title,
+  ariaLabel,
   headerAction,
   hideCloseButton = false,
   headerDivider = true,
@@ -229,6 +320,7 @@ export function Sheet({
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
+      aria-label={!title ? ariaLabel : undefined}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -272,9 +364,9 @@ export function Sheet({
                   type="button"
                   onClick={onClose}
                   aria-label="ปิด"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
-                  <X className="h-5 w-5" />
+                  <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               ) : null}
             </div>

@@ -1,3 +1,7 @@
+export type ListingDraftImageEntry =
+  | { kind: "existing"; id: string }
+  | { kind: "upload"; id: string };
+
 export interface ListingDraft {
   userId: string;
   title: string;
@@ -12,6 +16,7 @@ export interface ListingDraft {
     facebook: string;
   };
   uploadIds: string[];
+  editImages?: ListingDraftImageEntry[];
   updatedAt: number;
 }
 
@@ -55,6 +60,15 @@ export function loadListingDraft(key: string, currentUserId: string): ListingDra
       uploadIds: Array.isArray(parsed.uploadIds)
         ? parsed.uploadIds.filter((id): id is string => typeof id === "string")
         : [],
+      editImages: Array.isArray(parsed.editImages)
+        ? parsed.editImages.filter(
+            (entry): entry is ListingDraftImageEntry =>
+              Boolean(entry) &&
+              typeof entry === "object" &&
+              (entry.kind === "existing" || entry.kind === "upload") &&
+              typeof entry.id === "string",
+          )
+        : undefined,
       updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : Date.now(),
     };
   } catch {

@@ -492,9 +492,9 @@ export function MobileSearchAndCategories({
               }
             }}
             aria-label="ล้างคำค้นหา"
-            className="text-text-subtle hover:text-text cursor-pointer"
+            className="text-text-subtle hover:text-text cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-full"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         ) : null}
       </div>
@@ -664,7 +664,7 @@ export function DesktopFilterSidebar({
             <Link
               href={isOffline ? "/" : buildFilterHref({ ...filters, category: undefined, page: 1 })}
               className={[
-                "flex min-h-[40px] items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors",
+                "flex min-h-[40px] items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                 !filters.category
                   ? "bg-primary-soft font-medium text-primary"
                   : "text-text hover:bg-surface-muted",
@@ -695,7 +695,7 @@ export function DesktopFilterSidebar({
                       : buildFilterHref({ ...filters, category: cat.slug, page: 1 })
                   }
                   className={[
-                    "flex min-h-[40px] items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors",
+                    "flex min-h-[40px] items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                     active
                       ? "bg-primary-soft font-medium text-primary"
                       : "text-text hover:bg-surface-muted",
@@ -739,7 +739,7 @@ export function DesktopFilterSidebar({
               <Link
                 href={buildFilterHref({ ...filters, dorm: undefined, page: 1 })}
                 className={[
-                  "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors",
+                  "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                   !filters.dorm
                     ? "bg-primary-soft font-medium text-primary"
                     : "text-text hover:bg-surface-muted",
@@ -771,7 +771,7 @@ export function DesktopFilterSidebar({
                       page: 1,
                     })}
                     className={[
-                      "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors",
+                      "flex min-h-[40px] items-center rounded-[8px] px-3 py-2 text-[15px] leading-[24px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                       active
                         ? "bg-primary-soft font-medium text-primary"
                         : "text-text hover:bg-surface-muted",
@@ -905,6 +905,7 @@ export function BrowseToolbarControls({
 }) {
   const router = useRouter();
   const { isOffline } = useSiteStatus();
+  const sortListboxId = useId();
   const [filterOpen, setFilterOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -933,6 +934,8 @@ export function BrowseToolbarControls({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
         setSortOpen(false);
         sortTriggerRef.current?.focus();
       }
@@ -1003,6 +1006,7 @@ export function BrowseToolbarControls({
 
   const sortMenuList = (
     <ul
+      id={sortListboxId}
       role="listbox"
       aria-label="เรียงลำดับ"
       onKeyDown={handleSortListKeyDown}
@@ -1026,7 +1030,7 @@ export function BrowseToolbarControls({
               ].join(" ")}
             >
               <span>{SORT_LABELS[option]}</span>
-              {selected ? <Check className="h-5 w-5 text-primary" /> : null}
+              {selected ? <Check className="h-5 w-5 text-primary" aria-hidden="true" /> : null}
             </button>
           </li>
         );
@@ -1046,10 +1050,11 @@ export function BrowseToolbarControls({
           disabled={isOffline}
           aria-haspopup="listbox"
           aria-expanded={sortOpen}
+          aria-controls={!isMobile && sortOpen ? sortListboxId : undefined}
           onKeyDown={handleSortTriggerKeyDown}
           onClick={() => (sortOpen ? setSortOpen(false) : openSortMenu())}
           className={[
-            "inline-flex h-[34px] items-center gap-1.5 rounded-full border bg-surface px-[13px] text-[13px] leading-[18px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer md:h-[38px] md:text-[15px] md:leading-[22px]",
+            "inline-flex h-[34px] items-center gap-1.5 rounded-full border bg-surface px-[13px] text-[13px] leading-[18px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:h-[38px] md:text-[15px] md:leading-[22px]",
             sortOpen && !isMobile
               ? "border-primary text-primary"
               : "border-border text-text hover:bg-surface-muted",

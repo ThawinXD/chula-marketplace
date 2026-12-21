@@ -41,9 +41,9 @@ export function AppBar({ title, backHref, rightSlot, borderless = false }: AppBa
             type="button"
             onClick={handleBack}
             aria-label="ย้อนกลับ"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <ChevronLeft className="h-6 w-6" />
+            <ChevronLeft className="h-6 w-6" aria-hidden="true" />
           </button>
           {title ? (
             <h1 className="flex-1 truncate text-left text-[17px] leading-[26px] font-semibold text-text">

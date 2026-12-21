@@ -399,6 +399,7 @@ export function ReportFlow({
     <Sheet
       open={open}
       onClose={onClose}
+      ariaLabel="รายงานประกาศ"
       hideCloseButton
       headerDivider={false}
       footerDivider={false}
@@ -440,9 +441,9 @@ export function ReportFlow({
                 setErrorMessage(null);
               }}
               aria-label="ย้อนกลับไปเลือกเหตุผล"
-              className="-ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer"
+              className="-ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <ChevronLeft className="h-6 w-6" />
+              <ChevronLeft className="h-6 w-6" aria-hidden="true" />
             </button>
           ) : null}
           <div className="min-w-0">
@@ -458,9 +459,9 @@ export function ReportFlow({
           type="button"
           onClick={onClose}
           aria-label="ปิด"
-          className="-mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer"
+          className="-mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
-          <X className="h-6 w-6" />
+          <X className="h-6 w-6" aria-hidden="true" />
         </button>
       </div>
 
