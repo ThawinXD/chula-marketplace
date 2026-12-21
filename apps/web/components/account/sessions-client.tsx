@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { accountErrorCopy } from "@/lib/copy/errors";
 import { formatRelativeThaiTime, parseSessionDevice } from "@/lib/format";
 import { clearHeaderProfile } from "@/lib/header-profile";
+import { runSafeAction } from "@/lib/safe-action";
 
 export function SessionsClient({
   initialSessions,
@@ -60,7 +61,7 @@ export function SessionsClient({
     const device = parseSessionDevice(session.userAgent);
     setBusyId(session.id);
     setErrorMessage(null);
-    const res = await revokeSessionAction(session.id);
+    const res = await runSafeAction(() => revokeSessionAction(session.id));
     setBusyId(null);
 
     if (res.ok) {
@@ -86,7 +87,7 @@ export function SessionsClient({
 
     setRevokingAll(true);
     setErrorMessage(null);
-    const res = await revokeOtherSessionsAction();
+    const res = await runSafeAction(() => revokeOtherSessionsAction());
     setRevokingAll(false);
     setConfirmAllOpen(false);
 

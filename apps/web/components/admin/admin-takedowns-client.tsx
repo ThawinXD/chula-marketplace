@@ -17,6 +17,8 @@ import {
   setAdminLegalHoldAction,
 } from "@/app/admin/actions";
 import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
+import { runSafeAction } from "@/lib/safe-action";
+import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
 import {
   AdminAuditFooterNote,
   AdminItemStatusBadge,
@@ -144,7 +146,7 @@ export function AdminTakedownsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await createAdminTakedownAction(body);
+      const res = await runSafeAction(() => createAdminTakedownAction(body));
       if (res.ok) {
         setRecordOpen(false);
         setSelectedId(res.data.id);
@@ -181,8 +183,11 @@ export function AdminTakedownsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await decideAdminTakedownAction(td.id, td.itemId, { decision: "REMOVE" });
+      const res = await runSafeAction(() =>
+        decideAdminTakedownAction(td.id, td.itemId, { decision: "REMOVE" }),
+      );
       if (res.ok) {
+        invalidateSearchSuggestions();
         setRemoveConfirmOpen(false);
         invalidateItem(td.itemId);
         showToast(`ลบประกาศตามคำขอ ${td.code} แล้ว`);
@@ -210,10 +215,12 @@ export function AdminTakedownsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await decideAdminTakedownAction(td.id, td.itemId, {
-        decision: "REJECT",
-        rejectReason,
-      });
+      const res = await runSafeAction(() =>
+        decideAdminTakedownAction(td.id, td.itemId, {
+          decision: "REJECT",
+          rejectReason,
+        }),
+      );
       if (res.ok) {
         setRejectOpen(false);
         showToast(`ปฏิเสธคำขอ ${td.code} แล้ว`);
@@ -244,7 +251,7 @@ export function AdminTakedownsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await setAdminLegalHoldAction(targetItemId, body);
+      const res = await runSafeAction(() => setAdminLegalHoldAction(targetItemId, body));
       if (res.ok) {
         setHoldOpen(false);
         setReleaseOpen(false);

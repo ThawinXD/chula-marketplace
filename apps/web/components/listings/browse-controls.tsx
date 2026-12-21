@@ -425,12 +425,22 @@ export function MobileSearchAndCategories({
 }) {
   const router = useRouter();
   const { isOffline, isSearchDegraded } = useSiteStatus();
+  const filtersKey = [
+    filters.q ?? "",
+    filters.category ?? "",
+    filters.dorm ?? "",
+    filters.tags?.join(",") ?? "",
+    filters.minPrice ?? "",
+    filters.maxPrice ?? "",
+    filters.sort ?? "",
+    filters.page ?? "",
+  ].join("|");
   const [query, setQuery] = useState(filters.q ?? "");
-  const [prevFilterQ, setPrevFilterQ] = useState(filters.q);
+  const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
   const [filterOpen, setFilterOpen] = useState(false);
 
-  if (prevFilterQ !== filters.q) {
-    setPrevFilterQ(filters.q);
+  if (prevFiltersKey !== filtersKey) {
+    setPrevFiltersKey(filtersKey);
     setQuery(filters.q ?? "");
   }
 

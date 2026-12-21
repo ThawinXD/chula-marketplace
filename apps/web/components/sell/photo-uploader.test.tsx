@@ -209,4 +209,23 @@ describe("PhotoUploader", () => {
       expect(onPolicyAckRequired).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("marks tile failed when requestUploadSlotsAction rejects instead of leaving it stuck uploading", async () => {
+    prepareImageMock.mockResolvedValue({
+      blob: new Blob(["img"], { type: "image/webp" }),
+      contentType: "image/webp",
+    });
+    requestUploadSlotsMock.mockRejectedValueOnce(new Error("RPC failed"));
+
+    const { container } = render(<Harness initial={[]} />);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+
+    fireEvent.change(input, {
+      target: { files: [new File(["c"], "c.jpg", { type: "image/jpeg" })] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("order").textContent).toContain(":failed");
+    });
+  });
 });

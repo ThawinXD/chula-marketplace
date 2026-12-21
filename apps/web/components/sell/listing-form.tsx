@@ -55,6 +55,8 @@ import {
 } from "@/lib/draft-storage";
 import { clearHeaderProfile } from "@/lib/header-profile";
 import { formatRelativeThaiTime, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
+import { ignoreActionRejection, isNextControlFlowError } from "@/lib/safe-action";
+import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
 import { LimitReachedCard } from "./limit-reached-card";
 import { ListingPreviewCard, type PreviewPhoto } from "./listing-preview-card";
 import { PhotoUploader, type PhotoTile } from "./photo-uploader";
@@ -626,6 +628,7 @@ function ListingFormInner({
         });
 
         if (res.ok) {
+          invalidateSearchSuggestions();
           clearListingDraft(draftKey);
           setPublishedNowIso(new Date().toISOString());
           setPublishedItem(res.item);
@@ -707,6 +710,7 @@ function ListingFormInner({
         });
 
         if (res.ok) {
+          invalidateSearchSuggestions();
           clearListingDraft(draftKey);
           showToast("บันทึกการแก้ไขแล้ว");
           router.push(`/items/${res.item.id}`);
@@ -768,6 +772,9 @@ function ListingFormInner({
           }),
         );
       }
+    } catch (err) {
+      if (isNextControlFlowError(err)) throw err;
+      setBannerError(sellBannerErrorCopy("OFFLINE", { isEdit: mode === "edit" }));
     } finally {
       setSubmitting(false);
     }
@@ -902,7 +909,7 @@ function ListingFormInner({
   function cancelEditing() {
     for (const tile of tiles) {
       if (tile.kind === "upload" && tile.uploadId) {
-        void discardUploadAction(tile.uploadId);
+        ignoreActionRejection(discardUploadAction(tile.uploadId));
       }
     }
     clearListingDraft(draftKey);

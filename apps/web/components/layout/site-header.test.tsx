@@ -1,9 +1,19 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetHeaderProfileTestState } from "@/lib/header-profile";
+import { StatusProvider } from "./status-provider";
+
+const navState = vi.hoisted(() => ({
+  pathname: "/",
+  search: "",
+  push: vi.fn(),
+  refresh: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: navState.push, refresh: navState.refresh }),
+  usePathname: () => navState.pathname,
+  useSearchParams: () => new URLSearchParams(navState.search),
 }));
 
 vi.mock("next/image", () => ({
@@ -29,6 +39,10 @@ describe("SiteHeader", () => {
 
   beforeEach(() => {
     resetHeaderProfileTestState();
+    navState.pathname = "/";
+    navState.search = "";
+    navState.push.mockReset();
+    navState.refresh.mockReset();
     vi.spyOn(document, "cookie", "get").mockReturnValue("");
   });
 
@@ -106,5 +120,36 @@ describe("SiteHeader", () => {
       expect(tokens).toContain("md:inline-flex");
       expect(tokens).not.toContain("inline-flex");
     }
+  });
+});
+
+describe("SiteHeader route sync and search-disabled display", () => {
+  afterEach(cleanup);
+
+  it("clears unsubmitted typed text on route navigation and clears displayed value when search is disabled", () => {
+    const { rerender } = render(<SiteHeader />);
+    const input = screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: "คำที่ยังไม่ได้ส่ง" } });
+    expect(input.value).toBe("คำที่ยังไม่ได้ส่ง");
+
+    navState.pathname = "/c/books";
+    navState.search = "";
+    rerender(<SiteHeader />);
+    expect((screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement).value).toBe("");
+
+    navState.pathname = "/search";
+    navState.search = "q=พัดลม";
+    rerender(<SiteHeader initialQuery="พัดลม" />);
+    expect((screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement).value).toBe("พัดลม");
+
+    rerender(
+      <StatusProvider maintenanceBanner="ปิดปรับปรุงชั่วคราว">
+        <SiteHeader initialQuery="พัดลม" />
+      </StatusProvider>,
+    );
+    const disabledInput = screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement;
+    expect(disabledInput.disabled).toBe(true);
+    expect(disabledInput.value).toBe("");
   });
 });

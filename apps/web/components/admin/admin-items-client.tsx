@@ -23,6 +23,8 @@ import {
   setAdminLegalHoldAction,
 } from "@/app/admin/actions";
 import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
+import { runSafeAction } from "@/lib/safe-action";
+import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
 import { AdminAuditFooterNote, AdminItemStatusBadge } from "@/components/admin/admin-badges";
 import {
   AdminLegalHoldDialog,
@@ -214,7 +216,7 @@ export function AdminItemsClient({
     }
     const seq = ++detailSeqRef.current;
     setLoadingDetail(true);
-    const res = await fetchAdminItemDetailAction(itemId);
+    const res = await runSafeAction(() => fetchAdminItemDetailAction(itemId));
     if (detailSeqRef.current !== seq) return;
     setLoadingDetail(false);
     if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/items")) {
@@ -236,11 +238,13 @@ export function AdminItemsClient({
     const seq = ++querySeqRef.current;
     replaceItemsUrl({ q: normalizedQ, phase: next.phase, held: next.held, item: preferId });
     startSearchTransition(async () => {
-      const res = await queryAdminItemsAction({
-        q: normalizedQ || undefined,
-        phase: next.phase,
-        held: next.held,
-      });
+      const res = await runSafeAction(() =>
+        queryAdminItemsAction({
+          q: normalizedQ || undefined,
+          phase: next.phase,
+          held: next.held,
+        }),
+      );
       if (querySeqRef.current !== seq) return;
       if (!res.ok) {
         if (handleAdminAuthFailure(router, res.code, "/admin/items")) {
@@ -328,7 +332,7 @@ export function AdminItemsClient({
     setDialogError(null);
     setBannerError(null);
     startMutateTransition(async () => {
-      const res = await setAdminLegalHoldAction(itemId, body);
+      const res = await runSafeAction(() => setAdminLegalHoldAction(itemId, body));
       if (res.ok) {
         setHoldOpen(false);
         setReleaseOpen(false);
@@ -368,15 +372,18 @@ export function AdminItemsClient({
     setDialogError(null);
     setBannerError(null);
     startMutateTransition(async () => {
-      const res = await removeAdminItemAction({
-        itemId: target.id,
-        sellerId: target.sellerId,
-        reason: payload.reason,
-        banSeller: payload.banSeller,
-        legalHold: payload.legalHold,
-        alreadyHeld: target.legalHold,
-      });
+      const res = await runSafeAction(() =>
+        removeAdminItemAction({
+          itemId: target.id,
+          sellerId: target.sellerId,
+          reason: payload.reason,
+          banSeller: payload.banSeller,
+          legalHold: payload.legalHold,
+          alreadyHeld: target.legalHold,
+        }),
+      );
       if (res.ok) {
+        invalidateSearchSuggestions();
         setRemoveOpen(false);
         showToast(
           payload.banSeller
@@ -406,8 +413,9 @@ export function AdminItemsClient({
     setDialogError(null);
     setBannerError(null);
     startMutateTransition(async () => {
-      const res = await restoreAdminItemAction(itemId);
+      const res = await runSafeAction(() => restoreAdminItemAction(itemId));
       if (res.ok) {
+        invalidateSearchSuggestions();
         setRestoreOpen(false);
         showToast("คืนสถานะประกาศแล้ว");
         refreshCurrent(itemId);
@@ -441,7 +449,7 @@ export function AdminItemsClient({
     if (!missingSellerDetail || !selectedSellerId) return;
     const sellerId = selectedSellerId;
     let cancelled = false;
-    fetchAdminUserDetailAction(sellerId).then((res) => {
+    void runSafeAction(() => fetchAdminUserDetailAction(sellerId)).then((res) => {
       if (cancelled) return;
       if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/items")) {
         return;

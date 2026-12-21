@@ -512,4 +512,17 @@ describe("ListingForm (edit)", () => {
     });
     expect(screen.getByText("รูปนี้ใช้ไม่ได้ เลือกไฟล์ JPEG หรือ PNG")).toBeTruthy();
   });
+
+  it("resets submitting state and renders offline banner if editListingAction rejects", async () => {
+    editListingMock.mockRejectedValueOnce(new Error("RPC failure"));
+    const { container } = renderEdit();
+
+    await act(async () => {
+      submit(container);
+    });
+
+    expect(screen.getByRole("alert").textContent).toContain("ระบบปิดปรับปรุงชั่วคราว");
+    const submitBtn = screen.getByRole("button", { name: "บันทึกการแก้ไข" }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(false);
+  });
 });

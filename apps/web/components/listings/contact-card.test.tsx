@@ -1,10 +1,12 @@
 import { RATE_LIMITS } from "@chula-marketplace/shared";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetHeaderProfileTestState } from "@/lib/header-profile";
+import { endListingAction } from "@/app/me/listings/actions";
+import { myListingsErrorCopy } from "@/lib/copy/errors";
+import { clearHeaderProfile, resetHeaderProfileTestState } from "@/lib/header-profile";
 import { ContactCard, formatContactDisplay } from "./contact-card";
-import { ItemViewerProvider } from "./item-viewer-context";
+import { ItemViewerProvider, ReportDesktopButton } from "./item-viewer-context";
 
 const routerPushMock = vi.fn();
 
@@ -345,5 +347,48 @@ describe("ContactCard inside ItemViewerProvider", () => {
     await waitFor(() => {
       expect(screen.getByRole("link", { name: "ลงชื่อเข้าใช้ด้วย Google" })).toBeTruthy();
     });
+  });
+
+  it("clears owner actions/contacts immediately on logout and recovers cleanly if endListingAction rejects", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    vi.mocked(endListingAction).mockRejectedValueOnce(new Error("RPC error"));
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      jsonResponse({ state: "OWNER", links: { line: "owner_line" } }),
+    ) as unknown as typeof fetch;
+
+    render(
+      <ItemViewerProvider itemId="item-owner-1">
+        <ReportDesktopButton />
+        <ContactCard itemId="item-owner-1" />
+      </ItemViewerProvider>,
+    );
+
+    const soldButtons = await screen.findAllByRole("button", { name: "ขายแล้ว" });
+    expect(screen.queryByRole("button", { name: "รายงาน" })).toBeNull();
+
+    await user.click(soldButtons[0]!);
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: "ขายแล้ว" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getAllByRole("alert")[0]!.textContent).toContain(
+        myListingsErrorCopy("OFFLINE", { action: "end" }),
+      );
+    });
+    expect(
+      screen
+        .getAllByRole("button", { name: "ขายแล้ว" })
+        .every((b) => !(b as HTMLButtonElement).disabled),
+    ).toBe(true);
+
+    // Signing out must immediately remove stale owner actions/contacts and restore guest UI.
+    await act(async () => {
+      clearHeaderProfile();
+    });
+    expect(screen.queryAllByRole("button", { name: "ขายแล้ว" })).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "ลงชื่อเข้าใช้ด้วย Google" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "รายงาน" })).toBeTruthy();
   });
 });

@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POLICY_CHANGES_BY_VERSION } from "@/content/policy-changes";
+import { OFFLINE_BANNER_COPY } from "@/lib/copy/errors";
 
 const acknowledgeMock = vi.fn();
 
@@ -119,5 +120,27 @@ describe("WelcomeForm", () => {
     for (const link of screen.getAllByRole("link", { name: "ข้อกำหนดการใช้งาน" })) {
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     }
+  });
+
+  it("shows offline error feedback when acknowledgePoliciesAction rejects cleanly", async () => {
+    const user = userEvent.setup();
+    acknowledgeMock.mockRejectedValueOnce(new Error("Network failure"));
+
+    render(
+      <WelcomeForm
+        isPolicyUpdate={false}
+        nextPath="/sell"
+        policyDateLabel="4 ธ.ค. 2569"
+        changes={POLICY_CHANGES_BY_VERSION["2026-12"]!.changes}
+      />,
+    );
+
+    await user.click(screen.getByLabelText(/ข้อกำหนดการใช้งาน/));
+    await user.click(screen.getByLabelText(/ประกาศความเป็นส่วนตัว/));
+    await user.click(screen.getByRole("button", { name: "รับทราบและเริ่มใช้งาน" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain(OFFLINE_BANNER_COPY);
+    });
   });
 });

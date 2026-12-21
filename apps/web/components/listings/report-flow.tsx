@@ -22,6 +22,7 @@ import { TextareaField } from "@/components/ui/text-field";
 import { useToast } from "@/components/ui/toast";
 import { REPORT_REASONS_UI, reportErrorCopy, type ReportReasonMeta } from "@/lib/copy/errors";
 import { clearHeaderProfile } from "@/lib/header-profile";
+import { runSafeAction } from "@/lib/safe-action";
 import { PromptSheet } from "./prompt-sheet";
 
 export interface ReportFlowProps {
@@ -241,10 +242,12 @@ export function ReportFlow({
 
     setSubmitting(true);
     setErrorMessage(null);
-    const res = await submitReportAction(itemId, {
-      reason: selectedReason,
-      details: details.trim() ? details : undefined,
-    });
+    const res = await runSafeAction(() =>
+      submitReportAction(itemId, {
+        reason: selectedReason,
+        details: details.trim() ? details : undefined,
+      }),
+    );
     setSubmitting(false);
 
     if (res.ok) {

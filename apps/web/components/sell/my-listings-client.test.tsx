@@ -1,6 +1,8 @@
 import type { SellerItem } from "@chula-marketplace/shared";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { endListingAction, renewListingAction } from "@/app/me/listings/actions";
+import { myListingsErrorCopy } from "@/lib/copy/errors";
 import { MyListingsClient } from "./my-listings-client";
 
 vi.mock("next/navigation", () => ({
@@ -189,6 +191,11 @@ describe("MyListingsClient listing cards", () => {
 });
 
 describe("MyListingsClient quota", () => {
+  beforeEach(() => {
+    vi.mocked(renewListingAction).mockReset();
+    vi.mocked(endListingAction).mockReset();
+  });
+
   afterEach(cleanup);
 
   function quotaText(): string {
@@ -220,5 +227,41 @@ describe("MyListingsClient quota", () => {
     expect(quotaText()).toContain("ลงขายได้อีก 5 รายการ");
     expect(screen.getByText("ยังไม่มีประกาศ")).toBeTruthy();
     expect(screen.getByRole("link", { name: "ลงขายชิ้นแรก" }).getAttribute("href")).toBe("/sell");
+  });
+
+  it("clears busy state, closes dialog, and surfaces offline copy if renew/end actions reject", async () => {
+    vi.mocked(renewListingAction).mockRejectedValueOnce(new Error("RPC failure"));
+    vi.mocked(endListingAction).mockRejectedValueOnce(new Error("RPC failure"));
+
+    render(
+      <MyListingsClient
+        activeTab="expired"
+        items={[item({ phase: "GRACE", expiresAt: hoursFromNow(-19), graceEndsAt: hoursFromNow(53) })]}
+        quota={{ live: 0, max: 5 }}
+        nowIso={NOW}
+      />,
+    );
+
+    const article = card("พัดลมตั้งโต๊ะ");
+    const renewBtn = within(article).getByRole("button", { name: "ต่ออายุ 14 วัน" }) as HTMLButtonElement;
+    fireEvent.click(renewBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain(
+        myListingsErrorCopy("OFFLINE", { action: "renew" }),
+      );
+    });
+    expect(renewBtn.disabled).toBe(false);
+
+    fireEvent.click(within(article).getByRole("button", { name: "ขายแล้ว" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "ยืนยัน ขายแล้ว" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain(
+        myListingsErrorCopy("OFFLINE", { action: "end" }),
+      );
+    });
   });
 });

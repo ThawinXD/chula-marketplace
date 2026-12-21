@@ -42,6 +42,7 @@ import {
 import { maskEmail } from "@/lib/format";
 import { clearHeaderProfile, setHeaderProfile } from "@/lib/header-profile";
 import { uploadBlobToPresignedPost } from "@/lib/prepare-image";
+import { ignoreActionRejection, isNextControlFlowError, runSafeAction } from "@/lib/safe-action";
 import { AvatarCropper } from "./avatar-cropper";
 
 type PendingAvatarState =
@@ -266,7 +267,7 @@ export function ProfileForm({
     }
 
     setClearingContacts(true);
-    const res = await updateProfileAction({ defaultContactLinks: null });
+    const res = await runSafeAction(() => updateProfileAction({ defaultContactLinks: null }));
     setClearingContacts(false);
     setClearContactsOpen(false);
 
@@ -358,13 +359,13 @@ export function ProfileForm({
         try {
           await uploadBlobToPresignedPost(slot, pendingAvatar.blob, pendingAvatar.contentType);
         } catch {
-          void discardUploadAction(slot.uploadId);
+          ignoreActionRejection(discardUploadAction(slot.uploadId));
           setBannerError(profileErrorCopy("OFFLINE"));
           return;
         }
         const avatarRes = await setAvatarAction(slot.uploadId);
         if (!avatarRes.ok) {
-          void discardUploadAction(slot.uploadId);
+          ignoreActionRejection(discardUploadAction(slot.uploadId));
           if (handleProfileAuthFailure(avatarRes.code)) {
             return;
           }
@@ -471,6 +472,9 @@ export function ProfileForm({
       });
       showToast("บันทึกโปรไฟล์แล้ว");
       router.refresh();
+    } catch (err) {
+      if (isNextControlFlowError(err)) throw err;
+      setBannerError(profileErrorCopy("OFFLINE"));
     } finally {
       setSaving(false);
     }

@@ -26,6 +26,8 @@ import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { useToast } from "@/components/ui/toast";
 import { CONTACT_LIMIT_COPY, contactErrorCopy, myListingsErrorCopy } from "@/lib/copy/errors";
 import { clearHeaderProfile, useSignedInHint } from "@/lib/header-profile";
+import { runSafeAction } from "@/lib/safe-action";
+import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
 import { ReportMobileFooter, useOptionalItemViewer } from "./item-viewer-context";
 import { PromptSheet } from "./prompt-sheet";
 
@@ -226,16 +228,27 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
   const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
   const [markingSold, setMarkingSold] = useState(false);
   const [ownerActionError, setOwnerActionError] = useState<string | null>(null);
+  const [prevSignedInHint, setPrevSignedInHint] = useState(signedInHint);
+
+  if (prevSignedInHint !== signedInHint) {
+    setPrevSignedInHint(signedInHint);
+    setFetched(null);
+    if (!signedInHint) {
+      setContactsSheetOpen(false);
+      setLimitSheet(null);
+      setConfirmSoldOpen(false);
+      setOwnerActionError(null);
+    }
+  }
 
   const returnPath = `/items/${itemId}`;
   const googleStartHref = `/api/auth/google/start?next=${encodeURIComponent(returnPath)}`;
 
-  const state: CardStatus =
-    fetched && fetched.itemId === itemId
+  const state: CardStatus = !signedInHint
+    ? { kind: "guest" }
+    : fetched && fetched.itemId === itemId
       ? fetched.status
-      : signedInHint
-        ? { kind: "loading" }
-        : { kind: "guest" };
+      : { kind: "loading" };
 
   function setState(status: CardStatus) {
     setFetched({ itemId, status });
@@ -389,11 +402,12 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
     if (markingSold || isOffline) return;
     setMarkingSold(true);
     setOwnerActionError(null);
-    const res = await endListingAction(itemId, "SOLD");
+    const res = await runSafeAction(() => endListingAction(itemId, "SOLD"));
     setMarkingSold(false);
     setConfirmSoldOpen(false);
 
     if (res.ok) {
+      invalidateSearchSuggestions();
       showToast("ปิดประกาศแล้ว (ขายแล้ว)");
       router.push("/me/listings?tab=ended");
       router.refresh();

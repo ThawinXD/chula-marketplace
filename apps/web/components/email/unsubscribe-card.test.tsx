@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OFFLINE_BANNER_COPY } from "@/lib/copy/errors";
 import { parseUnsubscribeParams } from "@/lib/email-unsubscribe";
 import { UnsubscribeCard } from "./unsubscribe-card";
 
@@ -86,6 +87,14 @@ describe("UnsubscribeCard", () => {
     render(<UnsubscribeCard request={{ userId: USER_ID, category: "expiry", token: TOKEN }} />);
     await submit();
     expect(screen.getByRole("alert").textContent).toContain("ระบบปิดปรับปรุงชั่วคราว");
+    expect(screen.getByRole("button", { name: "หยุดรับอีเมล" })).toBeTruthy();
+  });
+
+  it("catches rejected Server Action calls without crashing to an error boundary", async () => {
+    unsubscribeActionMock.mockRejectedValueOnce(new Error("Server action skew"));
+    render(<UnsubscribeCard request={{ userId: USER_ID, category: "expiry", token: TOKEN }} />);
+    await submit();
+    expect(screen.getByRole("alert").textContent).toContain(OFFLINE_BANNER_COPY);
     expect(screen.getByRole("button", { name: "หยุดรับอีเมล" })).toBeTruthy();
   });
 });

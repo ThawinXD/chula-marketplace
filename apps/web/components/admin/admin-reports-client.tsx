@@ -23,6 +23,8 @@ import {
   setAdminLegalHoldAction,
 } from "@/app/admin/actions";
 import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
+import { runSafeAction } from "@/lib/safe-action";
+import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
 import {
   AdminAuditFooterNote,
   AdminItemStatusBadge,
@@ -252,7 +254,7 @@ export function AdminReportsClient({
     if (!needsSellerDetail || !currentSellerId) return;
     const sellerId = currentSellerId;
     let cancelled = false;
-    fetchAdminUserDetailAction(sellerId).then((res) => {
+    void runSafeAction(() => fetchAdminUserDetailAction(sellerId)).then((res) => {
       if (cancelled) return;
       if (!res.ok && handleAdminAuthFailure(router, res.code, returnPath)) {
         return;
@@ -290,8 +292,9 @@ export function AdminReportsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await restoreAdminItemAction(target.itemId);
+      const res = await runSafeAction(() => restoreAdminItemAction(target.itemId));
       if (res.ok) {
+        invalidateSearchSuggestions();
         setRestoreTarget(null);
         invalidateCachedItem(target.itemId, target.sellerId);
         showToast("คืนสถานะประกาศแล้ว");
@@ -323,15 +326,18 @@ export function AdminReportsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await removeAdminItemAction({
-        itemId: target.itemId,
-        sellerId: target.sellerId,
-        reason: payload.reason,
-        banSeller: payload.banSeller,
-        legalHold: payload.legalHold,
-        alreadyHeld: target.legalHold,
-      });
+      const res = await runSafeAction(() =>
+        removeAdminItemAction({
+          itemId: target.itemId,
+          sellerId: target.sellerId,
+          reason: payload.reason,
+          banSeller: payload.banSeller,
+          legalHold: payload.legalHold,
+          alreadyHeld: target.legalHold,
+        }),
+      );
       if (res.ok) {
+        invalidateSearchSuggestions();
         setRemoveTarget(null);
         invalidateCachedItem(target.itemId, target.sellerId);
         for (const removedId of res.data.removedItemIds) {
@@ -366,8 +372,9 @@ export function AdminReportsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await banAdminUserAction(target.sellerId, body);
+      const res = await runSafeAction(() => banAdminUserAction(target.sellerId, body));
       if (res.ok) {
+        invalidateSearchSuggestions();
         setBanTarget(null);
         invalidateCachedItem(target.itemId, target.sellerId);
         for (const removedId of res.data.removedItemIds) {
@@ -398,7 +405,7 @@ export function AdminReportsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await setAdminLegalHoldAction(target.itemId, body);
+      const res = await runSafeAction(() => setAdminLegalHoldAction(target.itemId, body));
       if (res.ok) {
         setHoldTarget(null);
         setReleaseTarget(null);

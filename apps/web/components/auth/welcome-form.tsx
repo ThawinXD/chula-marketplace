@@ -21,6 +21,8 @@ import { BrandMark } from "@/components/ui/brand-icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { PolicyChangeIcon, PolicyChangeItem } from "@/content/policy-changes";
+import { OFFLINE_BANNER_COPY } from "@/lib/copy/errors";
+import { isNextControlFlowError } from "@/lib/safe-action";
 import { DesktopBrandPanel } from "./desktop-brand-panel";
 import { LogoutButton } from "./logout-button";
 
@@ -113,9 +115,14 @@ export function WelcomeForm({
     if (!bothAcked || pending) return;
     setBannerError(null);
     startTransition(async () => {
-      const result = await acknowledgePoliciesAction(nextPath);
-      if (result && !result.ok) {
-        setBannerError(result.error);
+      try {
+        const result = await acknowledgePoliciesAction(nextPath);
+        if (result && !result.ok) {
+          setBannerError(result.error);
+        }
+      } catch (err) {
+        if (isNextControlFlowError(err)) throw err;
+        setBannerError(OFFLINE_BANNER_COPY);
       }
     });
   }

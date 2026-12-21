@@ -6,12 +6,15 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 
 const DISMISSED_KEY = "announcement:dismissed";
+const STATUS_POLL_INTERVAL_MS = 60_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_000;
 const dismissedListeners = new Set<() => void>();
 
 function subscribeDismissed(callback: () => void): () => void {
@@ -62,6 +65,7 @@ export function StatusProvider({
   const [status, setStatus] = useState<HealthStatus>(maintenanceBanner ? "down" : "ok");
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const [nowMs, setNowMs] = useState<number>(0);
+  const requestSeqRef = useRef(0);
   const dismissedId = useSyncExternalStore(
     subscribeDismissed,
     getDismissedSnapshot,
@@ -71,23 +75,73 @@ export function StatusProvider({
   useEffect(() => {
     if (maintenanceBanner) return;
     let active = true;
-    fetch("/api/status", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : { status: "down", announcement: null }))
-      .then((data: { status?: HealthStatus; announcement?: Announcement | null }) => {
-        if (!active) return;
-        setStatus(data.status ?? "down");
-        setAnnouncement(data.announcement ?? null);
-        setNowMs(Date.now());
-      })
-      .catch(() => {
-        if (!active) return;
-        setStatus("down");
-        setAnnouncement(null);
-      });
+
+    const refreshStatus = () => {
+      const seq = ++requestSeqRef.current;
+      fetch("/api/status", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : { status: "down", announcement: null }))
+        .then((data: { status?: HealthStatus; announcement?: Announcement | null }) => {
+          if (!active || requestSeqRef.current !== seq) return;
+          setStatus(data.status ?? "down");
+          setAnnouncement(data.announcement ?? null);
+          setNowMs(Date.now());
+        })
+        .catch(() => {
+          if (!active || requestSeqRef.current !== seq) return;
+          setStatus("down");
+          setAnnouncement(null);
+          setNowMs(Date.now());
+        });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshStatus();
+      }
+    };
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        refreshStatus();
+      }
+    };
+
+    const handlePoll = () => {
+      if (document.visibilityState === "visible") {
+        refreshStatus();
+      }
+    };
+
+    refreshStatus();
+    window.addEventListener("focus", refreshStatus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pageshow", handlePageShow);
+    window.addEventListener("online", refreshStatus);
+    const pollInterval = window.setInterval(handlePoll, STATUS_POLL_INTERVAL_MS);
+
     return () => {
       active = false;
+      window.removeEventListener("focus", refreshStatus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pageshow", handlePageShow);
+      window.removeEventListener("online", refreshStatus);
+      window.clearInterval(pollInterval);
     };
   }, [maintenanceBanner]);
+
+  useEffect(() => {
+    if (maintenanceBanner || !announcement) return;
+    const endsMs = Date.parse(announcement.endsAt);
+    if (!Number.isFinite(endsMs) || nowMs >= endsMs) return;
+    const remainingMs = endsMs - Date.now();
+    const delayMs = remainingMs <= 0 ? 0 : Math.min(remainingMs + 50, MAX_TIMER_DELAY_MS);
+    const timer = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [maintenanceBanner, announcement, nowMs]);
 
   const dismissAnnouncement = useCallback((id: string) => {
     try {

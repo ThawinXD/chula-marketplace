@@ -7,6 +7,8 @@ import { useActionState, type ReactNode } from "react";
 import { unsubscribeAction, type UnsubscribeState } from "@/app/email/unsubscribe/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { OFFLINE_BANNER_COPY } from "@/lib/copy/errors";
+import { isNextControlFlowError } from "@/lib/safe-action";
 
 const SETTINGS_HREF = "/me/privacy";
 const SETTINGS_PATH_LABEL = "บัญชี › ข้อมูลและความเป็นส่วนตัว";
@@ -70,9 +72,21 @@ function BrokenLinkState({ title }: { title: string }) {
   );
 }
 
+async function safeUnsubscribeAction(
+  prevState: UnsubscribeState,
+  formData: FormData,
+): Promise<UnsubscribeState> {
+  try {
+    return await unsubscribeAction(prevState, formData);
+  } catch (err) {
+    if (isNextControlFlowError(err)) throw err;
+    return { status: "error", message: OFFLINE_BANNER_COPY };
+  }
+}
+
 /** `request` is null when the link's u/c/t parameters are missing or malformed. */
 export function UnsubscribeCard({ request }: { request: EmailUnsubscribeRequest | null }) {
-  const [state, formAction, pending] = useActionState<UnsubscribeState, FormData>(unsubscribeAction, {
+  const [state, formAction, pending] = useActionState<UnsubscribeState, FormData>(safeUnsubscribeAction, {
     status: "idle",
   });
   const { isOffline } = useSiteStatus();

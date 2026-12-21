@@ -11,6 +11,7 @@ import {
 import { ListingImage } from "@/components/ui/listing-image";
 import { PHOTO_UPLOAD_COPY, SELL_FORM_COPY } from "@/lib/copy/errors";
 import { clearHeaderProfile } from "@/lib/header-profile";
+import { ignoreActionRejection, runSafeAction } from "@/lib/safe-action";
 import {
   PhotoTooLargeError,
   PhotoUnsupportedFormatError,
@@ -168,7 +169,7 @@ export function PhotoUploader({
     const { localId, blob, contentType, controller } = item;
 
     if (controller.signal.aborted || unmountedRef.current) {
-      void discardUploadAction(slot.uploadId);
+      ignoreActionRejection(discardUploadAction(slot.uploadId));
       if (controllersRef.current.get(localId) === controller) {
         controllersRef.current.delete(localId);
       }
@@ -194,7 +195,7 @@ export function PhotoUploader({
       );
 
       if (controller.signal.aborted || unmountedRef.current) {
-        void discardUploadAction(slot.uploadId);
+        ignoreActionRejection(discardUploadAction(slot.uploadId));
         return;
       }
 
@@ -212,7 +213,7 @@ export function PhotoUploader({
         ),
       );
     } catch {
-      void discardUploadAction(slot.uploadId);
+      ignoreActionRejection(discardUploadAction(slot.uploadId));
       if (controller.signal.aborted || unmountedRef.current) {
         return;
       }
@@ -241,12 +242,14 @@ export function PhotoUploader({
     );
     if (activeItems.length === 0) return;
 
-    const slotRes = await requestUploadSlotsAction({
-      files: activeItems.map((item) => ({
-        contentType: item.contentType,
-        size: item.blob.size,
-      })),
-    });
+    const slotRes = await runSafeAction(() =>
+      requestUploadSlotsAction({
+        files: activeItems.map((item) => ({
+          contentType: item.contentType,
+          size: item.blob.size,
+        })),
+      }),
+    );
 
     if (!slotRes.ok) {
       if (!unmountedRef.current) {
@@ -299,7 +302,7 @@ export function PhotoUploader({
 
       if (item.controller.signal.aborted || unmountedRef.current) {
         if (slot?.uploadId) {
-          void discardUploadAction(slot.uploadId);
+          ignoreActionRejection(discardUploadAction(slot.uploadId));
         }
         if (controllersRef.current.get(item.localId) === item.controller) {
           controllersRef.current.delete(item.localId);
@@ -449,7 +452,7 @@ export function PhotoUploader({
         objectUrlsRef.current.delete(tile.previewUrl);
       }
       if (tile.uploadId) {
-        void discardUploadAction(tile.uploadId);
+        ignoreActionRejection(discardUploadAction(tile.uploadId));
       }
     }
     onChange((prev) => prev.filter((t) => t.localId !== tile.localId));

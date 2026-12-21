@@ -38,6 +38,7 @@ import {
   shortHexId,
 } from "@/lib/copy/admin";
 import { formatPriceThb, fromIctDateTimeInput, toIctDateTimeInput } from "@/lib/format";
+import { runSafeAction } from "@/lib/safe-action";
 
 export function RecordTakedownDialog({
   open,
@@ -96,7 +97,7 @@ export function RecordTakedownDialog({
 
     let cancelled = false;
     const timer = setTimeout(() => {
-      void fetchAdminItemDetailAction(parsedItemId).then((res) => {
+      void runSafeAction(() => fetchAdminItemDetailAction(parsedItemId)).then((res) => {
         if (cancelled) return;
         setPreviewState({
           itemId: parsedItemId,

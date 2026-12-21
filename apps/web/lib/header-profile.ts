@@ -8,10 +8,16 @@ export interface HeaderProfileSummary {
   avatarUrl: string | null;
 }
 
+const AUTH_SYNC_STORAGE_KEY = "chula-mp:auth-sync";
+const REVALIDATE_MIN_INTERVAL_MS = 5_000;
+
 let cachedProfile: HeaderProfileSummary | null = null;
 let hasFetchedForCurrentSession = false;
 let inFlightPromise: Promise<void> | null = null;
 let clientForcedSignedOut = false;
+let lastValidatedAt = 0;
+let activeProfileMounts = 0;
+let browserListenersAttached = false;
 
 const listeners = new Set<() => void>();
 
@@ -21,16 +27,134 @@ function emitChange() {
   }
 }
 
+function hasRawSignedInCookie(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie.split(";").some((entry) => entry.trim().startsWith("__Host-signed-in=1"));
+}
+
+function broadcastAuthSync(kind: "in" | "out"): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      AUTH_SYNC_STORAGE_KEY,
+      JSON.stringify({ kind, at: Date.now() }),
+    );
+  } catch {
+    // Ignore storage errors (SSR, private browsing, quota)
+  }
+}
+
+function syncFromBrowserState(forceRevalidate: boolean): void {
+  const rawSignedIn = hasRawSignedInCookie();
+  if (!rawSignedIn) {
+    if (cachedProfile !== null || hasFetchedForCurrentSession || clientForcedSignedOut) {
+      cachedProfile = null;
+      hasFetchedForCurrentSession = false;
+      clientForcedSignedOut = false;
+      lastValidatedAt = 0;
+      emitChange();
+    }
+    return;
+  }
+
+  if (clientForcedSignedOut) {
+    return;
+  }
+
+  if (!hasFetchedForCurrentSession) {
+    emitChange();
+    if (activeProfileMounts > 0) {
+      void fetchHeaderProfileOnce();
+    }
+    return;
+  }
+
+  if (
+    activeProfileMounts > 0 &&
+    (forceRevalidate || Date.now() - lastValidatedAt >= REVALIDATE_MIN_INTERVAL_MS)
+  ) {
+    void fetchHeaderProfileOnce(true);
+  }
+}
+
+function handleWindowFocus(): void {
+  syncFromBrowserState(false);
+}
+
+function handleVisibilityChange(): void {
+  if (typeof document !== "undefined" && document.visibilityState === "visible") {
+    syncFromBrowserState(false);
+  }
+}
+
+function handlePageShow(event: PageTransitionEvent): void {
+  if (event.persisted) {
+    syncFromBrowserState(true);
+  }
+}
+
+function handleStorage(event: StorageEvent): void {
+  if (event.key !== AUTH_SYNC_STORAGE_KEY || !event.newValue) return;
+  let parsed: { kind?: string } | null = null;
+  try {
+    parsed = JSON.parse(event.newValue) as { kind?: string } | null;
+  } catch {
+    return;
+  }
+  if (parsed?.kind === "out") {
+    cachedProfile = null;
+    hasFetchedForCurrentSession = false;
+    clientForcedSignedOut = hasRawSignedInCookie();
+    lastValidatedAt = 0;
+    emitChange();
+    return;
+  }
+  if (parsed?.kind === "in") {
+    cachedProfile = null;
+    hasFetchedForCurrentSession = false;
+    clientForcedSignedOut = false;
+    lastValidatedAt = 0;
+    emitChange();
+    if (hasRawSignedInCookie() && activeProfileMounts > 0) {
+      void fetchHeaderProfileOnce(true);
+    }
+  }
+}
+
+function attachBrowserListeners(): void {
+  if (browserListenersAttached || typeof window === "undefined") return;
+  browserListenersAttached = true;
+  window.addEventListener("focus", handleWindowFocus);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("pageshow", handlePageShow);
+  window.addEventListener("storage", handleStorage);
+}
+
+function detachBrowserListeners(): void {
+  if (!browserListenersAttached || typeof window === "undefined") return;
+  browserListenersAttached = false;
+  window.removeEventListener("focus", handleWindowFocus);
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+  window.removeEventListener("pageshow", handlePageShow);
+  window.removeEventListener("storage", handleStorage);
+}
+
 function subscribe(listener: () => void): () => void {
+  if (listeners.size === 0) {
+    attachBrowserListeners();
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+    if (listeners.size === 0) {
+      detachBrowserListeners();
+    }
   };
 }
 
 function readSignedInHint(): boolean {
   if (typeof document === "undefined" || clientForcedSignedOut) return false;
-  return document.cookie.split(";").some((entry) => entry.trim().startsWith("__Host-signed-in=1"));
+  return hasRawSignedInCookie();
 }
 
 function getProfileSnapshot(): HeaderProfileSummary | null {
@@ -41,13 +165,17 @@ export function setHeaderProfile(summary: HeaderProfileSummary): void {
   cachedProfile = summary;
   hasFetchedForCurrentSession = true;
   clientForcedSignedOut = false;
+  lastValidatedAt = Date.now();
+  broadcastAuthSync("in");
   emitChange();
 }
 
 export function clearHeaderProfile(): void {
   cachedProfile = null;
   hasFetchedForCurrentSession = false;
-  clientForcedSignedOut = true;
+  clientForcedSignedOut = hasRawSignedInCookie();
+  lastValidatedAt = 0;
+  broadcastAuthSync("out");
   emitChange();
 }
 
@@ -65,35 +193,47 @@ export function resetHeaderProfileTestState(): void {
   hasFetchedForCurrentSession = false;
   inFlightPromise = null;
   clientForcedSignedOut = false;
+  lastValidatedAt = 0;
+  activeProfileMounts = 0;
+  listeners.clear();
+  detachBrowserListeners();
 }
 
-async function fetchHeaderProfileOnce(): Promise<void> {
+async function fetchHeaderProfileOnce(revalidate = false): Promise<void> {
   if (inFlightPromise) return inFlightPromise;
+  const wasCached = cachedProfile !== null;
   hasFetchedForCurrentSession = true;
 
   inFlightPromise = fetch("/api/me", { cache: "no-store" })
     .then(async (res) => {
       if (res.status === 401) {
-        cachedProfile = null;
-        emitChange();
+        clearHeaderProfile();
         return;
       }
       if (!res.ok) {
         // Allow retry on transient failures on next mount/navigation
-        hasFetchedForCurrentSession = false;
+        if (!revalidate) {
+          hasFetchedForCurrentSession = false;
+        }
         return;
       }
       const data = (await res.json().catch(() => null)) as HeaderProfileSummary | null;
       if (data && typeof data === "object" && "avatarUrl" in data) {
+        lastValidatedAt = Date.now();
         cachedProfile = {
           displayName: typeof data.displayName === "string" ? data.displayName : null,
           avatarUrl: typeof data.avatarUrl === "string" ? data.avatarUrl : null,
         };
+        if (!wasCached) {
+          broadcastAuthSync("in");
+        }
         emitChange();
       }
     })
     .catch(() => {
-      hasFetchedForCurrentSession = false;
+      if (!revalidate) {
+        hasFetchedForCurrentSession = false;
+      }
     })
     .finally(() => {
       inFlightPromise = null;
@@ -104,7 +244,7 @@ async function fetchHeaderProfileOnce(): Promise<void> {
 
 /**
  * Reads `__Host-signed-in=1` without fetching `/api/me`, updating immediately
- * when `clearHeaderProfile()` or `setHeaderProfile()` runs.
+ * when `clearHeaderProfile()`, `setHeaderProfile()`, or cross-tab auth changes run.
  */
 export function useSignedInHint(): boolean {
   return useSyncExternalStore(subscribe, readSignedInHint, () => false);
@@ -123,9 +263,19 @@ export function useHeaderProfile(): {
   const headerProfile = useSyncExternalStore(subscribe, getProfileSnapshot, () => null);
 
   useEffect(() => {
+    activeProfileMounts += 1;
+    return () => {
+      activeProfileMounts = Math.max(0, activeProfileMounts - 1);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!signedIn) {
       if (cachedProfile !== null || hasFetchedForCurrentSession) {
-        clearHeaderProfile();
+        cachedProfile = null;
+        hasFetchedForCurrentSession = false;
+        lastValidatedAt = 0;
+        emitChange();
       }
       return;
     }

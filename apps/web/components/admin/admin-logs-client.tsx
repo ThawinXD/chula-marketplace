@@ -15,6 +15,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, useTransition } 
 import { queryAdminAccessLogsAction } from "@/app/admin/actions";
 import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import { AdminInfoNotice, AdminPageHeader } from "@/components/admin/admin-primitives";
+import { runSafeAction } from "@/lib/safe-action";
 import { Button } from "@/components/ui/button";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { TextField } from "@/components/ui/text-field";
@@ -144,15 +145,17 @@ export function AdminLogsClient({
 
     const seq = ++searchSeqRef.current;
     startTransition(async () => {
-      const res = await queryAdminAccessLogsAction({
-        actorId: trimmedActor || undefined,
-        targetId: resolvedTarget,
-        eventType: eventType || undefined,
-        from: range.from,
-        to: range.to,
-        purpose: purpose as AccessLogPurpose,
-        limit: 200,
-      });
+      const res = await runSafeAction(() =>
+        queryAdminAccessLogsAction({
+          actorId: trimmedActor || undefined,
+          targetId: resolvedTarget,
+          eventType: eventType || undefined,
+          from: range.from,
+          to: range.to,
+          purpose: purpose as AccessLogPurpose,
+          limit: 200,
+        }),
+      );
 
       if (searchSeqRef.current !== seq) {
         return;

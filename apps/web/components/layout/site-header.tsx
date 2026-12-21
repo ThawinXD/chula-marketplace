@@ -2,8 +2,8 @@
 
 import { Plus, Search, User, X } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
@@ -14,6 +14,29 @@ import { useSiteStatus } from "./status-provider";
 
 export interface SiteHeaderProps {
   initialQuery?: string;
+}
+
+function SiteHeaderRouteSync({
+  initialQuery,
+  onSyncQuery,
+}: {
+  initialQuery: string;
+  onSyncQuery: (nextQuery: string) => void;
+}) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlQuery = searchParams.get("q") ?? initialQuery;
+  const routeKey = `${pathname}?${searchParams.toString()}`;
+  const prevRouteKeyRef = useRef(routeKey);
+
+  useEffect(() => {
+    if (prevRouteKeyRef.current !== routeKey) {
+      prevRouteKeyRef.current = routeKey;
+      onSyncQuery(urlQuery);
+    }
+  }, [routeKey, urlQuery, onSyncQuery]);
+
+  return null;
 }
 
 export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
@@ -27,6 +50,10 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
     setPrevInitialQuery(initialQuery);
     setQuery(initialQuery);
   }
+
+  const handleRouteSyncQuery = useCallback((nextQuery: string) => {
+    setQuery(nextQuery);
+  }, []);
 
   const searchDisabled = isOffline || isSearchDegraded;
 
@@ -72,6 +99,9 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)]">
+      <Suspense fallback={null}>
+        <SiteHeaderRouteSync initialQuery={initialQuery} onSyncQuery={handleRouteSyncQuery} />
+      </Suspense>
       <div className="mx-auto flex h-[52px] w-full max-w-[1292px] items-center justify-between gap-4 px-4 md:h-[73px] md:px-6">
         <Link
           href="/"
@@ -100,7 +130,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
               {...suggestions.inputProps}
               name="q"
               type="search"
-              value={query}
+              value={searchDisabled ? "" : query}
               disabled={searchDisabled}
               placeholder={
                 searchDisabled

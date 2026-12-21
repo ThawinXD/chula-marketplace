@@ -1,6 +1,7 @@
 import { LIMITS, type AdminItemSummary, type MetaResponse } from "@chula-marketplace/shared";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { adminErrorCopy } from "@/lib/copy/admin";
 import { AdminItemsClient } from "./admin-items-client";
 
 const { queryItemsMock, fetchDetailMock, refreshMock, pushMock } = vi.hoisted(() => ({
@@ -145,5 +146,30 @@ describe("AdminItemsClient concurrency and query-param navigation", () => {
     expect(screen.getByRole("button", { name: "สิ้นสุด" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByText("สินค้า A")).toBeNull();
     expect(screen.getAllByText("สินค้า B").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("clears loadingDetail and surfaces offline banner when admin query or detail actions reject", async () => {
+    const itemA = makeItem("11111111-1111-4111-8111-111111111111", "สินค้า A");
+    const itemB = makeItem("22222222-2222-4222-8222-222222222222", "สินค้า B");
+    fetchDetailMock.mockRejectedValueOnce(new Error("RPC failed"));
+    queryItemsMock.mockRejectedValueOnce(new Error("RPC failed"));
+
+    render(
+      <AdminItemsClient
+        initialItems={[itemA, itemB]}
+        initialDetail={null}
+        initialSelectedId={itemA.id}
+        initialQuery={{ q: "" }}
+        meta={meta}
+      />,
+    );
+
+    fireEvent.click(screen.getAllByText("สินค้า B")[0]!);
+    await waitFor(() => {
+      expect(screen.queryByText("กำลังโหลดรายละเอียด…")).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "แสดงอยู่" }));
+    expect(await screen.findByText(adminErrorCopy("OFFLINE"))).toBeTruthy();
   });
 });

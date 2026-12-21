@@ -1,5 +1,6 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { profileErrorCopy } from "@/lib/copy/errors";
 import { meFixture, metaFixture, setViewport } from "./account-test-fixtures";
 import { ProfileForm } from "./profile-form";
 
@@ -111,5 +112,25 @@ describe("ProfileForm", () => {
     expect(screen.getByText(/ใส่ชื่อผู้ใช้ Instagram/)).toBeTruthy();
     expect(screen.getByText(/วางลิงก์โปรไฟล์จาก facebook.com/)).toBeTruthy();
     expect(screen.getByText("ข้อมูลบางช่องไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง")).toBeTruthy();
+  });
+
+  it("resets saving state and shows offline banner when updateProfileAction rejects", async () => {
+    updateProfileActionMock.mockRejectedValueOnce(new Error("Server action skew"));
+
+    const { container } = renderForm();
+    fireEvent.change(screen.getByLabelText("ชื่อที่แสดง"), {
+      target: { value: "พี่นัทคนดี" },
+    });
+
+    const form = container.querySelector("form")!;
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain(profileErrorCopy("OFFLINE"));
+    });
+    const saveButtons = screen.getAllByRole("button", { name: "บันทึก" }) as HTMLButtonElement[];
+    expect(saveButtons.every((b) => !b.disabled)).toBe(true);
   });
 });

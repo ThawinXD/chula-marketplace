@@ -205,4 +205,20 @@ describe("ReportFlow", () => {
     });
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it("resets submitting state and displays offline copy if submitReportAction rejects", async () => {
+    const user = userEvent.setup();
+    mocks.submitReportAction.mockRejectedValueOnce(new Error("RPC timeout"));
+    renderFlow();
+
+    await user.click(screen.getByRole("radio", { name: /สแปม/ }));
+    await user.click(screen.getByRole("button", { name: "ถัดไป" }));
+    const submitBtn = screen.getByRole("button", { name: "ส่งรายงาน" }) as HTMLButtonElement;
+    await user.click(submitBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain("ระบบปิดปรับปรุงชั่วคราว");
+    });
+    expect(submitBtn.disabled).toBe(false);
+  });
 });

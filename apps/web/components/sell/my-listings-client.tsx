@@ -21,6 +21,8 @@ import { useToast } from "@/components/ui/toast";
 import { myListingsErrorCopy, PHASE_LABELS, REMOVAL_REASON_LABELS } from "@/lib/copy/errors";
 import { formatPriceThb, formatThaiDate, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
 import { clearHeaderProfile } from "@/lib/header-profile";
+import { runSafeAction } from "@/lib/safe-action";
+import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
 import { splitEnded } from "@/lib/sales-history";
 import { QuotaCard } from "./quota-card";
 
@@ -207,9 +209,10 @@ export function MyListingsClient({
     setErrorBanner(null);
     setActionItemId(item.id);
     startTransition(async () => {
-      const res = await renewListingAction(item.id);
+      const res = await runSafeAction(() => renewListingAction(item.id));
       setActionItemId(null);
       if (res.ok) {
+        invalidateSearchSuggestions();
         showToast(`ต่ออายุแล้ว แสดงถึง ${formatThaiShortDate(res.expiresAt)}`);
         router.refresh();
         return;
@@ -232,12 +235,13 @@ export function MyListingsClient({
     setErrorBanner(null);
     setActionItemId(item.id);
     startTransition(async () => {
-      const res = await endListingAction(item.id, outcome);
+      const res = await runSafeAction(() => endListingAction(item.id, outcome));
       setActionItemId(null);
       setConfirmSoldItem(null);
       setConfirmDeleteItem(null);
 
       if (res.ok) {
+        invalidateSearchSuggestions();
         showToast(outcome === "SOLD" ? "ทำเครื่องหมายขายแล้ว" : "ลบประกาศแล้ว");
         router.refresh();
         return;
@@ -254,7 +258,7 @@ export function MyListingsClient({
     setErrorBanner(null);
     setActionItemId(sale.id);
     startTransition(async () => {
-      const res = await deleteSaleAction(sale.id);
+      const res = await runSafeAction(() => deleteSaleAction(sale.id));
       setActionItemId(null);
       setConfirmDeleteSale(null);
 

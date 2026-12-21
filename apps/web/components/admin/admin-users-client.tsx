@@ -19,6 +19,8 @@ import {
   resetAdminUserProfileAction,
 } from "@/app/admin/actions";
 import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
+import { runSafeAction } from "@/lib/safe-action";
+import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
 import {
   AdminAuditFooterNote,
   AdminItemStatusBadge,
@@ -192,7 +194,7 @@ export function AdminUsersClient({
     }
     const seq = ++detailSeqRef.current;
     setLoadingDetail(true);
-    const res = await fetchAdminUserDetailAction(userId);
+    const res = await runSafeAction(() => fetchAdminUserDetailAction(userId));
     if (detailSeqRef.current !== seq) return;
     setLoadingDetail(false);
     if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/users")) {
@@ -214,10 +216,12 @@ export function AdminUsersClient({
     const seq = ++querySeqRef.current;
     replaceUsersUrl({ q: trimmed, status: next.status, user: preferId });
     startSearchTransition(async () => {
-      const res = await queryAdminUsersAction({
-        q: trimmed || undefined,
-        status: next.status,
-      });
+      const res = await runSafeAction(() =>
+        queryAdminUsersAction({
+          q: trimmed || undefined,
+          status: next.status,
+        }),
+      );
       if (querySeqRef.current !== seq) return;
       if (!res.ok) {
         if (handleAdminAuthFailure(router, res.code, "/admin/users")) {
@@ -277,8 +281,11 @@ export function AdminUsersClient({
     setDialogError(null);
     setBannerError(null);
     startMutateTransition(async () => {
-      const res = await banAdminUserAction(userId, body);
+      const res = await runSafeAction(() => banAdminUserAction(userId, body));
       if (res.ok) {
+        if (res.data.removedItemIds.length > 0) {
+          invalidateSearchSuggestions();
+        }
         setBanOpen(false);
         showToast(`แบนผู้ใช้แล้ว ลบประกาศ ${res.data.removedItemIds.length} รายการ`);
         refreshCurrent(userId);
@@ -304,7 +311,7 @@ export function AdminUsersClient({
     setDialogError(null);
     setBannerError(null);
     startMutateTransition(async () => {
-      const res = await resetAdminUserProfileAction(userId, reason);
+      const res = await runSafeAction(() => resetAdminUserProfileAction(userId, reason));
       if (res.ok) {
         setResetOpen(false);
         showToast("รีเซ็ตโปรไฟล์แล้ว");

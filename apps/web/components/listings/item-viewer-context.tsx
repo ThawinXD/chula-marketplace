@@ -31,12 +31,21 @@ export function ItemViewerProvider({
   children: ReactNode;
 }) {
   const signedInHint = useSignedInHint();
+  const [prevSignedInHint, setPrevSignedInHint] = useState(signedInHint);
   const [viewerInfo, setViewerInfo] = useState<{ contactLoaded: boolean; isOwner: boolean }>({
     contactLoaded: !signedInHint,
     isOwner: false,
   });
   const [reported, setReported] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+
+  if (prevSignedInHint !== signedInHint) {
+    setPrevSignedInHint(signedInHint);
+    setViewerInfo({ contactLoaded: !signedInHint, isOwner: false });
+    if (!signedInHint) {
+      setReportModalOpen(false);
+    }
+  }
 
   const setViewerRole = useCallback((info: { contactLoaded: boolean; isOwner: boolean }) => {
     setViewerInfo((prev) =>

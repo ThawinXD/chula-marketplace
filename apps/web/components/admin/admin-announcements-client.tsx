@@ -17,6 +17,7 @@ import {
 import { AdminAnnouncementDialog } from "@/components/admin/admin-announcement-dialog";
 import { AdminAnnouncementPreview } from "@/components/admin/admin-announcement-preview";
 import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
+import { runSafeAction } from "@/lib/safe-action";
 import {
   AdminAnnouncementPhaseBadge,
   AdminAuditFooterNote,
@@ -114,10 +115,11 @@ export function AdminAnnouncementsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res =
+      const res = await runSafeAction(() =>
         payload.mode === "edit" && payload.id
-          ? await updateAdminAnnouncementAction(payload.id, payload.data)
-          : await createAdminAnnouncementAction(payload.data);
+          ? updateAdminAnnouncementAction(payload.id, payload.data)
+          : createAdminAnnouncementAction(payload.data),
+      );
 
       if (res.ok) {
         setFormOpen(false);
@@ -161,7 +163,7 @@ export function AdminAnnouncementsClient({
     setDialogError(null);
     setBannerError(null);
     startTransition(async () => {
-      const res = await endAdminAnnouncementAction(target.id);
+      const res = await runSafeAction(() => endAdminAnnouncementAction(target.id));
       if (res.ok) {
         setEndConfirmOpen(false);
         showToast(wasLive ? "หยุดแสดงข้อความแล้ว" : "ยกเลิกข้อความที่ตั้งเวลาไว้แล้ว");
