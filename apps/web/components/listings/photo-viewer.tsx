@@ -35,16 +35,18 @@ export function PhotoViewer({
   useOverlayLock(true, true, onClose, panelRef);
 
   const count = images.length;
-  const current = images[index] ?? images[0];
+  const safeIndex = count > 0 ? Math.min(index, count - 1) : 0;
+  const current = images[safeIndex] ?? images[0];
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const activePointers = useRef(new Set<number>());
+  const swipeStart = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const swiped = useRef(false);
 
   const go = useCallback(
     (delta: number) => {
-      if (count > 1) onIndexChange((index + delta + count) % count);
+      if (count > 1) onIndexChange((safeIndex + delta + count) % count);
     },
-    [count, index, onIndexChange],
+    [count, safeIndex, onIndexChange],
   );
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function PhotoViewer({
         <p className="flex min-w-0 items-center gap-3 text-[13px] leading-[18px] font-medium md:text-[15px] md:leading-[22px]">
           {count > 1 ? (
             <span className="shrink-0" aria-live="polite">
-              {index + 1} / {count}
+              {safeIndex + 1} / {count}
             </span>
           ) : null}
           <span className="hidden truncate font-normal opacity-70 md:inline">{title}</span>
@@ -99,13 +101,23 @@ export function PhotoViewer({
         data-testid="photo-viewer-stage"
         className="relative flex min-h-0 flex-1 touch-pan-y touch-pinch-zoom items-center justify-center md:px-28"
         onPointerDown={(e) => {
-          swipeStart.current = { x: e.clientX, y: e.clientY };
+          activePointers.current.add(e.pointerId);
           swiped.current = false;
+          const zoomed = typeof window !== "undefined" && (window.visualViewport?.scale ?? 1) > 1.05;
+          if (activePointers.current.size > 1 || zoomed) {
+            swipeStart.current = null;
+            return;
+          }
+          swipeStart.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
         }}
         onPointerUp={(e) => {
+          activePointers.current.delete(e.pointerId);
           const start = swipeStart.current;
           swipeStart.current = null;
-          if (!start) return;
+          const zoomed = typeof window !== "undefined" && (window.visualViewport?.scale ?? 1) > 1.05;
+          if (!start || start.pointerId !== e.pointerId || activePointers.current.size > 0 || zoomed) {
+            return;
+          }
           const dx = e.clientX - start.x;
           const dy = e.clientY - start.y;
           if (Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy)) {
@@ -113,7 +125,8 @@ export function PhotoViewer({
             go(dx < 0 ? 1 : -1);
           }
         }}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          activePointers.current.delete(e.pointerId);
           swipeStart.current = null;
         }}
         onClick={(e) => {
@@ -132,7 +145,7 @@ export function PhotoViewer({
             // touches Vercel's image optimizer, like the loader.
             src={cdnLoader({ src: current.baseUrl, width: 1920 })}
             unoptimized
-            alt={`${title} รูปที่ ${index + 1}`}
+            alt={`${title} รูปที่ ${safeIndex + 1}`}
             width={current.width}
             height={current.height}
             draggable={false}
@@ -142,7 +155,7 @@ export function PhotoViewer({
             className="h-auto max-h-full w-auto max-w-full select-none object-contain"
           />
         ) : (
-          <ImageIcon className="h-10 w-10 opacity-60" aria-label={`${title} รูปที่ ${index + 1}`} />
+          <ImageIcon className="h-10 w-10 opacity-60" aria-label={`${title} รูปที่ ${safeIndex + 1}`} />
         )}
 
         {count > 1 ? (
@@ -175,7 +188,7 @@ export function PhotoViewer({
               {images.map((img, i) => (
                 <span
                   key={img.id}
-                  className={["h-2 w-2 rounded-full bg-white", i === index ? "" : "opacity-40"].join(" ")}
+                  className={["h-2 w-2 rounded-full bg-white", i === safeIndex ? "" : "opacity-40"].join(" ")}
                 />
               ))}
             </div>
@@ -186,10 +199,10 @@ export function PhotoViewer({
                   type="button"
                   onClick={() => onIndexChange(i)}
                   aria-label={`ดูรูปที่ ${i + 1}`}
-                  aria-current={i === index ? "true" : undefined}
+                  aria-current={i === safeIndex ? "true" : undefined}
                   className={[
                     "relative h-[72px] w-[96px] cursor-pointer overflow-hidden rounded-[10px] border-2 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
-                    i === index ? "border-white" : "border-transparent opacity-55 hover:opacity-90",
+                    i === safeIndex ? "border-white" : "border-transparent opacity-55 hover:opacity-90",
                   ].join(" ")}
                 >
                   <Image

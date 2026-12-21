@@ -3,7 +3,7 @@
 import { Plus, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
@@ -17,23 +17,19 @@ export interface SiteHeaderProps {
 }
 
 function SiteHeaderRouteSync({
-  initialQuery,
   onSyncQuery,
 }: {
-  initialQuery: string;
   onSyncQuery: (nextQuery: string) => void;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const urlQuery = searchParams.get("q") ?? initialQuery;
+  const urlQuery = searchParams.get("q") ?? "";
   const routeKey = `${pathname}?${searchParams.toString()}`;
-  const prevRouteKeyRef = useRef(routeKey);
 
   useEffect(() => {
-    if (prevRouteKeyRef.current !== routeKey) {
-      prevRouteKeyRef.current = routeKey;
-      onSyncQuery(urlQuery);
-    }
+    // Runs on route transitions and when Next.js <Activity> re-activates a cached route,
+    // clearing any typed query left in state before navigating away.
+    onSyncQuery(urlQuery);
   }, [routeKey, urlQuery, onSyncQuery]);
 
   return null;
@@ -82,11 +78,14 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
     e.preventDefault();
     if (searchDisabled) return;
     const trimmed = query.trim();
+    setQuery(trimmed);
+    suggestions.close();
     navigateWithQuery(trimmed || undefined);
   }
 
   function handleClearQuery() {
     setQuery("");
+    suggestions.close();
     if (searchDisabled) return;
     const currentFilters =
       typeof window !== "undefined"
@@ -100,7 +99,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface pt-[env(safe-area-inset-top)]">
       <Suspense fallback={null}>
-        <SiteHeaderRouteSync initialQuery={initialQuery} onSyncQuery={handleRouteSyncQuery} />
+        <SiteHeaderRouteSync onSyncQuery={handleRouteSyncQuery} />
       </Suspense>
       <div className="mx-auto flex h-[52px] w-full max-w-[1292px] items-center justify-between gap-4 px-4 md:h-[73px] md:px-6">
         <Link

@@ -117,4 +117,25 @@ describe("PhotoGallery full image view", () => {
     fireEvent.touchEnd(photo, { changedTouches: [{ clientX: 110, clientY: 400 }] });
     expect(screen.getByRole("button", { name: "ดูรูปเต็ม รูปที่ 1 จาก 3" })).toBeTruthy();
   });
+
+  it("ignores swipe while zoomed or multi-touch and clamps index if images shrink", () => {
+    const { rerender } = render(<PhotoGallery images={images} title="พัดลม" />);
+    // Navigate to slide 3 (index 2)
+    fireEvent.click(screen.getByRole("button", { name: "รูปก่อนหน้า" }));
+    expect(screen.getByRole("button", { name: "ดูรูปเต็ม รูปที่ 3 จาก 3" })).toBeTruthy();
+
+    // Open viewer and simulate two-finger pinch gesture -> must stay on slide 3
+    fireEvent.click(screen.getByRole("button", { name: "ดูรูปเต็ม รูปที่ 3 จาก 3" }));
+    const stage = within(viewer()).getByTestId("photo-viewer-stage");
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 300, clientY: 400 });
+    fireEvent.pointerDown(stage, { pointerId: 2, clientX: 200, clientY: 400 });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 100, clientY: 400 });
+    fireEvent.pointerUp(stage, { pointerId: 2, clientX: 200, clientY: 400 });
+    expect(within(viewer()).getByText("3 / 3")).toBeTruthy();
+
+    // Close viewer and shrink images to 1 item -> label/counter must clamp cleanly
+    fireEvent.keyDown(window, { key: "Escape" });
+    rerender(<PhotoGallery images={images.slice(0, 1)} title="พัดลม" />);
+    expect(screen.getByRole("button", { name: "ดูรูปเต็ม" })).toBeTruthy();
+  });
 });

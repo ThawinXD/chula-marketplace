@@ -157,7 +157,8 @@ export function PrivacyClient({
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(objectUrl);
+      // Defer revocation so Safari/Firefox finish handing the blob URL to their download manager.
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       showToast("ดาวน์โหลดข้อมูลแล้ว");
       router.refresh(); // re-reads GET /me so the downloads-left text counts this one
     } catch {

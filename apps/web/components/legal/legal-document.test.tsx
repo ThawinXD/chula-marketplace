@@ -85,6 +85,14 @@ describe("legal document on mobile", () => {
     expect(details("takedown").open).toBe(true);
   });
 
+  it("ignores malformed percent-encoded URL hashes without throwing URIError", async () => {
+    window.location.hash = "#%E0%A4%A";
+    expect(() => render(<LegalDocument activeTab="terms" contentByLang={TERMS_CONTENT} />)).not.toThrow();
+    await flushFrames();
+    window.location.hash = "#%";
+    expect(() => fireEvent(window, new Event("hashchange"))).not.toThrow();
+  });
+
   it("marks the current document in the switcher", () => {
     render(<LegalDocument activeTab="privacy" contentByLang={PRIVACY_CONTENT} />);
     const switcher = screen.getByRole("navigation", { name: "เอกสาร" });

@@ -1,4 +1,5 @@
 import { RATE_LIMITS } from "@chula-marketplace/shared";
+import { StrictMode } from "react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -390,5 +391,28 @@ describe("ContactCard inside ItemViewerProvider", () => {
     expect(screen.queryAllByRole("button", { name: "ขายแล้ว" })).toHaveLength(0);
     expect(screen.getByRole("link", { name: "ลงชื่อเข้าใช้ด้วย Google" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "รายงาน" })).toBeTruthy();
+  });
+
+  it("opens ReportFlow in StrictMode on ?report=1 while preserving window.history.state", async () => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    globalThis.fetch = vi.fn().mockImplementation(async () =>
+      jsonResponse({ state: "READY", remainingToday: 10 }),
+    ) as unknown as typeof fetch;
+
+    const savedState = { tree: "next-state" };
+    window.history.replaceState(savedState, "", "/items/item-report-strict?report=1");
+
+    render(
+      <StrictMode>
+        <ItemViewerProvider itemId="item-report-strict">
+          <ContactCard itemId="item-report-strict" />
+        </ItemViewerProvider>
+      </StrictMode>,
+    );
+
+    expect(await screen.findByRole("dialog", { name: "รายงานประกาศ" })).toBeTruthy();
+    expect(window.location.search).toBe("");
+    expect(window.history.state).toEqual(savedState);
+    window.history.replaceState(null, "", "/");
   });
 });

@@ -1,5 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StatusProvider } from "@/components/layout/status-provider";
 import { RefreshOnReturn } from "./refresh-on-return";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -110,5 +111,28 @@ describe("RefreshOnReturn on a stale cached page", () => {
     render(<RefreshOnReturn renderedAt={null} />);
     act(() => vi.advanceTimersByTime(10_000));
     expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("fires only one refresh on tab return when twoStepSwr is false, and skips refresh while offline", () => {
+    const { rerender } = render(<RefreshOnReturn twoStepSwr={false} />);
+
+    act(() => setVisibility("hidden"));
+    act(() => vi.advanceTimersByTime(6 * MIN));
+    act(() => setVisibility("visible"));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <StatusProvider maintenanceBanner="ปิดปรับปรุงชั่วคราว">
+        <RefreshOnReturn renderedAt={ago(2 * 60 * MIN)} twoStepSwr={false} />
+      </StatusProvider>,
+    );
+    act(() => setVisibility("hidden"));
+    act(() => vi.advanceTimersByTime(6 * MIN));
+    act(() => setVisibility("visible"));
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
   });
 });

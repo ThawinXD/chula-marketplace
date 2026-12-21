@@ -1,6 +1,6 @@
 import type { Lookup } from "@chula-marketplace/shared";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Activity, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
@@ -41,6 +41,7 @@ const {
   BrowseToolbarControls,
   DesktopFilterSidebar,
   MobileSearchAndCategories,
+  OfflineUpdatedLabel,
 } = await import("./browse-controls");
 
 const CATEGORIES: Lookup[] = [
@@ -178,5 +179,48 @@ describe("browse-controls", () => {
     expect(screen.getByRole("link", { name: /เครื่องใช้ไฟฟ้า/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /ตึกจำปา/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /ไม่เกิน ฿500/ })).toBeTruthy();
+  });
+
+  it("renders OfflineUpdatedLabel only after client mount when offline to prevent SSR hydration mismatch", async () => {
+    vi.useFakeTimers();
+    try {
+      status.isOffline = true;
+      const nowIso = new Date(Date.now() - 5 * 60_000).toISOString();
+      const { container } = render(<OfflineUpdatedLabel nowIso={nowIso} />);
+
+      // Must render nothing on initial SSR/hydration pass before mount timer runs.
+      expect(container.textContent).toBe("");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(container.textContent).toContain("อัปเดตล่าสุด 5 นาทีที่แล้ว");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets unsubmitted search input text when React <Activity> re-activates MobileSearchAndCategories", async () => {
+    const { rerender } = render(
+      <Activity mode="visible">
+        <MobileSearchAndCategories categories={CATEGORIES} dormBuildings={DORMS} filters={{}} />
+      </Activity>,
+    );
+    const input = screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "พัดลม" } });
+    expect(input.value).toBe("พัดลม");
+
+    rerender(
+      <Activity mode="hidden">
+        <MobileSearchAndCategories categories={CATEGORIES} dormBuildings={DORMS} filters={{}} />
+      </Activity>,
+    );
+    rerender(
+      <Activity mode="visible">
+        <MobileSearchAndCategories categories={CATEGORIES} dormBuildings={DORMS} filters={{}} />
+      </Activity>,
+    );
+    await act(async () => {});
+    expect((screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement).value).toBe("");
   });
 });

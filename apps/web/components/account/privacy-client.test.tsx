@@ -150,4 +150,46 @@ describe("PrivacyClient email notifications", () => {
       "ถ้าปิดไว้ คุณจะไม่รู้ทางอีเมลว่าประกาศถูกซ่อนหรือถูกลบเพราะอะไร ดูได้ที่หน้าประกาศของฉัน",
     );
   });
+
+  it("defers URL.revokeObjectURL after data export click so Safari/Firefox do not abort downloads", async () => {
+    vi.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    try {
+      const createSpy = vi.fn(() => "blob:export-1");
+      const revokeSpy = vi.fn();
+      URL.createObjectURL = createSpy;
+      URL.revokeObjectURL = revokeSpy;
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Disposition": 'attachment; filename="export.json"',
+          },
+        }),
+      ) as unknown as typeof fetch;
+
+      render(<PrivacyClient me={meFixture()} meta={metaFixture()} />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "ดาวน์โหลด JSON" }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(revokeSpy).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(revokeSpy).toHaveBeenCalledWith("blob:export-1");
+    } finally {
+      vi.useRealTimers();
+      globalThis.fetch = originalFetch;
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });

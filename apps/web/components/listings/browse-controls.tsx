@@ -444,6 +444,19 @@ export function MobileSearchAndCategories({
     setQuery(filters.q ?? "");
   }
 
+  useEffect(() => {
+    // Re-runs when Next.js <Activity> re-activates a cached route (e.g. clearing /search back to /),
+    // dropping any typed text left in state before navigating away.
+    let active = true;
+    const targetQuery = filters.q ?? "";
+    queueMicrotask(() => {
+      if (active) setQuery(targetQuery);
+    });
+    return () => {
+      active = false;
+    };
+  }, [filtersKey, filters.q]);
+
   const searchDisabled = isOffline || isSearchDegraded;
   const activeFilterCount = countActiveFilters(filters);
   const activeChips = getFilterChipEntries(categories, dormBuildings, filters);
@@ -468,7 +481,10 @@ export function MobileSearchAndCategories({
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (searchDisabled) return;
-    searchFor(query);
+    const trimmed = query.trim();
+    setQuery(trimmed);
+    suggestions.close();
+    searchFor(trimmed);
   }
 
   const searchInputBox = (
@@ -497,6 +513,7 @@ export function MobileSearchAndCategories({
             type="button"
             onClick={() => {
               setQuery("");
+              suggestions.close();
               if (filters.q) {
                 router.push(buildFilterHref({ ...filters, q: undefined, page: 1 }));
               }
@@ -1152,11 +1169,28 @@ export function ActiveFilterChips({
 
 /**
  * Displays the cached snapshot timestamp beside the heading when `/api/status` reports offline (1.5, 1.10).
+ * Defers reading `Date.now()` until after mount so SSR and initial client hydration stay identical.
  */
 export function OfflineUpdatedLabel({ nowIso }: { nowIso?: string | null }) {
   const { isOffline } = useSiteStatus();
-  if (!isOffline || !nowIso) return null;
-  const label = formatUpdatedAgoThai(nowIso);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isOffline || !nowIso) {
+      const clearTimer = window.setTimeout(() => setNowMs(null), 0);
+      return () => window.clearTimeout(clearTimer);
+    }
+    const tick = () => setNowMs(Date.now());
+    const initTimer = window.setTimeout(tick, 0);
+    const interval = window.setInterval(tick, 30_000);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
+  }, [isOffline, nowIso]);
+
+  if (!isOffline || !nowIso || nowMs === null) return null;
+  const label = formatUpdatedAgoThai(nowIso, new Date(nowMs));
   if (!label) return null;
   return (
     <span className="shrink-0 text-[12px] leading-[18px] font-normal text-text-muted md:text-[15px] md:leading-[22px]">

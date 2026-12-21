@@ -32,6 +32,7 @@ export const LOOKUP_RANK = 1_000_000;
 
 /** The catch-all "other" category and dorm say nothing as a suggestion. */
 const SKIPPED_LOOKUP_SLUGS = new Set(["other"]);
+const thaiGraphemeSegmenter = new Intl.Segmenter("th", { granularity: "grapheme" });
 
 function isApiSuggestion(value: unknown): value is SearchSuggestion {
   if (!value || typeof value !== "object") return false;
@@ -151,8 +152,9 @@ export function matchSuggestions(
 
 /**
  * Splits a row's label around the first occurrence of the typed text, so the typed part can be
- * shown plain and the rest bold. Returns null when the label does not contain the typed text
- * (for example a category matched by its short name).
+ * shown plain and the rest bold. Boundaries snap to whole Thai grapheme clusters so combining
+ * tone marks and vowels never detach across inline spans. Returns null when the label does not
+ * contain the typed text (for example a category matched by its short name).
  */
 export function splitLabelOnMatch(
   label: string,
@@ -166,9 +168,24 @@ export function splitLabelOnMatch(
   if (lower.length !== shown.length) return null;
   const at = lower.indexOf(input);
   if (at < 0) return null;
+
+  let start = at;
+  let end = at + input.length;
+  for (const part of thaiGraphemeSegmenter.segment(shown)) {
+    const segStart = part.index;
+    const segEnd = segStart + part.segment.length;
+    if (segStart <= start && start < segEnd) {
+      start = segStart;
+    }
+    if (segStart < end && end <= segEnd) {
+      end = segEnd;
+      break;
+    }
+  }
+
   return {
-    before: shown.slice(0, at),
-    match: shown.slice(at, at + input.length),
-    after: shown.slice(at + input.length),
+    before: shown.slice(0, start),
+    match: shown.slice(start, end),
+    after: shown.slice(end),
   };
 }

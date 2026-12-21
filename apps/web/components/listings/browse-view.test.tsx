@@ -190,4 +190,25 @@ describe("BrowseView", () => {
     expect(homeSidebar.getByRole("link", { name: /ทั้งหมด/ }).textContent).toContain("25");
     expect(homeSidebar.getByRole("link", { name: /หนังสือ/ }).textContent).toContain("15");
   });
+
+  it("shows a helpful page-out-of-range message with back-to-first/last links when total > 0", () => {
+    render(
+      <BrowseView
+        meta={META}
+        response={{ items: [], page: 5, limit: 24, total: 30, source: "search" }}
+        filters={{ q: "พัดลม", page: 5 }}
+        heading="ผลการค้นหา “พัดลม”"
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "ไม่มีรายการในหน้า 5" })).toBeTruthy();
+    expect(screen.getByText("มีผลลัพธ์ทั้งหมด 30 รายการ (สูงสุดหน้า 2)")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /ไม่พบ/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "ไปหน้าแรก" }).getAttribute("href")).toBe(
+      "/search?q=%E0%B8%9E%E0%B8%B1%E0%B8%94%E0%B8%A5%E0%B8%A1",
+    );
+    expect(screen.getByRole("link", { name: "ไปหน้าสุดท้าย (2)" }).getAttribute("href")).toBe(
+      "/search?q=%E0%B8%9E%E0%B8%B1%E0%B8%94%E0%B8%A5%E0%B8%A1&page=2",
+    );
+  });
 });

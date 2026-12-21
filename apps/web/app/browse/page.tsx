@@ -66,6 +66,7 @@ async function BrowseResults({
       heading={categoryName ?? singleTagHeading ?? "ผลการกรองประกาศ"}
       nowIso={nowIso}
       apiUnavailable={apiUnavailable}
+      cachedCopy={false}
     />
   );
 }

@@ -65,15 +65,17 @@ export function ItemViewerProvider({
     if (params.get("report") !== "1") return;
     if (signedInHint && !viewerInfo.contactLoaded) return;
 
-    params.delete("report");
-    const nextSearch = params.toString();
-    const cleanedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
-    window.history.replaceState(null, "", cleanedUrl);
+    const frame = window.requestAnimationFrame(() => {
+      params.delete("report");
+      const nextSearch = params.toString();
+      const cleanedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState(window.history.state, "", cleanedUrl);
 
-    if (signedInHint && !viewerInfo.isOwner) {
-      const frame = window.requestAnimationFrame(() => setReportModalOpen(true));
-      return () => window.cancelAnimationFrame(frame);
-    }
+      if (signedInHint && !viewerInfo.isOwner) {
+        setReportModalOpen(true);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [signedInHint, viewerInfo.contactLoaded, viewerInfo.isOwner]);
 
   const contextValue = useMemo<ItemViewerContextValue>(

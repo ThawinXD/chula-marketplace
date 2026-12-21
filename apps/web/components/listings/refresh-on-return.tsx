@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useSiteStatus } from "@/components/layout/status-provider";
 
 /** How long the tab must have been away before coming back refreshes the listings. */
 export const REFRESH_AFTER_AWAY_MS = 5 * 60_000;
@@ -39,18 +40,31 @@ const refreshedFor = new Set<string>();
 export function RefreshOnReturn({
   afterMs = REFRESH_AFTER_AWAY_MS,
   renderedAt = null,
+  twoStepSwr = true,
 }: {
   afterMs?: number;
   /** When this page's data was fetched; null or missing skips the stale-copy check. */
   renderedAt?: string | null;
+  /**
+   * Cached browse routes (`/`, `/c/[slug]`) revalidate with a 2-step SWR refresh;
+   * dynamic SSR routes (`/browse`, `/search`) only need a single refresh.
+   */
+  twoStepSwr?: boolean;
 }) {
   const router = useRouter();
+  const { isOffline } = useSiteStatus();
+  const isOfflineRef = useRef(isOffline);
+
+  useEffect(() => {
+    isOfflineRef.current = isOffline;
+  }, [isOffline]);
 
   useEffect(() => {
     if (!renderedAt || refreshedFor.has(renderedAt)) return;
     const age = Date.now() - Date.parse(renderedAt);
     if (!(age > STALE_COPY_MS)) return;
     const timer = setTimeout(() => {
+      if (isOfflineRef.current) return;
       refreshedFor.add(renderedAt);
       router.refresh();
     }, FOLLOW_UP_REFRESH_MS);
@@ -68,10 +82,14 @@ export function RefreshOnReturn({
       if (awaySince === null) return;
       const away = Date.now() - awaySince;
       awaySince = null;
-      if (away < afterMs) return;
+      if (away < afterMs || isOfflineRef.current) return;
       router.refresh();
       clearTimeout(followUp);
-      followUp = setTimeout(() => router.refresh(), FOLLOW_UP_REFRESH_MS);
+      if (twoStepSwr) {
+        followUp = setTimeout(() => {
+          if (!isOfflineRef.current) router.refresh();
+        }, FOLLOW_UP_REFRESH_MS);
+      }
     };
 
     const onVisibilityChange = () => {
@@ -91,7 +109,7 @@ export function RefreshOnReturn({
       window.removeEventListener("pageshow", onPageShow);
       clearTimeout(followUp);
     };
-  }, [router, afterMs]);
+  }, [router, afterMs, twoStepSwr]);
 
   return null;
 }

@@ -90,7 +90,7 @@ async function SearchResults({ query, meta }: { query: BrowseQuery; meta: MetaRe
   let otherDormWord: string | null = null;
   let otherDormItems: ItemCardData[] = [];
 
-  if (!searchUnavailable && !apiUnavailable && query.q && response.items.length === 0) {
+  if (!searchUnavailable && !apiUnavailable && query.q && response.items.length === 0 && response.total === 0) {
     const candidate = suggestionWord(query.q);
     if (candidate && candidate.toLowerCase() !== query.q.trim().toLowerCase()) {
       suggestedWord = candidate;
@@ -128,20 +128,19 @@ async function SearchResults({ query, meta }: { query: BrowseQuery; meta: MetaRe
   const nowIso = new Date().toISOString();
 
   return (
-    <MarketplaceShell initialQuery={query.q ?? ""} hideMobileHeader={Boolean(query.q)}>
-      <BrowseView
-        meta={meta}
-        response={response}
-        filters={filters}
-        heading={headingOf(query)}
-        nowIso={nowIso}
-        suggestionWordText={suggestedWord}
-        otherDormWordText={otherDormWord}
-        otherDormItems={otherDormItems}
-        searchUnavailable={searchUnavailable}
-        apiUnavailable={apiUnavailable}
-      />
-    </MarketplaceShell>
+    <BrowseView
+      meta={meta}
+      response={response}
+      filters={filters}
+      heading={headingOf(query)}
+      nowIso={nowIso}
+      suggestionWordText={suggestedWord}
+      otherDormWordText={otherDormWord}
+      otherDormItems={otherDormItems}
+      searchUnavailable={searchUnavailable}
+      apiUnavailable={apiUnavailable}
+      cachedCopy={false}
+    />
   );
 }
 
@@ -164,21 +163,22 @@ async function SearchFrame({ searchParams }: Pick<PageProps<"/search">, "searchP
   };
 
   return (
-    <Suspense
-      fallback={
-        <MarketplaceShell initialQuery={query.q ?? ""} hideMobileHeader={Boolean(query.q)}>
+    <MarketplaceShell initialQuery={query.q ?? ""} hideMobileHeader={Boolean(query.q)}>
+      <Suspense
+        fallback={
           <BrowseView
             meta={meta}
             response={emptyResponse}
             filters={filtersOf(query)}
             heading={headingOf(query)}
             loading
+            cachedCopy={false}
           />
-        </MarketplaceShell>
-      }
-    >
-      <SearchResults query={query} meta={meta} />
-    </Suspense>
+        }
+      >
+        <SearchResults query={query} meta={meta} />
+      </Suspense>
+    </MarketplaceShell>
   );
 }
 

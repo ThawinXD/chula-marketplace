@@ -141,6 +141,11 @@ describe("splitLabelOnMatch", () => {
     expect(splitLabelOnMatch("Phone Stand", "stand")).toEqual({ before: "Phone ", match: "Stand", after: "" });
   });
 
+  it("snaps match boundaries to whole Thai grapheme clusters so tone marks and vowels stay attached", () => {
+    expect(splitLabelOnMatch("ตู้เย็น", "ตู")).toEqual({ before: "", match: "ตู้", after: "เย็น" });
+    expect(splitLabelOnMatch("น้ำแข็ง", "น")).toEqual({ before: "", match: "น้ำ", after: "แข็ง" });
+  });
+
   it("returns null when the label does not contain the typed text", () => {
     expect(splitLabelOnMatch("ตึกจำปี", "หอ")).toBeNull();
   });

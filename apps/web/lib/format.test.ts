@@ -177,4 +177,11 @@ describe("format helpers", () => {
     expect(formatTimeUntilThai("หมดอายุใน", at(30), now)).not.toContain("เหลือ");
     expect(formatTimeRemainingThai(at(13 * 24), now)).toBe("เหลือ 13 วัน");
   });
+
+  it("never splits combining Thai marks in clipThaiTitle single-token fallback", () => {
+    // 10 ASCII chars + "ก่" (2 code points) + "bbb": a 12-code-point budget leaves 11 code points,
+    // so code-point slicing would slice between "ก" and "่"; grapheme slicing stops before "ก่".
+    const singleLongToken = "aaaaaaaaaaก่bbb";
+    expect(clipThaiTitle(singleLongToken, 12)).toBe("aaaaaaaaaa…");
+  });
 });

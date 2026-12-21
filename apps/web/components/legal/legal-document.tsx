@@ -123,7 +123,12 @@ export function LegalDocument({
     const ids = sectionKey.split(" ");
     let frame = 0;
     function openFromHash() {
-      const id = decodeURIComponent(window.location.hash.slice(1));
+      let id = "";
+      try {
+        id = decodeURIComponent(window.location.hash.slice(1));
+      } catch {
+        return;
+      }
       if (!ids.includes(id)) return;
       setOpenIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
       cancelAnimationFrame(frame);

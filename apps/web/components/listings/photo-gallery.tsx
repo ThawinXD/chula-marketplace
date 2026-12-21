@@ -25,18 +25,24 @@ export function PhotoGallery({
     wasOpen.current = viewerOpen;
   }, [viewerOpen]);
   const safeImages = images.length > 0 ? images : [];
-  const current = safeImages[index] ?? safeImages[0] ?? null;
+  const safeIndex = safeImages.length > 0 ? Math.min(index, safeImages.length - 1) : 0;
+  const current = safeImages[safeIndex] ?? safeImages[0] ?? null;
 
   function prev() {
-    setIndex((i) => (i - 1 + safeImages.length) % safeImages.length);
+    setIndex(() => (safeIndex - 1 + safeImages.length) % safeImages.length);
   }
 
   function next() {
-    setIndex((i) => (i + 1) % safeImages.length);
+    setIndex(() => (safeIndex + 1) % safeImages.length);
   }
 
-  // Phones change photos by swiping (the arrows are desktop-only).
+  // Phones change photos by swiping (the arrows are desktop-only). Ignore multi-touch / zoomed pinch.
   function onTouchStart(e: TouchEvent) {
+    const zoomed = typeof window !== "undefined" && (window.visualViewport?.scale ?? 1) > 1.05;
+    if (e.touches.length > 1 || zoomed) {
+      touchStart.current = null;
+      return;
+    }
     const t = e.touches[0];
     touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
   }
@@ -44,8 +50,9 @@ export function PhotoGallery({
   function onTouchEnd(e: TouchEvent) {
     const start = touchStart.current;
     touchStart.current = null;
+    const zoomed = typeof window !== "undefined" && (window.visualViewport?.scale ?? 1) > 1.05;
     const t = e.changedTouches[0];
-    if (!start || !t || safeImages.length < 2) return;
+    if (!start || !t || safeImages.length < 2 || e.touches.length > 0 || zoomed) return;
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
     if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
@@ -76,7 +83,7 @@ export function PhotoGallery({
             onClick={() => setViewerOpen(true)}
             aria-label={
               safeImages.length > 1
-                ? `ดูรูปเต็ม รูปที่ ${index + 1} จาก ${safeImages.length}`
+                ? `ดูรูปเต็ม รูปที่ ${safeIndex + 1} จาก ${safeImages.length}`
                 : "ดูรูปเต็ม"
             }
             className="absolute inset-0 cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
@@ -103,10 +110,10 @@ export function PhotoGallery({
             </button>
             <span className="absolute bottom-3 right-3 rounded-full bg-text/85 px-2.5 py-0.5 text-[12px] leading-[16px] font-medium text-on-primary md:bottom-4 md:right-4 md:rounded-[12px] md:px-3 md:py-1 md:text-[15px] md:leading-[20px]">
               <span className="md:hidden">
-                {index + 1}/{safeImages.length}
+                {safeIndex + 1}/{safeImages.length}
               </span>
               <span className="hidden md:inline">
-                {index + 1} / {safeImages.length}
+                {safeIndex + 1} / {safeImages.length}
               </span>
             </span>
           </>
@@ -121,10 +128,10 @@ export function PhotoGallery({
               type="button"
               onClick={() => setIndex(i)}
               aria-label={`ดูรูปที่ ${i + 1}`}
-              aria-current={i === index ? "true" : undefined}
+              aria-current={i === safeIndex ? "true" : undefined}
               className={[
                 "relative h-[90px] w-[120px] shrink-0 overflow-hidden rounded-[10px] border-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                i === index ? "border-primary" : "border-transparent opacity-75 hover:opacity-100",
+                i === safeIndex ? "border-primary" : "border-transparent opacity-75 hover:opacity-100",
               ].join(" ")}
             >
               <ListingImage
@@ -142,7 +149,7 @@ export function PhotoGallery({
         <PhotoViewer
           images={safeImages}
           title={title}
-          index={index}
+          index={safeIndex}
           onIndexChange={setIndex}
           onClose={() => setViewerOpen(false)}
         />

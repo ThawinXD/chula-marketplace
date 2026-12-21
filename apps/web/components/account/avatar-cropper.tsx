@@ -6,6 +6,7 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -21,18 +22,23 @@ const CIRCLE_RATIO_MOBILE = 330 / 390;
 const CIRCLE_RATIO_DESKTOP = 360 / 472;
 const DESKTOP_QUERY = "(min-width: 768px)";
 
+function subscribeToDesktop(onChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mql = window.matchMedia(DESKTOP_QUERY);
+  mql.addEventListener("change", onChange);
+  return () => mql.removeEventListener("change", onChange);
+}
+
+function getDesktopSnapshot(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(DESKTOP_QUERY).matches
+    : false;
+}
+
 function useIsDesktop(): boolean {
-  const [isDesktop, setIsDesktop] = useState(
-    () => typeof window !== "undefined" && window.matchMedia?.(DESKTOP_QUERY).matches === true,
-  );
-  useEffect(() => {
-    const mql = window.matchMedia?.(DESKTOP_QUERY);
-    if (!mql) return;
-    const onChange = () => setIsDesktop(mql.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-  return isDesktop;
+  return useSyncExternalStore(subscribeToDesktop, getDesktopSnapshot, () => false);
 }
 
 /**
@@ -85,12 +91,21 @@ function encodeCroppedCanvas(
   canvas.height = outputSize;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
     return Promise.reject(new Error("Canvas unavailable"));
+  }
+  if (mimeType === "image/jpeg") {
+    // Flatten transparent PNGs onto white rather than black before JPEG encoding.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, outputSize, outputSize);
   }
   ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, outputSize, outputSize);
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
+        canvas.width = 0;
+        canvas.height = 0;
         if (!blob) reject(new Error("Crop failed"));
         else resolve(blob);
       },
@@ -144,6 +159,14 @@ function AvatarCropperModal({
   useOverlayLock(true, !encoding, onCancel, panelRef);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const dragOriginRef = useRef<{ pointerId: number; startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -167,12 +190,21 @@ function AvatarCropperModal({
         canvas.height = ph;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
+          canvas.width = 0;
+          canvas.height = 0;
           throw new Error("Canvas unavailable");
         }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, pw, ph);
         ctx.drawImage(bitmap, 0, 0, pw, ph);
         const blob = await new Promise<Blob>((resolve, reject) => {
           canvas.toBlob(
-            (b) => (b ? resolve(b) : reject(new Error("Preview failed"))),
+            (b) => {
+              canvas.width = 0;
+              canvas.height = 0;
+              if (b) resolve(b);
+              else reject(new Error("Preview failed"));
+            },
             "image/jpeg",
             0.9,
           );
@@ -299,6 +331,7 @@ function AvatarCropperModal({
             quality,
           ),
       );
+      if (!mountedRef.current) return;
       const previewUrl = URL.createObjectURL(prepared.blob);
       onConfirm({
         blob: prepared.blob,
@@ -306,9 +339,13 @@ function AvatarCropperModal({
         previewUrl,
       });
     } catch {
-      setErrorMessage(PHOTO_UPLOAD_COPY.tooLargeAfterResize);
+      if (mountedRef.current) {
+        setErrorMessage(PHOTO_UPLOAD_COPY.tooLargeAfterResize);
+      }
     } finally {
-      setEncoding(false);
+      if (mountedRef.current) {
+        setEncoding(false);
+      }
     }
   }
 

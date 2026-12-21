@@ -2,6 +2,7 @@ import { codePointLength } from "@chula-marketplace/shared";
 
 const BANGKOK_TZ = "Asia/Bangkok";
 const thaiWordSegmenter = new Intl.Segmenter("th", { granularity: "word" });
+const thaiGraphemeSegmenter = new Intl.Segmenter("th", { granularity: "grapheme" });
 
 const shortDateFormatter = new Intl.DateTimeFormat("th-TH", {
   timeZone: BANGKOK_TZ,
@@ -155,7 +156,8 @@ export function hoursFromRetryAfter(retryAfterSec?: number): number {
 
 /**
  * Clips text to at most `maxCodePoints` code points, breaking on Thai word boundaries
- * with Intl.Segmenter so Thai words are never split mid-word.
+ * with Intl.Segmenter (or whole Thai grapheme clusters when a single word exceeds the
+ * budget) so Thai words and combining tone/vowel marks are never split mid-cluster.
  */
 export function clipThaiTitle(raw: string, maxCodePoints: number): string {
   const normalized = raw.normalize("NFC").trim();
@@ -178,6 +180,20 @@ export function clipThaiTitle(raw: string, maxCodePoints: number): string {
 
   const trimmed = acc.trimEnd();
   if (trimmed.length === 0) {
+    let graphemeAcc = "";
+    let graphemeLen = 0;
+    for (const part of thaiGraphemeSegmenter.segment(normalized)) {
+      const segLen = codePointLength(part.segment);
+      if (graphemeLen + segLen > budget) {
+        break;
+      }
+      graphemeAcc += part.segment;
+      graphemeLen += segLen;
+    }
+    const safeTrimmed = graphemeAcc.trimEnd();
+    if (safeTrimmed.length > 0) {
+      return `${safeTrimmed}…`;
+    }
     return `${[...normalized].slice(0, budget).join("").trimEnd()}…`;
   }
   return `${trimmed}…`;

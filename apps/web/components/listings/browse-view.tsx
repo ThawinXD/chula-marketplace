@@ -35,6 +35,8 @@ export interface BrowseViewProps {
   otherDormItems?: ItemCardData[];
   searchUnavailable?: boolean;
   apiUnavailable?: boolean;
+  /** True on cached SWR routes (`/`, `/c/[slug]`); false on dynamic SSR routes (`/browse`, `/search`). */
+  cachedCopy?: boolean;
   /**
    * Results still loading: the page's own controls render for real (search bar, chips, sidebar,
    * heading, sort) and only the count and the cards are skeletons.
@@ -53,6 +55,7 @@ export function BrowseView({
   otherDormItems = [],
   searchUnavailable = false,
   apiUnavailable = false,
+  cachedCopy = true,
   loading = false,
 }: BrowseViewProps) {
   const dormById = new Map(meta.dormBuildings.map((d) => [d.id, d]));
@@ -117,6 +120,8 @@ export function BrowseView({
 
   const otherDormLabel = otherDormWordText ?? suggestionWordText;
   const isEmpty = !loading && response.items.length === 0;
+  const isOutOfRangePage =
+    isEmpty && !searchUnavailable && !apiUnavailable && response.total > 0 && currentPage > totalPages;
   // With no results (or no search at all) there is nothing to count or sort.
   const resultsHaveHeader = loading || (!isEmpty && !searchUnavailable);
   const countLabel = `${response.total.toLocaleString("th-TH")} รายการ`;
@@ -135,7 +140,12 @@ export function BrowseView({
   return (
     <>
       {/* Reloads the listings after 5+ minutes away from the tab, or when this cached copy is out of date */}
-      {loading ? null : <RefreshOnReturn renderedAt={nowIso} />}
+      {loading ? null : (
+        <RefreshOnReturn
+          renderedAt={cachedCopy ? nowIso : null}
+          twoStepSwr={cachedCopy}
+        />
+      )}
       <MobileSearchAndCategories
         categories={meta.categories}
         dormBuildings={meta.dormBuildings}
@@ -331,7 +341,30 @@ export function BrowseView({
                 </nav>
               ) : null}
             </>
-          ) : searchUnavailable ? null : (
+          ) : searchUnavailable ? null : isOutOfRangePage ? (
+            <EmptyMessage
+              title={`ไม่มีรายการในหน้า ${currentPage.toLocaleString("th-TH")}`}
+              body={`มีผลลัพธ์ทั้งหมด ${response.total.toLocaleString("th-TH")} รายการ (สูงสุดหน้า ${totalPages.toLocaleString("th-TH")})`}
+              actions={
+                <>
+                  <Link
+                    href={buildFilterHref({ ...filters, page: 1 })}
+                    className={buttonClasses({ variant: "secondary", size: "sm" })}
+                  >
+                    ไปหน้าแรก
+                  </Link>
+                  {totalPages > 1 ? (
+                    <Link
+                      href={buildFilterHref({ ...filters, page: totalPages })}
+                      className={buttonClasses({ variant: "ghost", size: "sm" })}
+                    >
+                      ไปหน้าสุดท้าย ({totalPages.toLocaleString("th-TH")})
+                    </Link>
+                  ) : null}
+                </>
+              }
+            />
+          ) : (
             <>
               <EmptyMessage
                 title={

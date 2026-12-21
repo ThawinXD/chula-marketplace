@@ -55,7 +55,14 @@ async function encodeBitmapOnCanvas(
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
     throw new PhotoUnsupportedFormatError();
+  }
+  if (mimeType === "image/jpeg") {
+    // Flatten transparent regions onto white instead of black before JPEG encoding.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
   }
   // Redrawing onto canvas strips EXIF and GPS metadata before upload.
   ctx.drawImage(source, 0, 0, width, height);
@@ -63,6 +70,8 @@ async function encodeBitmapOnCanvas(
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
+        canvas.width = 0;
+        canvas.height = 0;
         if (!blob) {
           reject(new PhotoUnsupportedFormatError());
           return;

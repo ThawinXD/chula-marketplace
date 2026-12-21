@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetHeaderProfileTestState } from "@/lib/header-profile";
 import { StatusProvider } from "./status-provider";
@@ -34,17 +35,17 @@ vi.mock("next/image", () => ({
 
 import { SiteHeader } from "./site-header";
 
+beforeEach(() => {
+  resetHeaderProfileTestState();
+  navState.pathname = "/";
+  navState.search = "";
+  navState.push.mockReset();
+  navState.refresh.mockReset();
+  vi.spyOn(document, "cookie", "get").mockReturnValue("");
+});
+
 describe("SiteHeader", () => {
   const originalFetch = globalThis.fetch;
-
-  beforeEach(() => {
-    resetHeaderProfileTestState();
-    navState.pathname = "/";
-    navState.search = "";
-    navState.push.mockReset();
-    navState.refresh.mockReset();
-    vi.spyOn(document, "cookie", "get").mockReturnValue("");
-  });
 
   afterEach(() => {
     cleanup();
@@ -151,5 +152,40 @@ describe("SiteHeader route sync and search-disabled display", () => {
     const disabledInput = screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement;
     expect(disabledInput.disabled).toBe(true);
     expect(disabledInput.value).toBe("");
+  });
+
+  it("clears stale query when React <Activity> re-activates or when clearing /search before initialQuery updates", () => {
+    const { rerender } = render(
+      <Activity mode="visible">
+        <SiteHeader />
+      </Activity>,
+    );
+    const homeInput = screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement;
+    fireEvent.change(homeInput, { target: { value: "พัดลม" } });
+    expect(homeInput.value).toBe("พัดลม");
+
+    // Simulate navigating away (home route hidden in <Activity>) and returning after clearing search
+    rerender(
+      <Activity mode="hidden">
+        <SiteHeader />
+      </Activity>,
+    );
+    rerender(
+      <Activity mode="visible">
+        <SiteHeader />
+      </Activity>,
+    );
+    expect((screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement).value).toBe("");
+
+    // Simulate clicking X while /search still holds stale initialQuery prop during navigation to /
+    navState.pathname = "/search";
+    navState.search = "q=%E0%B8%9E%E0%B8%B1%E0%B8%94%E0%B8%A5%E0%B8%A1";
+    rerender(<SiteHeader initialQuery="พัดลม" />);
+    expect((screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement).value).toBe("พัดลม");
+
+    navState.pathname = "/";
+    navState.search = "";
+    rerender(<SiteHeader initialQuery="พัดลม" />);
+    expect((screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement).value).toBe("");
   });
 });
