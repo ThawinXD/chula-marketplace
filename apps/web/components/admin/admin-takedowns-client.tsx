@@ -88,11 +88,6 @@ export function AdminTakedownsClient({
     activeTab === "DECIDED" ? "/admin/takedowns?status=DECIDED" : "/admin/takedowns";
 
   const [selectedId, setSelectedId] = useState<string | null>(() => takedowns[0]?.id ?? null);
-  const activeTakedown = useMemo(
-    () => takedowns.find((t) => t.id === selectedId) ?? takedowns[0] ?? null,
-    [takedowns, selectedId],
-  );
-
   const [bannerError, setBannerError] = useState<string | null>(null);
 
   // Dialog states
@@ -104,6 +99,26 @@ export function AdminTakedownsClient({
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [mutating, startTransition] = useTransition();
+
+  const routeKey = `${activeTab}:${initialRecordItemId ?? ""}`;
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+  if (routeKey !== prevRouteKey) {
+    setPrevRouteKey(routeKey);
+    setSelectedId(takedowns[0]?.id ?? null);
+    setBannerError(null);
+    setDialogError(null);
+    setRecordOpen(Boolean(initialRecordItemId));
+    setRecordNowIso(nowIso);
+    setRemoveConfirmOpen(false);
+    setRejectOpen(false);
+    setHoldOpen(false);
+    setReleaseOpen(false);
+  }
+
+  const activeTakedown = useMemo(
+    () => takedowns.find((t) => t.id === selectedId) ?? takedowns[0] ?? null,
+    [takedowns, selectedId],
+  );
 
   const nowDate = useMemo(() => new Date(nowIso), [nowIso]);
 
@@ -511,6 +526,7 @@ export function AdminTakedownsClient({
       )}
 
       <RecordTakedownDialog
+        key={initialRecordItemId ?? "manual"}
         open={recordOpen}
         onClose={() => setRecordOpen(false)}
         initialItemInput={initialRecordItemId}

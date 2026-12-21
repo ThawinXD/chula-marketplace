@@ -200,10 +200,22 @@ describe("admin actions", () => {
     expect(cacheMock.revalidatePath).toHaveBeenCalledWith("/admin", "layout");
 
     vi.clearAllMocks();
+    apiMock.postAdminTakedownDecision.mockResolvedValue({
+      id: TAKEDOWN_ID,
+      itemId: EXTRA_ITEM_ID,
+    });
     await decideAdminTakedownAction(TAKEDOWN_ID, ITEM_ID, { decision: "REMOVE" });
-    expect(cacheMock.updateTag).toHaveBeenCalledWith(`item:${ITEM_ID}`);
+    expect(cacheMock.updateTag).toHaveBeenCalledWith(`item:${EXTRA_ITEM_ID}`);
     expect(cacheMock.updateTag).toHaveBeenCalledWith("browse");
     expect(cacheMock.updateTag).toHaveBeenCalledWith("meta");
+
+    vi.clearAllMocks();
+    const invalidItemRes = await decideAdminTakedownAction(TAKEDOWN_ID, "not-a-uuid", {
+      decision: "REMOVE",
+    });
+    expect(invalidItemRes).toEqual({ ok: false, code: "VALIDATION_FAILED" });
+    expect(apiMock.postAdminTakedownDecision).not.toHaveBeenCalled();
+    expect(cacheMock.updateTag).not.toHaveBeenCalled();
   });
 
   it("validates access-log 31-day date range before querying API", async () => {

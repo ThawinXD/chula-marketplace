@@ -112,7 +112,9 @@ function mapAdminError(error: unknown): AdminActionResult<never> {
 
 function revalidateListingTags(itemIds: readonly string[]) {
   for (const id of itemIds) {
-    updateTag(`item:${id}`);
+    if (UuidSchema.safeParse(id).success) {
+      updateTag(`item:${id}`);
+    }
   }
   updateTag("browse");
   updateTag("meta");
@@ -376,7 +378,7 @@ export async function decideAdminTakedownAction(
   itemId: string,
   body: TakedownDecisionRequest,
 ): Promise<AdminActionResult<TakedownRequestItem>> {
-  if (!UuidSchema.safeParse(takedownId).success) {
+  if (!UuidSchema.safeParse(takedownId).success || !UuidSchema.safeParse(itemId).success) {
     return { ok: false, code: "VALIDATION_FAILED" };
   }
   const parsed = TakedownDecisionRequestSchema.safeParse(body);
@@ -389,7 +391,11 @@ export async function decideAdminTakedownAction(
   try {
     const decided = await postAdminTakedownDecision(auth.token, takedownId, parsed.data, auth.client);
     if (parsed.data.decision === "REMOVE") {
-      revalidateListingTags([itemId]);
+      const targetItemId =
+        decided.itemId && UuidSchema.safeParse(decided.itemId).success
+          ? decided.itemId
+          : itemId;
+      revalidateListingTags([targetItemId]);
     } else {
       revalidatePath("/admin", "layout");
     }

@@ -66,11 +66,6 @@ export function AdminAnnouncementsClient({
     activeTab === "ended" ? "/admin/announcements?tab=ended" : "/admin/announcements";
 
   const [selectedId, setSelectedId] = useState<string | null>(() => announcements[0]?.id ?? null);
-  const activeAnnouncement = useMemo(
-    () => announcements.find((a) => a.id === selectedId) ?? announcements[0] ?? null,
-    [announcements, selectedId],
-  );
-
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [dialogNowIso, setDialogNowIso] = useState(nowIso);
@@ -78,6 +73,22 @@ export function AdminAnnouncementsClient({
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [mutating, startTransition] = useTransition();
+
+  const [prevTab, setPrevTab] = useState(activeTab);
+  if (activeTab !== prevTab) {
+    setPrevTab(activeTab);
+    setSelectedId(announcements[0]?.id ?? null);
+    setBannerError(null);
+    setDialogError(null);
+    setFormOpen(false);
+    setEditing(null);
+    setEndConfirmOpen(false);
+  }
+
+  const activeAnnouncement = useMemo(
+    () => announcements.find((a) => a.id === selectedId) ?? announcements[0] ?? null,
+    [announcements, selectedId],
+  );
 
   function formatOverlapError(details?: Record<string, unknown>): string {
     const conflictingId =

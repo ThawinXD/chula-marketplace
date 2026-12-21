@@ -33,10 +33,9 @@ async function AdminItemsContent({
     getSafeMeta(),
   ]);
 
-  const preferredId =
-    rawItem && UuidSchema.safeParse(rawItem).success
-      ? rawItem
-      : itemsRes.items[0]?.id;
+  const validItemId =
+    rawItem && UuidSchema.safeParse(rawItem).success ? rawItem : undefined;
+  const preferredId = validItemId ?? itemsRes.items[0]?.id;
 
   const initialDetail = preferredId
     ? await fetchAdminItem(token, preferredId, client).catch(() => null)
@@ -47,6 +46,7 @@ async function AdminItemsContent({
       currentAdminId={me.id}
       initialItems={itemsRes.items}
       initialDetail={initialDetail}
+      initialSelectedId={validItemId ?? null}
       initialQuery={{
         q: query.q ?? "",
         phase: query.phase,

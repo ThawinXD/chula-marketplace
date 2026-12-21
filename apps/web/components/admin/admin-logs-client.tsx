@@ -11,7 +11,7 @@ import {
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useId, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { queryAdminAccessLogsAction } from "@/app/admin/actions";
 import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import { AdminInfoNotice, AdminPageHeader } from "@/components/admin/admin-primitives";
@@ -66,6 +66,26 @@ export function AdminLogsClient({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const searchSeqRef = useRef(0);
+
+  const routeKey = JSON.stringify([initialActorId, initialTargetId, initialEventType]);
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+  if (routeKey !== prevRouteKey) {
+    setPrevRouteKey(routeKey);
+    setActorId(initialActorId);
+    setTargetId(initialTargetId);
+    setFromDate(defaultFromDate);
+    setToDate(defaultToDate);
+    setEventType(initialEventType);
+    setLogs(null);
+    setPage(1);
+    setExpandedId(null);
+    setErrorMessage(null);
+  }
+
+  useEffect(() => {
+    searchSeqRef.current += 1;
+  }, [routeKey]);
 
   const eventOptions: SelectOption[] = useMemo(
     () => [
@@ -122,6 +142,7 @@ export function AdminLogsClient({
       return;
     }
 
+    const seq = ++searchSeqRef.current;
     startTransition(async () => {
       const res = await queryAdminAccessLogsAction({
         actorId: trimmedActor || undefined,
@@ -132,6 +153,10 @@ export function AdminLogsClient({
         purpose: purpose as AccessLogPurpose,
         limit: 200,
       });
+
+      if (searchSeqRef.current !== seq) {
+        return;
+      }
 
       if (!res.ok) {
         if (handleAdminAuthFailure(router, res.code, "/admin/logs")) {

@@ -1,7 +1,15 @@
 import type { AdminUser } from "@chula-marketplace/shared";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminUsersClient } from "./admin-users-client";
+
+const { queryUsersMock, fetchUserDetailMock } = vi.hoisted(() => ({
+  queryUsersMock: vi.fn<(q: unknown) => Promise<unknown>>(),
+  fetchUserDetailMock: vi.fn<(id: string) => Promise<unknown>>(async () => ({
+    ok: false,
+    code: "NOT_FOUND",
+  })),
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -13,8 +21,8 @@ vi.mock("@/components/ui/toast", () => ({
 
 vi.mock("@/app/admin/actions", () => ({
   banAdminUserAction: vi.fn(),
-  fetchAdminUserDetailAction: vi.fn(async () => ({ ok: false, code: "NOT_FOUND" })),
-  queryAdminUsersAction: vi.fn(async () => ({ ok: true, data: { users: [] } })),
+  fetchAdminUserDetailAction: (id: string) => fetchUserDetailMock(id),
+  queryAdminUsersAction: (q: unknown) => queryUsersMock(q),
   resetAdminUserProfileAction: vi.fn(),
 }));
 
@@ -39,6 +47,10 @@ function makeAdminUser(overrides: Partial<AdminUser>): AdminUser {
 
 describe("AdminUsersClient admin protection", () => {
   beforeEach(() => {
+    queryUsersMock.mockReset();
+    fetchUserDetailMock.mockReset();
+    fetchUserDetailMock.mockResolvedValue({ ok: false, code: "NOT_FOUND" });
+    window.history.replaceState(null, "", "/");
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       value: vi.fn().mockImplementation((query: string) => ({
@@ -118,5 +130,62 @@ describe("AdminUsersClient admin protection", () => {
     expect(screen.getByRole("button", { name: "ถูกแบน" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "ลบบัญชีแล้ว" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "ใช้งาน" })).toBeNull();
+  });
+
+  it("drops stale out-of-order query responses and syncs when query props change", async () => {
+    let resolveFirst!: (val: unknown) => void;
+    let resolveSecond!: (val: unknown) => void;
+    queryUsersMock
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockReturnValueOnce(new Promise((r) => (resolveSecond = r)));
+
+    const userA = makeAdminUser({ id: "33333333-3333-4333-8333-333333333333", name: "ผู้ใช้ A" });
+    const bannedUser = makeAdminUser({
+      id: "44444444-4444-4444-8444-444444444444",
+      name: "ผู้ใช้ B",
+      status: "BANNED",
+    });
+    const deletedUser = makeAdminUser({
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "ผู้ใช้ C",
+      status: "DELETED",
+    });
+
+    const { rerender } = render(
+      <AdminUsersClient
+        initialUsers={[userA]}
+        initialDetail={{ user: userA, listings: [] }}
+        initialSelectedId={userA.id}
+        initialQuery={{ q: userA.id }}
+        nowIso="2026-12-15T12:00:00.000Z"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "ถูกแบน" }));
+    fireEvent.click(screen.getByRole("button", { name: "ลบบัญชีแล้ว" }));
+
+    await act(async () => {
+      resolveSecond({ ok: true, data: { users: [deletedUser] } });
+    });
+    expect(screen.getAllByText("ผู้ใช้ C").length).toBeGreaterThanOrEqual(1);
+
+    await act(async () => {
+      resolveFirst({ ok: true, data: { users: [bannedUser] } });
+    });
+    expect(screen.queryByText("ผู้ใช้ B")).toBeNull();
+    expect(screen.getAllByText("ผู้ใช้ C").length).toBeGreaterThanOrEqual(1);
+
+    rerender(
+      <AdminUsersClient
+        initialUsers={[userA]}
+        initialDetail={{ user: userA, listings: [] }}
+        initialSelectedId={userA.id}
+        initialQuery={{ q: "" }}
+        nowIso="2026-12-15T12:00:00.000Z"
+      />,
+    );
+    expect((screen.getByPlaceholderText("ค้นหาชื่อหรือรหัสผู้ใช้") as HTMLInputElement).value).toBe("");
+    expect(screen.getAllByText("ผู้ใช้ A").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("ผู้ใช้ C")).toBeNull();
   });
 });

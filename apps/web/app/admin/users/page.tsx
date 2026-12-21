@@ -26,8 +26,9 @@ async function AdminUsersContent({
   await io();
 
   const usersRes = await fetchAdminUsers(token, query, client);
-  const preferredId =
-    rawUser && UuidSchema.safeParse(rawUser).success ? rawUser : usersRes.users[0]?.id;
+  const validUserId =
+    rawUser && UuidSchema.safeParse(rawUser).success ? rawUser : undefined;
+  const preferredId = validUserId ?? usersRes.users[0]?.id;
 
   const initialDetail = preferredId
     ? await fetchAdminUser(token, preferredId, client).catch(() => null)
@@ -38,6 +39,7 @@ async function AdminUsersContent({
       currentAdminId={me.id}
       initialUsers={usersRes.users}
       initialDetail={initialDetail}
+      initialSelectedId={validUserId ?? null}
       initialQuery={{ q: query.q ?? "", status: query.status }}
       nowIso={new Date().toISOString()}
     />

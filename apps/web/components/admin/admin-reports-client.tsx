@@ -177,6 +177,42 @@ export function AdminReportsClient({
         : decidedGroups[0]?.itemId) ?? null,
   );
 
+  const [userDetailMap, setUserDetailMap] = useState<Record<string, AdminUserDetail | "missing">>({});
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  // Dialog states
+  const [restoreTarget, setRestoreTarget] = useState<AdminOpenReportGroup | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<AdminOpenReportGroup | null>(null);
+  const [banTarget, setBanTarget] = useState<AdminOpenReportGroup | null>(null);
+  const [holdTarget, setHoldTarget] = useState<AdminOpenReportGroup | null>(null);
+  const [releaseTarget, setReleaseTarget] = useState<AdminOpenReportGroup | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [mutating, startTransition] = useTransition();
+
+  // Sync selection and clear transient UI state when navigating across /admin/reports query params.
+  const routeKey = `${activeTab}:${initialItemId ?? ""}`;
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+  if (routeKey !== prevRouteKey) {
+    setPrevRouteKey(routeKey);
+    setSelectedOpenId(
+      (initialItemId && openGroups.some((g) => g.itemId === initialItemId)
+        ? initialItemId
+        : openGroups[0]?.itemId) ?? null,
+    );
+    setSelectedDecidedId(
+      (initialItemId && decidedGroups.some((g) => g.itemId === initialItemId)
+        ? initialItemId
+        : decidedGroups[0]?.itemId) ?? null,
+    );
+    setBannerError(null);
+    setDialogError(null);
+    setRestoreTarget(null);
+    setRemoveTarget(null);
+    setBanTarget(null);
+    setHoldTarget(null);
+    setReleaseTarget(null);
+  }
+
   const activeOpen = useMemo(
     () => openGroups.find((g) => g.itemId === selectedOpenId) ?? openGroups[0] ?? null,
     [openGroups, selectedOpenId],
@@ -201,18 +237,6 @@ export function AdminReportsClient({
     handleAdminAuthFailure(router, code, returnPath);
   });
 
-  const [userDetailMap, setUserDetailMap] = useState<Record<string, AdminUserDetail | "missing">>({});
-  const [bannerError, setBannerError] = useState<string | null>(null);
-
-  // Dialog states
-  const [restoreTarget, setRestoreTarget] = useState<AdminOpenReportGroup | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<AdminOpenReportGroup | null>(null);
-  const [banTarget, setBanTarget] = useState<AdminOpenReportGroup | null>(null);
-  const [holdTarget, setHoldTarget] = useState<AdminOpenReportGroup | null>(null);
-  const [releaseTarget, setReleaseTarget] = useState<AdminOpenReportGroup | null>(null);
-  const [dialogError, setDialogError] = useState<string | null>(null);
-  const [mutating, startTransition] = useTransition();
-
   const openDetail = activeOpen ? itemDetails.get(activeOpen.itemId) : null;
   const decidedDetail: AdminItemDetail | null = activeDecided
     ? itemDetails.get(activeDecided.itemId)
@@ -220,25 +244,28 @@ export function AdminReportsClient({
 
   const currentSellerId =
     activeTab === "OPEN" ? activeOpen?.sellerId : (decidedDetail?.sellerId ?? undefined);
+  const needsSellerDetail = Boolean(
+    currentSellerId && userDetailMap[currentSellerId] === undefined,
+  );
 
   useEffect(() => {
-    if (!currentSellerId) return;
-    if (userDetailMap[currentSellerId] !== undefined) return;
+    if (!needsSellerDetail || !currentSellerId) return;
+    const sellerId = currentSellerId;
     let cancelled = false;
-    fetchAdminUserDetailAction(currentSellerId).then((res) => {
+    fetchAdminUserDetailAction(sellerId).then((res) => {
       if (cancelled) return;
       if (!res.ok && handleAdminAuthFailure(router, res.code, returnPath)) {
         return;
       }
       setUserDetailMap((prev) => ({
         ...prev,
-        [currentSellerId]: res.ok ? res.data : "missing",
+        [sellerId]: res.ok ? res.data : "missing",
       }));
     });
     return () => {
       cancelled = true;
     };
-  }, [currentSellerId, userDetailMap, router, returnPath]);
+  }, [needsSellerDetail, currentSellerId, router, returnPath]);
 
   function sellerDetail(sellerId: string | null | undefined): AdminUserDetail | null {
     if (!sellerId) return null;
@@ -307,6 +334,9 @@ export function AdminReportsClient({
       if (res.ok) {
         setRemoveTarget(null);
         invalidateCachedItem(target.itemId, target.sellerId);
+        for (const removedId of res.data.removedItemIds) {
+          if (removedId !== target.itemId) itemDetails.invalidate(removedId);
+        }
         showToast(
           payload.banSeller
             ? `แบนผู้ใช้แล้ว ลบประกาศ ${res.data.removedItemIds.length} รายการ`
@@ -340,6 +370,9 @@ export function AdminReportsClient({
       if (res.ok) {
         setBanTarget(null);
         invalidateCachedItem(target.itemId, target.sellerId);
+        for (const removedId of res.data.removedItemIds) {
+          if (removedId !== target.itemId) itemDetails.invalidate(removedId);
+        }
         showToast(`แบนผู้ใช้แล้ว ลบประกาศ ${res.data.removedItemIds.length} รายการ`);
         router.refresh();
         return;

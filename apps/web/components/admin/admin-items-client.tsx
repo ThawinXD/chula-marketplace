@@ -13,7 +13,7 @@ import { LIMITS } from "@chula-marketplace/shared";
 import { ExternalLink, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   fetchAdminItemDetailAction,
   fetchAdminUserDetailAction,
@@ -80,29 +80,52 @@ function suggestReasonFromDetail(detail: AdminItemDetail): ReportReason {
   return best;
 }
 
+function replaceItemsUrl(params: {
+  q?: string;
+  phase?: Phase;
+  held?: boolean;
+  item?: string;
+}) {
+  if (typeof window === "undefined") return;
+  const sp = new URLSearchParams();
+  if (params.q) sp.set("q", params.q);
+  if (params.phase) sp.set("phase", params.phase);
+  if (params.held !== undefined) sp.set("held", String(params.held));
+  if (params.item) sp.set("item", params.item);
+  const qs = sp.toString();
+  const target = qs ? `/admin/items?${qs}` : "/admin/items";
+  try {
+    window.history.replaceState(window.history.state, "", target);
+  } catch {
+    // Ignore history restrictions in synthetic test environments
+  }
+}
+
 export function AdminItemsClient({
   currentAdminId,
   initialItems,
   initialDetail,
+  initialSelectedId,
   initialQuery,
   meta,
 }: {
   currentAdminId?: string;
   initialItems: AdminItemSummary[];
   initialDetail: AdminItemDetail | null;
+  initialSelectedId?: string | null;
   initialQuery: { q: string; phase?: Phase; held?: boolean };
   meta: MetaResponse;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
 
+  const resolvedInitialId = initialSelectedId ?? initialDetail?.id ?? initialItems[0]?.id ?? null;
+
   const [items, setItems] = useState<AdminItemSummary[]>(initialItems);
   const [searchInput, setSearchInput] = useState(initialQuery.q);
   const [phaseFilter, setPhaseFilter] = useState<Phase | undefined>(initialQuery.phase);
   const [heldFilter, setHeldFilter] = useState<boolean | undefined>(initialQuery.held);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialDetail?.id ?? initialItems[0]?.id ?? null,
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(resolvedInitialId);
   const [detailCache, setDetailCache] = useState<Record<string, AdminItemDetail | "missing">>(
     () => (initialDetail ? { [initialDetail.id]: initialDetail } : {}),
   );
@@ -120,6 +143,58 @@ export function AdminItemsClient({
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
 
+  const querySeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+
+  const routeKey = JSON.stringify([
+    initialQuery.q,
+    initialQuery.phase ?? "",
+    initialQuery.held ?? "",
+    initialSelectedId ?? "",
+  ]);
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+  const [prevServerSnapshot, setPrevServerSnapshot] = useState(() => ({
+    items: initialItems,
+    detail: initialDetail,
+  }));
+
+  if (routeKey !== prevRouteKey) {
+    setPrevRouteKey(routeKey);
+    setPrevServerSnapshot({ items: initialItems, detail: initialDetail });
+    setItems(initialItems);
+    setSearchInput(initialQuery.q);
+    setPhaseFilter(initialQuery.phase);
+    setHeldFilter(initialQuery.held);
+    setSelectedId(resolvedInitialId);
+    setDetailCache(initialDetail ? { [initialDetail.id]: initialDetail } : {});
+    setLoadingDetail(false);
+    setBannerError(null);
+    setDialogError(null);
+    setHoldOpen(false);
+    setReleaseOpen(false);
+    setRemoveOpen(false);
+    setRestoreOpen(false);
+  } else if (
+    prevServerSnapshot.items !== initialItems ||
+    prevServerSnapshot.detail !== initialDetail
+  ) {
+    setPrevServerSnapshot({ items: initialItems, detail: initialDetail });
+    setItems(initialItems);
+    setSearchInput(initialQuery.q);
+    setPhaseFilter(initialQuery.phase);
+    setHeldFilter(initialQuery.held);
+    setSelectedId(resolvedInitialId);
+    if (initialDetail) {
+      const detail = initialDetail;
+      setDetailCache((prev) => ({ ...prev, [detail.id]: detail }));
+    }
+  }
+
+  useEffect(() => {
+    querySeqRef.current += 1;
+    detailSeqRef.current += 1;
+  }, [routeKey]);
+
   const selectedSummary = useMemo(
     () => items.find((item) => item.id === selectedId) ?? items[0] ?? null,
     [items, selectedId],
@@ -132,9 +207,15 @@ export function AdminItemsClient({
   }, [detailCache, selectedSummary]);
 
   async function loadDetail(itemId: string, force = false) {
-    if (!force && detailCache[itemId] !== undefined) return;
+    if (!force && detailCache[itemId] !== undefined) {
+      detailSeqRef.current += 1;
+      setLoadingDetail(false);
+      return;
+    }
+    const seq = ++detailSeqRef.current;
     setLoadingDetail(true);
     const res = await fetchAdminItemDetailAction(itemId);
+    if (detailSeqRef.current !== seq) return;
     setLoadingDetail(false);
     if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/items")) {
       return;
@@ -145,15 +226,22 @@ export function AdminItemsClient({
     }));
   }
 
-  function runQuery(next: { q: string; phase?: Phase; held?: boolean }, preferId?: string) {
-    setBannerError(null);
+  function runQuery(
+    next: { q: string; phase?: Phase; held?: boolean },
+    preferId?: string,
+    options?: { preserveBanner?: boolean },
+  ) {
+    if (!options?.preserveBanner) setBannerError(null);
     const normalizedQ = extractItemIdFromInput(next.q) ?? next.q.trim();
+    const seq = ++querySeqRef.current;
+    replaceItemsUrl({ q: normalizedQ, phase: next.phase, held: next.held, item: preferId });
     startSearchTransition(async () => {
       const res = await queryAdminItemsAction({
         q: normalizedQ || undefined,
         phase: next.phase,
         held: next.held,
       });
+      if (querySeqRef.current !== seq) return;
       if (!res.ok) {
         if (handleAdminAuthFailure(router, res.code, "/admin/items")) {
           return;
@@ -167,8 +255,17 @@ export function AdminItemsClient({
           ? preferId
           : res.data.items[0]?.id) ?? null;
       setSelectedId(nextSelected);
+      replaceItemsUrl({
+        q: normalizedQ,
+        phase: next.phase,
+        held: next.held,
+        item: nextSelected ?? undefined,
+      });
       if (nextSelected) {
         void loadDetail(nextSelected, true);
+      } else {
+        detailSeqRef.current += 1;
+        setLoadingDetail(false);
       }
     });
   }
@@ -187,16 +284,39 @@ export function AdminItemsClient({
   function handleSelectRow(item: AdminItemSummary) {
     setSelectedId(item.id);
     setBannerError(null);
+    const normalizedQ = extractItemIdFromInput(searchInput) ?? searchInput.trim();
+    replaceItemsUrl({
+      q: normalizedQ,
+      phase: phaseFilter,
+      held: heldFilter,
+      item: item.id,
+    });
     void loadDetail(item.id);
   }
 
-  function refreshCurrent(itemId: string) {
+  function refreshCurrent(
+    itemId: string,
+    sellerId?: string,
+    extraInvalidatedIds: readonly string[] = [],
+    options?: { preserveBanner?: boolean },
+  ) {
     setDetailCache((prev) => {
       const next = { ...prev };
       delete next[itemId];
+      for (const extraId of extraInvalidatedIds) {
+        delete next[extraId];
+      }
       return next;
     });
-    runQuery({ q: searchInput, phase: phaseFilter, held: heldFilter }, itemId);
+    if (sellerId) {
+      setSellerCache((prev) => {
+        if (prev[sellerId] === undefined) return prev;
+        const next = { ...prev };
+        delete next[sellerId];
+        return next;
+      });
+    }
+    runQuery({ q: searchInput, phase: phaseFilter, held: heldFilter }, itemId, options);
     router.refresh();
   }
 
@@ -231,7 +351,7 @@ export function AdminItemsClient({
         setHoldOpen(false);
         setReleaseOpen(false);
         setBannerError(adminErrorCopy(res.code, body.hold ? "legal_hold" : "release_hold"));
-        refreshCurrent(itemId);
+        refreshCurrent(itemId, undefined, [], { preserveBanner: true });
         return;
       }
       setDialogError(adminErrorCopy(res.code, body.hold ? "legal_hold" : "release_hold"));
@@ -263,7 +383,7 @@ export function AdminItemsClient({
             ? `แบนผู้ใช้แล้ว ลบประกาศ ${res.data.removedItemIds.length} รายการ`
             : "ลบประกาศแล้ว",
         );
-        refreshCurrent(target.id);
+        refreshCurrent(target.id, target.sellerId, res.data.removedItemIds);
         return;
       }
       if (handleAdminAuthFailure(router, res.code, "/admin/items")) {
@@ -273,7 +393,7 @@ export function AdminItemsClient({
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setRemoveOpen(false);
         setBannerError(adminErrorCopy(res.code, payload.banSeller ? "user" : "report_decision"));
-        refreshCurrent(target.id);
+        refreshCurrent(target.id, target.sellerId, [], { preserveBanner: true });
         return;
       }
       setDialogError(adminErrorCopy(res.code, res.code === "FORBIDDEN" ? "user" : "report_decision"));
@@ -300,7 +420,7 @@ export function AdminItemsClient({
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setRestoreOpen(false);
         setBannerError(adminErrorCopy(res.code, "report_decision"));
-        refreshCurrent(itemId);
+        refreshCurrent(itemId, undefined, [], { preserveBanner: true });
         return;
       }
       setDialogError(adminErrorCopy(res.code, "report_decision"));
@@ -313,25 +433,28 @@ export function AdminItemsClient({
     selectedSellerId !== undefined &&
     selectedSellerId !== currentAdminId &&
     (displayItem?.status === "ACTIVE" || displayItem?.status === "UNDER_REVIEW");
+  const missingSellerDetail = Boolean(
+    sellerLookupNeeded && selectedSellerId && sellerCache[selectedSellerId] === undefined,
+  );
 
   useEffect(() => {
-    if (!sellerLookupNeeded || !selectedSellerId) return;
-    if (sellerCache[selectedSellerId] !== undefined) return;
+    if (!missingSellerDetail || !selectedSellerId) return;
+    const sellerId = selectedSellerId;
     let cancelled = false;
-    fetchAdminUserDetailAction(selectedSellerId).then((res) => {
+    fetchAdminUserDetailAction(sellerId).then((res) => {
       if (cancelled) return;
       if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/items")) {
         return;
       }
       setSellerCache((prev) => ({
         ...prev,
-        [selectedSellerId]: res.ok ? res.data : "missing",
+        [sellerId]: res.ok ? res.data : "missing",
       }));
     });
     return () => {
       cancelled = true;
     };
-  }, [sellerLookupNeeded, selectedSellerId, sellerCache, router]);
+  }, [missingSellerDetail, selectedSellerId, router]);
 
   const cachedSeller =
     selectedSellerId && sellerCache[selectedSellerId] && sellerCache[selectedSellerId] !== "missing"

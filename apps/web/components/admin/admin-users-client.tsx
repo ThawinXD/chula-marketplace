@@ -11,7 +11,7 @@ import type {
 import { Check, Copy, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   banAdminUserAction,
   fetchAdminUserDetailAction,
@@ -67,16 +67,37 @@ function userListingDateLine(item: AdminItemSummary): string {
   return `${verb} ${formatThaiShortDate(item.endedAt)}${reason}`;
 }
 
+function replaceUsersUrl(params: {
+  q?: string;
+  status?: UserStatus;
+  user?: string;
+}) {
+  if (typeof window === "undefined") return;
+  const sp = new URLSearchParams();
+  if (params.q) sp.set("q", params.q);
+  if (params.status) sp.set("status", params.status);
+  if (params.user) sp.set("user", params.user);
+  const qs = sp.toString();
+  const target = qs ? `/admin/users?${qs}` : "/admin/users";
+  try {
+    window.history.replaceState(window.history.state, "", target);
+  } catch {
+    // Ignore history restrictions in synthetic test environments
+  }
+}
+
 export function AdminUsersClient({
   currentAdminId,
   initialUsers,
   initialDetail,
+  initialSelectedId,
   initialQuery,
   nowIso,
 }: {
   currentAdminId?: string;
   initialUsers: AdminUser[];
   initialDetail: AdminUserDetail | null;
+  initialSelectedId?: string | null;
   initialQuery: { q: string; status?: UserStatus };
   nowIso: string;
 }) {
@@ -84,12 +105,13 @@ export function AdminUsersClient({
   const { showToast } = useToast();
   const nowDate = useMemo(() => new Date(nowIso), [nowIso]);
 
+  const resolvedInitialId =
+    initialSelectedId ?? initialDetail?.user.id ?? initialUsers[0]?.id ?? null;
+
   const [users, setUsers] = useState<AdminUser[]>(initialUsers);
   const [searchInput, setSearchInput] = useState(initialQuery.q);
   const [statusFilter, setStatusFilter] = useState<UserStatus | undefined>(initialQuery.status);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialDetail?.user.id ?? initialUsers[0]?.id ?? null,
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(resolvedInitialId);
   const [detailCache, setDetailCache] = useState<Record<string, AdminUserDetail | "missing">>(
     () => (initialDetail ? { [initialDetail.user.id]: initialDetail } : {}),
   );
@@ -104,6 +126,53 @@ export function AdminUsersClient({
   const [resetOpen, setResetOpen] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
 
+  const querySeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+
+  const routeKey = JSON.stringify([
+    initialQuery.q,
+    initialQuery.status ?? "",
+    initialSelectedId ?? "",
+  ]);
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+  const [prevServerSnapshot, setPrevServerSnapshot] = useState(() => ({
+    users: initialUsers,
+    detail: initialDetail,
+  }));
+
+  if (routeKey !== prevRouteKey) {
+    setPrevRouteKey(routeKey);
+    setPrevServerSnapshot({ users: initialUsers, detail: initialDetail });
+    setUsers(initialUsers);
+    setSearchInput(initialQuery.q);
+    setStatusFilter(initialQuery.status);
+    setSelectedId(resolvedInitialId);
+    setDetailCache(initialDetail ? { [initialDetail.user.id]: initialDetail } : {});
+    setLoadingDetail(false);
+    setBannerError(null);
+    setDialogError(null);
+    setBanOpen(false);
+    setResetOpen(false);
+  } else if (
+    prevServerSnapshot.users !== initialUsers ||
+    prevServerSnapshot.detail !== initialDetail
+  ) {
+    setPrevServerSnapshot({ users: initialUsers, detail: initialDetail });
+    setUsers(initialUsers);
+    setSearchInput(initialQuery.q);
+    setStatusFilter(initialQuery.status);
+    setSelectedId(resolvedInitialId);
+    if (initialDetail) {
+      const detail = initialDetail;
+      setDetailCache((prev) => ({ ...prev, [detail.user.id]: detail }));
+    }
+  }
+
+  useEffect(() => {
+    querySeqRef.current += 1;
+    detailSeqRef.current += 1;
+  }, [routeKey]);
+
   const selectedSummary = useMemo(
     () => users.find((u) => u.id === selectedId) ?? users[0] ?? null,
     [users, selectedId],
@@ -116,9 +185,15 @@ export function AdminUsersClient({
   }, [detailCache, selectedSummary]);
 
   async function loadDetail(userId: string, force = false) {
-    if (!force && detailCache[userId] !== undefined) return;
+    if (!force && detailCache[userId] !== undefined) {
+      detailSeqRef.current += 1;
+      setLoadingDetail(false);
+      return;
+    }
+    const seq = ++detailSeqRef.current;
     setLoadingDetail(true);
     const res = await fetchAdminUserDetailAction(userId);
+    if (detailSeqRef.current !== seq) return;
     setLoadingDetail(false);
     if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/users")) {
       return;
@@ -129,14 +204,21 @@ export function AdminUsersClient({
     }));
   }
 
-  function runQuery(next: { q: string; status?: UserStatus }, preferId?: string) {
-    setBannerError(null);
+  function runQuery(
+    next: { q: string; status?: UserStatus },
+    preferId?: string,
+    options?: { preserveBanner?: boolean },
+  ) {
+    if (!options?.preserveBanner) setBannerError(null);
     const trimmed = next.q.trim();
+    const seq = ++querySeqRef.current;
+    replaceUsersUrl({ q: trimmed, status: next.status, user: preferId });
     startSearchTransition(async () => {
       const res = await queryAdminUsersAction({
         q: trimmed || undefined,
         status: next.status,
       });
+      if (querySeqRef.current !== seq) return;
       if (!res.ok) {
         if (handleAdminAuthFailure(router, res.code, "/admin/users")) {
           return;
@@ -150,8 +232,12 @@ export function AdminUsersClient({
           ? preferId
           : res.data.users[0]?.id) ?? null;
       setSelectedId(nextSelected);
+      replaceUsersUrl({ q: trimmed, status: next.status, user: nextSelected ?? undefined });
       if (nextSelected) {
         void loadDetail(nextSelected, true);
+      } else {
+        detailSeqRef.current += 1;
+        setLoadingDetail(false);
       }
     });
   }
@@ -169,16 +255,17 @@ export function AdminUsersClient({
   function handleSelectRow(user: AdminUser) {
     setSelectedId(user.id);
     setBannerError(null);
+    replaceUsersUrl({ q: searchInput.trim(), status: statusFilter, user: user.id });
     void loadDetail(user.id);
   }
 
-  function refreshCurrent(userId: string) {
+  function refreshCurrent(userId: string, options?: { preserveBanner?: boolean }) {
     setDetailCache((prev) => {
       const next = { ...prev };
       delete next[userId];
       return next;
     });
-    runQuery({ q: searchInput, status: statusFilter }, userId);
+    runQuery({ q: searchInput, status: statusFilter }, userId, options);
     router.refresh();
   }
 
@@ -204,7 +291,7 @@ export function AdminUsersClient({
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setBanOpen(false);
         setBannerError(adminErrorCopy(res.code, "user"));
-        refreshCurrent(userId);
+        refreshCurrent(userId, { preserveBanner: true });
         return;
       }
       setDialogError(adminErrorCopy(res.code, "user"));
@@ -231,7 +318,7 @@ export function AdminUsersClient({
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setResetOpen(false);
         setBannerError(adminErrorCopy(res.code, "user"));
-        refreshCurrent(userId);
+        refreshCurrent(userId, { preserveBanner: true });
         return;
       }
       setDialogError(adminErrorCopy(res.code, "user"));

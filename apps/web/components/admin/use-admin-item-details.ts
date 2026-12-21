@@ -24,8 +24,20 @@ export function useAdminItemDetails(
   onAuthFailure?: (code: string) => void,
 ) {
   const [details, setDetails] = useState<AdminItemDetailMap>({});
+  const [revision, setRevision] = useState(0);
   const inFlight = useRef(new Set<string>());
+  const generationRef = useRef(new Map<string, number>());
+  const disposedRef = useRef(false);
   const onAuthFailureRef = useRef(onAuthFailure);
+
+  useEffect(() => {
+    disposedRef.current = false;
+    const active = inFlight.current;
+    return () => {
+      disposedRef.current = true;
+      active.clear();
+    };
+  }, []);
 
   useEffect(() => {
     onAuthFailureRef.current = onAuthFailure;
@@ -43,6 +55,7 @@ export function useAdminItemDetails(
     async function worker() {
       while (next < queue.length) {
         const id = queue[next++]!;
+        const reqGen = generationRef.current.get(id) ?? 0;
         let value: AdminItemDetail | "missing" = "missing";
         try {
           const res = await fetchAdminItemDetailAction(id);
@@ -53,21 +66,28 @@ export function useAdminItemDetails(
         } catch {
           value = "missing";
         }
+        if (disposedRef.current || (generationRef.current.get(id) ?? 0) !== reqGen) {
+          continue;
+        }
         inFlight.current.delete(id);
         setDetails((prev) => ({ ...prev, [id]: value }));
       }
     }
     for (let i = 0; i < Math.min(MAX_PARALLEL, queue.length); i++) void worker();
-  }, [ids, details]);
+  }, [ids, details, revision]);
 
-  /** Drops a cached listing so it is fetched again. */
+  /** Drops a cached listing so it is fetched again (superseding any in-flight request). */
   const invalidate = useCallback((itemId: string) => {
+    const nextGen = (generationRef.current.get(itemId) ?? 0) + 1;
+    generationRef.current.set(itemId, nextGen);
+    inFlight.current.delete(itemId);
     setDetails((prev) => {
       if (prev[itemId] === undefined) return prev;
       const copy = { ...prev };
       delete copy[itemId];
       return copy;
     });
+    setRevision((r) => r + 1);
   }, []);
 
   const get = useCallback(
