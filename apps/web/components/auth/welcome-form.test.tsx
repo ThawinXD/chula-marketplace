@@ -65,6 +65,8 @@ describe("WelcomeForm", () => {
     await waitFor(() => {
       expect(acknowledgeMock).toHaveBeenCalledWith("/sell");
     });
+
+    expect(screen.getAllByRole("button", { name: "ออกจากระบบ" }).length).toBeGreaterThanOrEqual(1);
   });
 
   it("renders policy-update variant with changes summary, full-doc links, and action error feedback", async () => {
@@ -112,5 +114,10 @@ describe("WelcomeForm", () => {
     });
 
     expect(screen.getAllByRole("button", { name: "ออกจากระบบ" }).length).toBeGreaterThanOrEqual(1);
+    const privacyLinks = screen.getAllByRole("link", { name: "จัดการข้อมูลหรือลบบัญชี" });
+    expect(privacyLinks.some((link) => link.getAttribute("href") === "/me/privacy")).toBe(true);
+    for (const link of screen.getAllByRole("link", { name: "ข้อกำหนดการใช้งาน" })) {
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
   });
 });

@@ -74,6 +74,8 @@ export function contactErrorCopy(
       return "ประกาศนี้เพิ่งปิดไป ดูช่องทางติดต่อไม่ได้แล้ว";
     case "UNAUTHENTICATED":
       return "เซสชันหมดอายุ เข้าสู่ระบบอีกครั้งเพื่อดูช่องทางติดต่อ";
+    case "POLICY_ACK_REQUIRED":
+      return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนดูช่องทางติดต่อ";
     case "OFFLINE":
       return "ดูช่องทางติดต่อไม่ได้ชั่วคราว ลองใหม่ภายหลัง";
     default:
@@ -187,6 +189,8 @@ export function sellBannerErrorCopy(
     }
     case "INVALID_STATE":
       return "ประกาศนี้เปลี่ยนสถานะไปแล้ว รีเฟรชเพื่อดูสถานะล่าสุด";
+    case "POLICY_ACK_REQUIRED":
+      return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนดำเนินการต่อ";
     case "OFFLINE":
       return options?.isEdit
         ? "ระบบปิดปรับปรุงชั่วคราว บันทึกการแก้ไขไม่ได้ในขณะนี้ ข้อมูลที่กรอกไว้ยังอยู่"
@@ -209,6 +213,8 @@ export function myListingsErrorCopy(
       return "ประกาศนี้เปลี่ยนสถานะไปแล้ว รีเฟรชเพื่อดูสถานะล่าสุด";
     case "QUOTA_EXCEEDED":
       return `ลงประกาศครบ ${options?.max ?? 5} รายการแล้ว ปิดประกาศที่ขายแล้วก่อน จึงต่ออายุได้`;
+    case "POLICY_ACK_REQUIRED":
+      return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนดำเนินการต่อ";
     case "RATE_LIMITED": {
       const hours = hoursFromRetryAfter(options?.retryAfterSec);
       if (options?.action === "edit") {
@@ -325,6 +331,8 @@ export function reportErrorCopy(
       return "ไม่สามารถรายงานประกาศของตัวเองได้";
     case "UNAUTHENTICATED":
       return "เซสชันหมดอายุ เข้าสู่ระบบอีกครั้งเพื่อส่งรายงาน";
+    case "POLICY_ACK_REQUIRED":
+      return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนส่งรายงาน";
     case "OFFLINE":
       return "ระบบปิดปรับปรุงชั่วคราว ส่งรายงานไม่ได้ในขณะนี้ ลองใหม่ภายหลัง";
     default:
@@ -380,6 +388,8 @@ export function profileErrorCopy(
     }
     case "UNAUTHENTICATED":
       return "เซสชันหมดอายุ เข้าสู่ระบบอีกครั้งเพื่อบันทึกโปรไฟล์";
+    case "POLICY_ACK_REQUIRED":
+      return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนแก้ไขโปรไฟล์";
     case "OFFLINE":
       return "บันทึกโปรไฟล์ไม่ได้ชั่วคราว ลองใหม่ภายหลัง";
     default:
@@ -402,6 +412,8 @@ export function accountErrorCopy(
       return options?.maskedEmail
         ? `เข้าสู่ระบบด้วยคนละบัญชี ต้องใช้บัญชีเดิม (${options.maskedEmail}) จึงจะลบบัญชีนี้ได้`
         : "เข้าสู่ระบบด้วยคนละบัญชี ต้องใช้บัญชีเดิมกับที่กำลังใช้งานอยู่";
+    case "POLICY_ACK_REQUIRED":
+      return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนดำเนินการต่อ";
     case "OFFLINE":
       return "ระบบปิดปรับปรุงชั่วคราว ทำรายการไม่ได้ในขณะนี้";
     default:

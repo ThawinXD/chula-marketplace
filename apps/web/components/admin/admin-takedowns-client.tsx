@@ -16,6 +16,7 @@ import {
   decideAdminTakedownAction,
   setAdminLegalHoldAction,
 } from "@/app/admin/actions";
+import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import {
   AdminAuditFooterNote,
   AdminItemStatusBadge,
@@ -83,6 +84,8 @@ export function AdminTakedownsClient({
 }) {
   const router = useRouter();
   const { showToast } = useToast();
+  const returnPath =
+    activeTab === "DECIDED" ? "/admin/takedowns?status=DECIDED" : "/admin/takedowns";
 
   const [selectedId, setSelectedId] = useState<string | null>(() => takedowns[0]?.id ?? null);
   const activeTakedown = useMemo(
@@ -113,7 +116,9 @@ export function AdminTakedownsClient({
     ],
     [activeTakedown, takedowns],
   );
-  const itemDetails = useAdminItemDetails(detailIds);
+  const itemDetails = useAdminItemDetails(detailIds, (code) => {
+    handleAdminAuthFailure(router, code, returnPath);
+  });
   const itemDetail = itemDetails.get(activeTakedown?.itemId);
 
   function invalidateItem(itemId: string) {
@@ -136,6 +141,10 @@ export function AdminTakedownsClient({
         }
         return;
       }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setRecordOpen(false);
+        return;
+      }
       if (res.code === "VALIDATION_FAILED" && res.details?.field === "reference") {
         setDialogError(adminErrorCopy("VALIDATION_FAILED", "takedown_reference"));
         return;
@@ -156,6 +165,10 @@ export function AdminTakedownsClient({
         invalidateItem(td.itemId);
         showToast(`ลบประกาศตามคำขอ ${td.code} แล้ว`);
         router.refresh();
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setRemoveConfirmOpen(false);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
@@ -183,6 +196,10 @@ export function AdminTakedownsClient({
         setRejectOpen(false);
         showToast(`ปฏิเสธคำขอ ${td.code} แล้ว`);
         router.refresh();
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setRejectOpen(false);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
@@ -218,6 +235,11 @@ export function AdminTakedownsClient({
               : "ปลดการระงับแล้ว",
         );
         router.refresh();
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setHoldOpen(false);
+        setReleaseOpen(false);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {

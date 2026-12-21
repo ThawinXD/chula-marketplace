@@ -9,10 +9,28 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ListingForm } from "./listing-form";
 
-const showToast = vi.fn();
+const {
+  showToast,
+  routerPush,
+  publishListingMock,
+  requestUploadSlotsMock,
+  discardUploadMock,
+  editListingMock,
+  prepareImageMock,
+  uploadBlobMock,
+} = vi.hoisted(() => ({
+  showToast: vi.fn(),
+  routerPush: vi.fn(),
+  publishListingMock: vi.fn(),
+  requestUploadSlotsMock: vi.fn(),
+  discardUploadMock: vi.fn(async () => {}),
+  editListingMock: vi.fn(),
+  prepareImageMock: vi.fn(),
+  uploadBlobMock: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push: routerPush, refresh: vi.fn(), replace: vi.fn(), back: vi.fn() }),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode; [key: string]: unknown }) => (
@@ -34,12 +52,20 @@ vi.mock("@/components/ui/listing-image", () => ({
   ListingImage: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />,
 }));
 vi.mock("@/app/sell/actions", () => ({
-  publishListingAction: vi.fn(),
-  requestUploadSlotsAction: vi.fn(),
-  discardUploadAction: vi.fn(),
+  publishListingAction: publishListingMock,
+  requestUploadSlotsAction: requestUploadSlotsMock,
+  discardUploadAction: discardUploadMock,
 }));
+vi.mock("@/lib/prepare-image", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/prepare-image")>("@/lib/prepare-image");
+  return {
+    ...actual,
+    prepareImageFile: prepareImageMock,
+    uploadBlobToPresignedPost: uploadBlobMock,
+  };
+});
 vi.mock("@/app/items/[id]/edit/actions", () => ({
-  editListingAction: vi.fn(),
+  editListingAction: editListingMock,
 }));
 
 const NOW = "2026-12-16T00:00:00.000Z";
@@ -235,6 +261,10 @@ describe("ListingForm (sell)", () => {
 describe("ListingForm (edit)", () => {
   beforeEach(() => {
     sessionStorage.clear();
+    routerPush.mockReset();
+    publishListingMock.mockReset();
+    discardUploadMock.mockClear();
+    editListingMock.mockReset();
     Element.prototype.scrollIntoView = vi.fn();
   });
 
@@ -280,5 +310,75 @@ describe("ListingForm (edit)", () => {
     expect(showToast).toHaveBeenCalledWith("กรอกข้อมูลให้ครบก่อนบันทึก (1 ช่อง)", {
       tone: "alert",
     });
+  });
+
+  it("discards uploaded tiles and clears draft on cancelEditing, and redirects on POLICY_ACK_REQUIRED", async () => {
+    const uploadUuid = "22222222-2222-4222-8222-222222222222";
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:edit-preview");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    prepareImageMock.mockResolvedValueOnce({
+      blob: new Blob(["img"], { type: "image/webp" }),
+      contentType: "image/webp",
+    });
+    requestUploadSlotsMock.mockResolvedValueOnce({
+      ok: true,
+      slots: [
+        {
+          uploadId: uploadUuid,
+          url: "https://s3.test/upload",
+          fields: {},
+          expiresAt: "2026-12-22T00:00:00Z",
+        },
+      ],
+    });
+    uploadBlobMock.mockResolvedValueOnce(undefined);
+
+    const { container, unmount } = renderEdit();
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, {
+        target: { files: [new File(["img"], "photo.jpg", { type: "image/jpeg" })] },
+      });
+    });
+
+    expect(screen.getByText("รูปใหม่")).toBeTruthy();
+    expect(sessionStorage.getItem(`draft:edit:${existingItem.id}`)).toContain(uploadUuid);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "ยกเลิก" })[0]!);
+
+    expect(discardUploadMock).toHaveBeenCalledWith(uploadUuid);
+    expect(sessionStorage.getItem(`draft:edit:${existingItem.id}`)).toBeNull();
+    expect(routerPush).toHaveBeenCalledWith("/me/listings");
+    unmount();
+
+    routerPush.mockReset();
+    editListingMock.mockResolvedValueOnce({ ok: false, code: "POLICY_ACK_REQUIRED" });
+    const second = renderEdit();
+    await act(async () => {
+      submit(second.container);
+    });
+    expect(routerPush).toHaveBeenCalledWith(
+      `/welcome?next=${encodeURIComponent(`/items/${existingItem.id}/edit`)}`,
+    );
+  });
+
+  it("removes draft from sessionStorage when user clears all entered fields and tags", () => {
+    render(
+      <ListingForm
+        mode="create"
+        userId="u1"
+        meta={meta}
+        profile={profile}
+        initialQuota={{ live: 3, max: 5 }}
+        nowIso={NOW}
+      />,
+    );
+
+    const titleInput = screen.getByLabelText("ชื่อสินค้า");
+    fireEvent.change(titleInput, { target: { value: "โต๊ะ" } });
+    expect(sessionStorage.getItem("draft:sell")).not.toBeNull();
+
+    fireEvent.change(titleInput, { target: { value: "" } });
+    expect(sessionStorage.getItem("draft:sell")).toBeNull();
   });
 });

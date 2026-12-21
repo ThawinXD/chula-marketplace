@@ -137,4 +137,34 @@ describe("GET /api/auth/google/callback", () => {
     );
     expect(res.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
   });
+
+  it("skips /welcome redirect on reauth even when backend reports needsPolicyAck=true", async () => {
+    seedOAuthCookie({ reauth: true, returnTo: "/me/privacy?delete=1" });
+    cookieMap.set(SESSION_COOKIE_NAME, "existing-session-token");
+    validateAuthorizationCodeMock.mockResolvedValue({
+      idToken: () => "google.id.token",
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          sessionToken: "sess-reauth-xyz",
+          user: {
+            id: "user-1",
+            role: "USER",
+            isChulaVerified: true,
+            createdAt: "2026-12-14T00:00:00.000Z",
+          },
+          needsPolicyAck: true,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    ) as unknown as typeof fetch;
+
+    const req = new NextRequest(
+      "http://localhost:3000/api/auth/google/callback?code=auth-code&state=expected-state",
+    );
+    const res = await GET(req);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/me/privacy?delete=1");
+  });
 });

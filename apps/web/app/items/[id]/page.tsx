@@ -1,4 +1,4 @@
-import type { Lookup } from "@chula-marketplace/shared";
+import { UuidSchema, type ItemDetail, type Lookup } from "@chula-marketplace/shared";
 import { BadgeCheck, ChevronRight, Clock } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -21,7 +21,6 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   getCachedMoreFromDorm,
-  getCachedPublicItem,
   getCachedPublicItemView,
   getSafeMeta,
 } from "@/lib/cached-data";
@@ -33,18 +32,32 @@ import {
 } from "@/lib/format";
 import { computeOgCardVersion } from "@/lib/og-version";
 
+function isItemExpiredAt(item: Pick<ItemDetail, "expiresAt">, referenceIso: string): boolean {
+  if (!item.expiresAt) return false;
+  const expiresMs = Date.parse(item.expiresAt);
+  const referenceMs = Date.parse(referenceIso);
+  return Number.isFinite(expiresMs) && Number.isFinite(referenceMs) && expiresMs <= referenceMs;
+}
+
 export async function generateMetadata(props: PageProps<"/items/[id]">): Promise<Metadata> {
   const { id } = await props.params;
-  const item = await getCachedPublicItem(id).catch((err) => {
-    unstable_rethrow(err);
-    return null;
-  });
-  if (!item) {
+  if (!UuidSchema.safeParse(id).success) {
     return {
       title: "ไม่พบประกาศ",
       robots: { index: false, follow: false },
     };
   }
+  const view = await getCachedPublicItemView(id).catch((err) => {
+    unstable_rethrow(err);
+    return null;
+  });
+  if (!view || isItemExpiredAt(view.item, view.renderedAt)) {
+    return {
+      title: "ไม่พบประกาศ",
+      robots: { index: false, follow: false },
+    };
+  }
+  const { item } = view;
 
   const meta = await getSafeMeta();
   const env = getServerEnv();
@@ -186,9 +199,12 @@ function SellerSummaryContent({
 
 async function ItemDetailContent({ params }: Pick<PageProps<"/items/[id]">, "params">) {
   const { id } = await params;
+  if (!UuidSchema.safeParse(id).success) {
+    notFound();
+  }
   const [view, meta] = await Promise.all([getCachedPublicItemView(id), getSafeMeta()]);
 
-  if (!view) {
+  if (!view || isItemExpiredAt(view.item, view.renderedAt)) {
     notFound();
   }
   const { item, renderedAt } = view;

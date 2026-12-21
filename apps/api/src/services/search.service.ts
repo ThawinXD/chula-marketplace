@@ -68,6 +68,8 @@ export class SearchService {
       sort: effectiveSort,
     };
 
+    const includeCategoryCounts = query.purpose !== 'SUGGESTION';
+
     // Unknown category or dorm slug matches no active listings.
     if ((query.category && categoryId === null) || (query.dorm && dormBuildingId === null)) {
       const empty: BrowseResponse = {
@@ -76,6 +78,7 @@ export class SearchService {
         limit: query.limit,
         total: 0,
         source: 'search',
+        ...(includeCategoryCounts && query.dorm && dormBuildingId === null ? { categoryCounts: {} } : {}),
       };
       await this.recordSearchAnalytics(query, filtersMeta, 0, 'search');
       return empty;
@@ -86,14 +89,15 @@ export class SearchService {
     // A whole minute so Meilisearch filter caching stays effective, rounded up: a listing may leave
     // results up to a minute before it expires, but never shows after (the detail page would 404).
     const nowUnix = Math.ceil(Date.now() / 60_000) * 60;
-    const filterClauses = [`status = "ACTIVE"`, `expiresAtUnix > ${nowUnix}`];
-    if (categoryId != null) filterClauses.push(`categoryId = ${categoryId}`);
-    if (dormBuildingId != null) filterClauses.push(`dormBuildingId = ${dormBuildingId}`);
-    if (query.minPrice != null) filterClauses.push(`priceThb >= ${query.minPrice}`);
-    if (query.maxPrice != null) filterClauses.push(`priceThb <= ${query.maxPrice}`);
+    const baseFilterClauses = [`status = "ACTIVE"`, `expiresAtUnix > ${nowUnix}`];
+    if (dormBuildingId != null) baseFilterClauses.push(`dormBuildingId = ${dormBuildingId}`);
+    if (query.minPrice != null) baseFilterClauses.push(`priceThb >= ${query.minPrice}`);
+    if (query.maxPrice != null) baseFilterClauses.push(`priceThb <= ${query.maxPrice}`);
     if (normalizedTags && normalizedTags.length > 0) {
-      filterClauses.push(`tags IN [${normalizedTags.map(quoteFilterValue).join(', ')}]`);
+      baseFilterClauses.push(`tags IN [${normalizedTags.map(quoteFilterValue).join(', ')}]`);
     }
+    const fullFilterClauses =
+      categoryId != null ? [...baseFilterClauses, `categoryId = ${categoryId}`] : baseFilterClauses;
 
     const sortParam =
       effectiveSort === 'newest'
@@ -105,16 +109,31 @@ export class SearchService {
             : undefined;
 
     try {
-      const result = await this.searchAdapter.search<SearchHit>(
-        query.q ?? '',
-        {
-          filter: filterClauses.join(' AND '),
-          ...(sortParam ? { sort: sortParam } : {}),
-          offset,
-          limit: query.limit,
-        },
-        500,
-      );
+      const needsSeparateFacetQuery = includeCategoryCounts && categoryId != null;
+      const [result, facetQueryResult] = await Promise.all([
+        this.searchAdapter.search<SearchHit>(
+          query.q ?? '',
+          {
+            filter: fullFilterClauses.join(' AND '),
+            ...(sortParam ? { sort: sortParam } : {}),
+            ...(!needsSeparateFacetQuery && includeCategoryCounts ? { facets: ['categoryId'] } : {}),
+            offset,
+            limit: query.limit,
+          },
+          500,
+        ),
+        needsSeparateFacetQuery
+          ? this.searchAdapter.search<SearchHit>(
+              query.q ?? '',
+              {
+                filter: baseFilterClauses.join(' AND '),
+                facets: ['categoryId'],
+                limit: 0,
+              },
+              500,
+            )
+          : Promise.resolve(null),
+      ]);
 
       const items: ItemCard[] = result.hits.map((hit) => ({
         id: hit.id,
@@ -127,6 +146,15 @@ export class SearchService {
         publishedAt: new Date(hit.publishedAtUnix * 1000).toISOString(),
       }));
       const total = result.estimatedTotalHits ?? items.length;
+      const rawDistribution =
+        (facetQueryResult ?? result).facetDistribution?.['categoryId'];
+      let categoryCounts: Record<string, number> | undefined;
+      if (includeCategoryCounts && rawDistribution) {
+        categoryCounts = {};
+        for (const [key, value] of Object.entries(rawDistribution)) {
+          categoryCounts[key] = Number(value);
+        }
+      }
 
       await this.recordSearchAnalytics(query, filtersMeta, total, 'search');
       return {
@@ -135,6 +163,7 @@ export class SearchService {
         limit: query.limit,
         total,
         source: 'search',
+        ...(categoryCounts ? { categoryCounts } : {}),
       };
     } catch (error) {
       this.logger.warn(
@@ -154,6 +183,7 @@ export class SearchService {
         sort: effectiveSort,
         limit: query.limit,
         offset,
+        includeCategoryCounts,
       });
 
       const imgBase = this.config.IMG_PUBLIC_BASE.replace(/\/$/, '');
@@ -175,6 +205,7 @@ export class SearchService {
         limit: query.limit,
         total: fallback.total,
         source: 'database',
+        ...(fallback.categoryCounts ? { categoryCounts: fallback.categoryCounts } : {}),
       };
     }
   }

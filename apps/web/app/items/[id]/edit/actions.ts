@@ -2,6 +2,7 @@
 
 import {
   EditRequestSchema,
+  UuidSchema,
   type EditRequest,
   type ErrorCode,
   type SellerItem,
@@ -26,6 +27,9 @@ export async function editListingAction(
   itemId: string,
   input: EditRequest,
 ): Promise<EditActionResult> {
+  if (!UuidSchema.safeParse(itemId).success) {
+    return { ok: false, code: "VALIDATION_FAILED" };
+  }
   const parsed = EditRequestSchema.safeParse(input);
   if (!parsed.success) {
     const fields: Record<string, string> = {};
@@ -47,6 +51,7 @@ export async function editListingAction(
     updateTag(`item:${item.id}`);
     updateTag("browse");
     updateTag("meta");
+    updateTag("search-suggestions");
     return { ok: true, item };
   } catch (error) {
     if (isApiError(error)) {

@@ -22,6 +22,7 @@ import {
   restoreAdminItemAction,
   setAdminLegalHoldAction,
 } from "@/app/admin/actions";
+import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import {
   AdminAuditFooterNote,
   AdminItemStatusBadge,
@@ -158,6 +159,8 @@ export function AdminReportsClient({
   const router = useRouter();
   const { showToast } = useToast();
   const nowDate = useMemo(() => new Date(nowIso), [nowIso]);
+  const returnPath =
+    activeTab === "DECIDED" ? "/admin/reports?status=DECIDED" : "/admin/reports";
 
   const decidedGroups = useMemo(() => groupDecidedReports(decidedReports), [decidedReports]);
 
@@ -194,7 +197,9 @@ export function AdminReportsClient({
     }
     return ids;
   }, [activeTab, currentItemId, decidedGroups]);
-  const itemDetails = useAdminItemDetails(detailIds);
+  const itemDetails = useAdminItemDetails(detailIds, (code) => {
+    handleAdminAuthFailure(router, code, returnPath);
+  });
 
   const [userDetailMap, setUserDetailMap] = useState<Record<string, AdminUserDetail | "missing">>({});
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -222,6 +227,9 @@ export function AdminReportsClient({
     let cancelled = false;
     fetchAdminUserDetailAction(currentSellerId).then((res) => {
       if (cancelled) return;
+      if (!res.ok && handleAdminAuthFailure(router, res.code, returnPath)) {
+        return;
+      }
       setUserDetailMap((prev) => ({
         ...prev,
         [currentSellerId]: res.ok ? res.data : "missing",
@@ -230,7 +238,7 @@ export function AdminReportsClient({
     return () => {
       cancelled = true;
     };
-  }, [currentSellerId, userDetailMap]);
+  }, [currentSellerId, userDetailMap, router, returnPath]);
 
   function sellerDetail(sellerId: string | null | undefined): AdminUserDetail | null {
     if (!sellerId) return null;
@@ -261,6 +269,10 @@ export function AdminReportsClient({
         invalidateCachedItem(target.itemId, target.sellerId);
         showToast("คืนสถานะประกาศแล้ว");
         router.refresh();
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setRestoreTarget(null);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
@@ -303,6 +315,10 @@ export function AdminReportsClient({
         router.refresh();
         return;
       }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setRemoveTarget(null);
+        return;
+      }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setRemoveTarget(null);
         invalidateCachedItem(target.itemId, target.sellerId);
@@ -326,6 +342,10 @@ export function AdminReportsClient({
         invalidateCachedItem(target.itemId, target.sellerId);
         showToast(`แบนผู้ใช้แล้ว ลบประกาศ ${res.data.removedItemIds.length} รายการ`);
         router.refresh();
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setBanTarget(null);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
@@ -352,6 +372,11 @@ export function AdminReportsClient({
         invalidateCachedItem(target.itemId);
         showToast(body.hold ? "ระงับประกาศแล้ว" : "ปลดการระงับแล้ว");
         router.refresh();
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setHoldTarget(null);
+        setReleaseTarget(null);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {

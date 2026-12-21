@@ -208,33 +208,52 @@ export class ModerationService {
     ctx: RequestContext,
     itemId: string,
     reason: ReportReason,
+    options: { legalHold?: boolean } = {},
   ): Promise<{ ok: true }> {
     const adminId = ctx.actor!.userId;
     let shouldPurge = false;
 
-    await this.db.transaction().execute(async (tx) => {
-      const item = await this.itemsRepo.findForUpdate(tx, itemId);
-      if (!item) {
-        throw new AppError('NOT_FOUND');
-      }
-      if (item.status !== 'ACTIVE' && item.status !== 'UNDER_REVIEW') {
-        throw new AppError('INVALID_STATE');
-      }
+    const runTx = () =>
+      this.db.transaction().execute(async (tx) => {
+        const item = await this.itemsRepo.findForUpdate(tx, itemId);
+        if (!item) {
+          throw new AppError('NOT_FOUND');
+        }
+        if (item.status !== 'ACTIVE' && item.status !== 'UNDER_REVIEW') {
+          throw new AppError('INVALID_STATE');
+        }
 
-      await this.itemsRepo.removeByAdmin(tx, itemId, reason);
-      await this.reportsRepo.resolveOpenForItem(tx, itemId, 'UPHELD', adminId);
-      if (!item.legalHold) {
-        await this.imagesRepo.markPendingByItemId(tx, itemId);
-        shouldPurge = true;
-      }
+        let effectiveLegalHold = item.legalHold;
+        if (options.legalHold && !item.legalHold) {
+          const holdReason = reason === 'SCAM' ? 'SCAM_EVIDENCE' : 'OFFICIAL_REQUEST';
+          await this.itemsRepo.setLegalHold(tx, itemId, holdReason);
+          await this.accessLogsRepo.insert(tx, ctx, 'LEGAL_HOLD_SET', {
+            targetId: itemId,
+            metadata: { reason: holdReason },
+          });
+          effectiveLegalHold = true;
+        }
 
-      await this.accessLogsRepo.insert(tx, ctx, 'LISTING_REMOVED_BY_ADMIN', {
-        targetId: itemId,
-        metadata: { reason },
+        await this.itemsRepo.removeByAdmin(tx, itemId, reason);
+        await this.reportsRepo.resolveOpenForItem(tx, itemId, 'UPHELD', adminId);
+        if (!effectiveLegalHold) {
+          await this.imagesRepo.markPendingByItemId(tx, itemId);
+          shouldPurge = true;
+        }
+
+        await this.accessLogsRepo.insert(tx, ctx, 'LISTING_REMOVED_BY_ADMIN', {
+          targetId: itemId,
+          metadata: { reason },
+        });
+        await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
+        await this.outboxRepo.enqueue(tx, 'EMAIL_LISTING_REMOVED', { itemId });
       });
-      await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
-      await this.outboxRepo.enqueue(tx, 'EMAIL_LISTING_REMOVED', { itemId });
-    });
+
+    if (options.legalHold) {
+      await this.purgeService.withItemLock(itemId, runTx);
+    } else {
+      await runTx();
+    }
 
     if (shouldPurge) {
       await this.purgeService.purgeItemNow(itemId);

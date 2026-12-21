@@ -6,10 +6,11 @@ const SELLER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const TAKEDOWN_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
 const EXTRA_ITEM_ID = "3c4d5e6f-7a8b-4c9d-ae0f-2a3b4c5d6e7f";
 
-const { cacheMock, cookieMap, apiMock, callOrder } = vi.hoisted(() => ({
+const { cacheMock, cookieMap, cookieSetMock, cookieDeleteMock, apiMock } = vi.hoisted(() => ({
   cacheMock: { updateTag: vi.fn(), revalidatePath: vi.fn() },
   cookieMap: new Map<string, string>(),
-  callOrder: [] as string[],
+  cookieSetMock: vi.fn(),
+  cookieDeleteMock: vi.fn(),
   apiMock: {
     fetchMe: vi.fn(),
     fetchAdminItems: vi.fn(),
@@ -33,6 +34,16 @@ const { cacheMock, cookieMap, apiMock, callOrder } = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => cacheMock);
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    set: cookieSetMock,
+    delete: cookieDeleteMock,
+    get: (name: string) => {
+      const value = cookieMap.get(name);
+      return value !== undefined ? { name, value } : undefined;
+    },
+  }),
+}));
 vi.mock("@/lib/auth", () => ({
   getSessionToken: async () => cookieMap.get(SESSION_COOKIE_NAME) ?? null,
   getRequestClientContext: async () => ({ ip: "127.0.0.1", ua: "Vitest", country: "TH" }),
@@ -53,16 +64,9 @@ describe("admin actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     cookieMap.clear();
-    callOrder.length = 0;
 
-    apiMock.postAdminLegalHold.mockImplementation(async () => {
-      callOrder.push("legalHold");
-      return { ok: true };
-    });
-    apiMock.postAdminRemoveItem.mockImplementation(async () => {
-      callOrder.push("removeItem");
-      return { ok: true };
-    });
+    apiMock.postAdminLegalHold.mockResolvedValue({ ok: true });
+    apiMock.postAdminRemoveItem.mockResolvedValue({ ok: true });
   });
 
   it("accepts the legal-hold filter as a boolean and sends it to the API", async () => {
@@ -83,20 +87,30 @@ describe("admin actions", () => {
     expect(underReview.ok).toBe(true);
   });
 
-  it("rejects guests and non-admin accounts with FORBIDDEN", async () => {
+  it("maps guests/401 to UNAUTHENTICATED, unacked policy to POLICY_ACK_REQUIRED, and non-admins to FORBIDDEN", async () => {
     const guestRes = await restoreAdminItemAction(ITEM_ID);
-    expect(guestRes).toEqual({ ok: false, code: "FORBIDDEN" });
+    expect(guestRes).toEqual({ ok: false, code: "UNAUTHENTICATED" });
     expect(apiMock.fetchMe).not.toHaveBeenCalled();
 
-    cookieMap.set(SESSION_COOKIE_NAME, "user-sess");
-    apiMock.fetchMe.mockResolvedValue({ id: SELLER_ID, role: "USER" });
+    cookieMap.set(SESSION_COOKIE_NAME, "expired-sess");
+    apiMock.fetchMe.mockRejectedValueOnce({ status: 401, code: "UNAUTHENTICATED", isOffline: false });
+    const expiredRes = await restoreAdminItemAction(ITEM_ID);
+    expect(expiredRes).toEqual({ ok: false, code: "UNAUTHENTICATED" });
+    expect(cookieSetMock).toHaveBeenCalled();
 
+    cookieMap.set(SESSION_COOKIE_NAME, "user-sess");
+    apiMock.fetchMe.mockResolvedValueOnce({ id: SELLER_ID, role: "USER" });
     const userRes = await restoreAdminItemAction(ITEM_ID);
     expect(userRes).toEqual({ ok: false, code: "FORBIDDEN" });
+
+    cookieMap.set(SESSION_COOKIE_NAME, "admin-unacked");
+    apiMock.fetchMe.mockResolvedValueOnce({ id: "admin-1", role: "ADMIN", needsPolicyAck: true });
+    const policyRes = await restoreAdminItemAction(ITEM_ID);
+    expect(policyRes).toEqual({ ok: false, code: "POLICY_ACK_REQUIRED" });
     expect(apiMock.postAdminRestoreItem).not.toHaveBeenCalled();
   });
 
-  it("sets legal hold before removing listing when legalHold=true on removeAdminItemAction", async () => {
+  it("removes listing with atomic legalHold flag and revalidates search suggestions", async () => {
     cookieMap.set(SESSION_COOKIE_NAME, "admin-sess");
     apiMock.fetchMe.mockResolvedValue({ id: "admin-1", role: "ADMIN" });
 
@@ -110,16 +124,17 @@ describe("admin actions", () => {
     });
 
     expect(res).toEqual({ ok: true, data: { removedItemIds: [ITEM_ID] } });
-    expect(callOrder).toEqual(["legalHold", "removeItem"]);
-    expect(apiMock.postAdminLegalHold).toHaveBeenCalledWith(
+    expect(apiMock.postAdminLegalHold).not.toHaveBeenCalled();
+    expect(apiMock.postAdminRemoveItem).toHaveBeenCalledWith(
       "admin-sess",
       ITEM_ID,
-      { hold: true, reason: "SCAM_EVIDENCE" },
+      { reason: "SCAM", legalHold: true },
       expect.any(Object),
     );
     expect(cacheMock.updateTag).toHaveBeenCalledWith(`item:${ITEM_ID}`);
     expect(cacheMock.updateTag).toHaveBeenCalledWith("browse");
     expect(cacheMock.updateTag).toHaveBeenCalledWith("meta");
+    expect(cacheMock.updateTag).toHaveBeenCalledWith("search-suggestions");
     expect(cacheMock.revalidatePath).toHaveBeenCalledWith("/admin", "layout");
   });
 

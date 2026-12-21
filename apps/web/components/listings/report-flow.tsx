@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { submitReportAction } from "@/app/items/[id]/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
@@ -20,6 +21,7 @@ import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { TextareaField } from "@/components/ui/text-field";
 import { useToast } from "@/components/ui/toast";
 import { REPORT_REASONS_UI, reportErrorCopy, type ReportReasonMeta } from "@/lib/copy/errors";
+import { clearHeaderProfile } from "@/lib/header-profile";
 import { PromptSheet } from "./prompt-sheet";
 
 export interface ReportFlowProps {
@@ -181,6 +183,7 @@ export function ReportFlow({
   onClose,
   onMarkedReported,
 }: ReportFlowProps) {
+  const router = useRouter();
   const { isOffline } = useSiteStatus();
   const { showToast } = useToast();
   const isDesktop = useIsDesktop();
@@ -251,7 +254,14 @@ export function ReportFlow({
     }
 
     if (res.code === "UNAUTHENTICATED") {
+      clearHeaderProfile();
       setView("login");
+      return;
+    }
+
+    if (res.code === "POLICY_ACK_REQUIRED") {
+      onClose();
+      router.push(`/welcome?next=${encodeURIComponent(`/items/${itemId}?report=1`)}`);
       return;
     }
 

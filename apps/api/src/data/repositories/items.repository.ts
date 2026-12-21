@@ -96,6 +96,7 @@ export interface BrowseFallbackFilters {
   sort: BrowseSort;
   limit: number;
   offset: number;
+  includeCategoryCounts?: boolean;
 }
 
 export interface BrowseFallbackCardRow {
@@ -434,7 +435,11 @@ export class ItemsRepository {
   async browseFallback(
     db: Executor,
     filters: BrowseFallbackFilters,
-  ): Promise<{ rows: BrowseFallbackCardRow[]; total: number }> {
+  ): Promise<{
+    rows: BrowseFallbackCardRow[];
+    total: number;
+    categoryCounts?: Record<string, number>;
+  }> {
     const cat = filters.categoryId ?? null;
     const dorm = filters.dormBuildingId ?? null;
     const minPrice = filters.minPrice ?? null;
@@ -448,10 +453,9 @@ export class ItemsRepository {
           ? sql`i.price_thb DESC, i.published_at DESC`
           : sql`i.published_at DESC`;
 
-    const where = sql`
+    const baseWhere = sql`
       i.status = 'ACTIVE'
       AND i.expires_at > NOW()
-      AND (${cat}::smallint IS NULL OR i.category_id = ${cat})
       AND (${dorm}::smallint IS NULL OR i.dorm_building_id = ${dorm})
       AND (${minPrice}::int IS NULL OR i.price_thb >= ${minPrice})
       AND (${maxPrice}::int IS NULL OR i.price_thb <= ${maxPrice})
@@ -462,8 +466,12 @@ export class ItemsRepository {
         WHERE it.item_id = i.id AND t.name = ANY(${tags}::text[])
       ))
     `;
+    const where = sql`
+      ${baseWhere}
+      AND (${cat}::smallint IS NULL OR i.category_id = ${cat})
+    `;
 
-    const [countRes, rowsRes] = await Promise.all([
+    const [countRes, rowsRes, facetRows] = await Promise.all([
       sql<{ total: number }>`SELECT COUNT(*)::int AS total FROM items i WHERE ${where}`.execute(db),
       sql<BrowseFallbackCardRow>`
         SELECT i.id,
@@ -484,11 +492,28 @@ export class ItemsRepository {
         ORDER BY ${orderBy}
         LIMIT ${filters.limit} OFFSET ${filters.offset}
       `.execute(db),
+      filters.includeCategoryCounts
+        ? sql<{ categoryId: number; count: number }>`
+            SELECT i.category_id AS "categoryId", COUNT(*)::int AS count
+            FROM items i
+            WHERE ${baseWhere}
+            GROUP BY i.category_id
+          `.execute(db)
+        : Promise.resolve(null),
     ]);
+
+    let categoryCounts: Record<string, number> | undefined;
+    if (facetRows) {
+      categoryCounts = {};
+      for (const row of facetRows.rows) {
+        categoryCounts[String(row.categoryId)] = Number(row.count);
+      }
+    }
 
     return {
       rows: rowsRes.rows,
       total: countRes.rows[0]?.total ?? 0,
+      ...(categoryCounts ? { categoryCounts } : {}),
     };
   }
 

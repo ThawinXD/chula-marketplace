@@ -561,6 +561,7 @@ export interface BrowseResponse {
   limit: number;
   total: number;
   source: 'search' | 'database';
+  categoryCounts?: Record<string, number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -698,6 +699,7 @@ export type AdminItemsQuery = z.infer<typeof AdminItemsQuerySchema>;
 
 export const AdminRemoveRequestSchema = z.object({
   reason: z.enum(REPORT_REASONS),
+  legalHold: z.boolean().optional(),
 });
 export type AdminRemoveRequest = z.infer<typeof AdminRemoveRequestSchema>;
 

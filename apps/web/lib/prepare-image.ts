@@ -127,8 +127,14 @@ export function uploadBlobToPresignedPost(
   blob: Blob,
   contentType: "image/webp" | "image/jpeg",
   onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Upload aborted", "AbortError"));
+      return;
+    }
+
     const formData = new FormData();
     for (const [key, value] of Object.entries(slot.fields)) {
       formData.append(key, value);
@@ -138,6 +144,26 @@ export function uploadBlobToPresignedPost(
     formData.append("file", blob, `photo.${ext}`);
 
     const xhr = new XMLHttpRequest();
+    let settled = false;
+
+    const cleanup = () => {
+      if (signal && onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      xhr.abort();
+      reject(new DOMException("Upload aborted", "AbortError"));
+    };
+
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
     xhr.open("POST", slot.url, true);
 
     xhr.upload.onprogress = (event) => {
@@ -147,6 +173,9 @@ export function uploadBlobToPresignedPost(
     };
 
     xhr.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress?.(100);
         resolve();
@@ -155,8 +184,24 @@ export function uploadBlobToPresignedPost(
       }
     };
 
-    xhr.onerror = () => reject(new Error("Network error during upload"));
-    xhr.ontimeout = () => reject(new Error("Upload timed out"));
+    xhr.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("Network error during upload"));
+    };
+    xhr.ontimeout = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("Upload timed out"));
+    };
+    xhr.onabort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new DOMException("Upload aborted", "AbortError"));
+    };
     xhr.timeout = 60_000;
     xhr.send(formData);
   });

@@ -79,3 +79,22 @@ export function clearListingDraft(key: string): void {
     // Ignore
   }
 }
+
+/** Clears every listing draft stored in this tab (used on logout and account erasure). */
+export function clearAllListingDrafts(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i);
+      if (key?.startsWith("draft:")) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore
+  }
+}

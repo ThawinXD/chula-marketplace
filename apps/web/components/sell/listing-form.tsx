@@ -26,7 +26,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { editListingAction } from "@/app/items/[id]/edit/actions";
-import { publishListingAction } from "@/app/sell/actions";
+import { discardUploadAction, publishListingAction } from "@/app/sell/actions";
 import { AppBar } from "@/components/layout/app-bar";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { ItemCard } from "@/components/listings/item-card";
@@ -52,6 +52,7 @@ import {
   sellDraftKey,
   type ListingDraft,
 } from "@/lib/draft-storage";
+import { clearHeaderProfile } from "@/lib/header-profile";
 import { formatRelativeThaiTime, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
 import { LimitReachedCard } from "./limit-reached-card";
 import { ListingPreviewCard, type PreviewPhoto } from "./listing-preview-card";
@@ -233,8 +234,12 @@ function ListingFormInner({
       title.trim() !== "" ||
       description.trim() !== "" ||
       priceText.trim() !== "" ||
+      tags.length > 0 ||
       uploadedIds.length > 0;
-    if (!hasAnyInput) return;
+    if (!hasAnyInput) {
+      clearListingDraft(draftKey);
+      return;
+    }
 
     saveListingDraft(draftKey, {
       userId,
@@ -535,7 +540,12 @@ function ListingFormInner({
         }
 
         if (res.code === "UNAUTHENTICATED") {
+          clearHeaderProfile();
           setSessionExpiredOpen(true);
+          return;
+        }
+        if (res.code === "POLICY_ACK_REQUIRED") {
+          router.push(`/welcome?next=${encodeURIComponent("/sell")}`);
           return;
         }
         if (res.code === "QUOTA_EXCEEDED") {
@@ -601,7 +611,14 @@ function ListingFormInner({
         }
 
         if (res.code === "UNAUTHENTICATED") {
+          clearHeaderProfile();
           setSessionExpiredOpen(true);
+          return;
+        }
+        if (res.code === "POLICY_ACK_REQUIRED") {
+          router.push(
+            `/welcome?next=${encodeURIComponent(`/items/${existingItem.id}/edit`)}`,
+          );
           return;
         }
         if (res.code === "INVALID_STATE") {
@@ -772,6 +789,11 @@ function ListingFormInner({
   const showPrefilledContacts = !isEdit && hasSavedContacts && !contactsDifferFromSaved;
 
   function cancelEditing() {
+    for (const tile of tiles) {
+      if (tile.kind === "upload" && tile.uploadId) {
+        void discardUploadAction(tile.uploadId);
+      }
+    }
     clearListingDraft(draftKey);
     router.push("/me/listings");
   }
@@ -830,6 +852,13 @@ function ListingFormInner({
                 error={fieldErrors.images}
                 disabled={submitting || isOffline}
                 onSessionExpired={() => setSessionExpiredOpen(true)}
+                onPolicyAckRequired={() =>
+                  router.push(
+                    `/welcome?next=${encodeURIComponent(
+                      isEdit && existingItem ? `/items/${existingItem.id}/edit` : "/sell",
+                    )}`,
+                  )
+                }
                 mode={mode}
               />
             </section>

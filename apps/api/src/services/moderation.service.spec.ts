@@ -107,9 +107,13 @@ function makeRemovalHarness(item: { status: string; legalHold: boolean } | null)
   } as unknown as Db;
   const enqueue = vi.fn(async () => undefined);
   const removeByAdmin = vi.fn(async () => undefined);
+  const setLegalHold = vi.fn(async () => undefined);
+  const markPendingByItemId = vi.fn(async () => undefined);
+  const withItemLock = vi.fn(async (_itemId: string, fn: () => Promise<unknown>) => fn());
   const itemsRepo = {
     findForUpdate: vi.fn(async () => (item ? { id: 'item-1', sellerId: 'seller-1', expiresAt: new Date(), ...item } : null)),
     removeByAdmin,
+    setLegalHold,
     removeActiveForBannedSeller: vi.fn(async () => [
       { id: 'item-1', legalHold: false },
       { id: 'item-2', legalHold: false },
@@ -125,7 +129,7 @@ function makeRemovalHarness(item: { status: string; legalHold: boolean } | null)
     db,
     { IMG_PUBLIC_BASE: 'http://img.localhost:3902' } as Config,
     itemsRepo,
-    { markPendingByItemId: vi.fn(async () => undefined) } as unknown as ImagesRepository,
+    { markPendingByItemId } as unknown as ImagesRepository,
     {} as TagsRepository,
     {
       resolveOpenForItem: vi.fn(async () => undefined),
@@ -136,9 +140,9 @@ function makeRemovalHarness(item: { status: string; legalHold: boolean } | null)
     { revokeAllForUser: vi.fn(async () => undefined) } as unknown as SessionsRepository,
     { enqueue } as unknown as OutboxRepository,
     { insert: vi.fn(async () => undefined) } as unknown as AccessLogsRepository,
-    { purgeItemNow: vi.fn(async () => undefined) } as unknown as PurgeService,
+    { purgeItemNow: vi.fn(async () => undefined), withItemLock } as unknown as PurgeService,
   );
-  return { service, tx, enqueue, removeByAdmin };
+  return { service, tx, enqueue, removeByAdmin, setLegalHold, markPendingByItemId, withItemLock };
 }
 
 describe('ModerationService listing-removed email', () => {
@@ -150,11 +154,31 @@ describe('ModerationService listing-removed email', () => {
     expect(enqueue).toHaveBeenCalledWith(tx, 'SEARCH_SYNC', { itemId: 'item-1' });
   });
 
-  it('queues nothing when the removal is refused', async () => {
-    const { service, enqueue } = makeRemovalHarness({ status: 'SOLD', legalHold: false });
-    await expect(service.removeItem(adminContext(), 'item-1', 'SCAM')).rejects.toMatchObject({
+  it('sets legal hold atomically before removing and skips image purge when legalHold=true', async () => {
+    const { service, tx, setLegalHold, removeByAdmin, markPendingByItemId, withItemLock } =
+      makeRemovalHarness({ status: 'UNDER_REVIEW', legalHold: false });
+    await service.removeItem(adminContext(), 'item-1', 'SCAM', { legalHold: true });
+    expect(withItemLock).toHaveBeenCalledWith('item-1', expect.any(Function));
+    expect(setLegalHold).toHaveBeenCalledWith(tx, 'item-1', 'SCAM_EVIDENCE');
+    expect(removeByAdmin).toHaveBeenCalledWith(tx, 'item-1', 'SCAM');
+    expect(markPendingByItemId).not.toHaveBeenCalled();
+  });
+
+  it('does not re-set legal hold or fail when item is already held and legalHold=true', async () => {
+    const { service, setLegalHold, removeByAdmin, markPendingByItemId } =
+      makeRemovalHarness({ status: 'ACTIVE', legalHold: true });
+    await service.removeItem(adminContext(), 'item-1', 'SPAM', { legalHold: true });
+    expect(setLegalHold).not.toHaveBeenCalled();
+    expect(removeByAdmin).toHaveBeenCalled();
+    expect(markPendingByItemId).not.toHaveBeenCalled();
+  });
+
+  it('queues nothing and sets no legal hold when the removal is refused', async () => {
+    const { service, enqueue, setLegalHold } = makeRemovalHarness({ status: 'SOLD', legalHold: false });
+    await expect(service.removeItem(adminContext(), 'item-1', 'SCAM', { legalHold: true })).rejects.toMatchObject({
       code: 'INVALID_STATE',
     });
+    expect(setLegalHold).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
 

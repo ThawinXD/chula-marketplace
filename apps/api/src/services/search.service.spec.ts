@@ -89,4 +89,87 @@ describe('SearchService.browse', () => {
     await service.browse(BrowseQuerySchema.parse({ sort: 'price_desc' }));
     expect(search.mock.calls[1]![1].sort).toEqual(['priceThb:desc', 'publishedAtUnix:desc']);
   });
+
+  it('computes categoryCounts filtered by active non-category filters (dorm/price/q) and skips facets for SUGGESTION', async () => {
+    const search = vi.fn(
+      async (_q: string, _params: { filter?: string | string[]; facets?: string[]; limit?: number }) => ({
+        hits: [],
+        estimatedTotalHits: 0,
+        facetDistribution: {
+          categoryId: { '1': 2, '3': 1 },
+        },
+      }),
+    );
+    const metaRepo = {
+      findCategoryIdBySlug: vi.fn(async () => 1),
+      findDormIdBySlug: vi.fn(async () => 7),
+    } as unknown as MetaRepository;
+
+    const service = new SearchService(
+      {} as Db,
+      { IMG_PUBLIC_BASE: 'https://img.example.com' } as Config,
+      createPinoLogger('silent'),
+      { search } as unknown as SearchAdapter,
+      {} as ItemsRepository,
+      metaRepo,
+      { insertSearchPerformed: vi.fn(async () => undefined) } as unknown as AnalyticsRepository,
+    );
+
+    const dormOnly = await service.browse(BrowseQuerySchema.parse({ dorm: 'champa' }));
+    expect(dormOnly.categoryCounts).toEqual({ '1': 2, '3': 1 });
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls[0]![1].facets).toEqual(['categoryId']);
+    expect(String(search.mock.calls[0]![1].filter)).toContain('dormBuildingId = 7');
+
+    search.mockClear();
+    const catAndDorm = await service.browse(
+      BrowseQuerySchema.parse({ category: 'books', dorm: 'champa' }),
+    );
+    expect(catAndDorm.categoryCounts).toEqual({ '1': 2, '3': 1 });
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(String(search.mock.calls[0]![1].filter)).toContain('categoryId = 1');
+    expect(String(search.mock.calls[1]![1].filter)).not.toContain('categoryId = 1');
+    expect(search.mock.calls[1]![1].facets).toEqual(['categoryId']);
+    expect(search.mock.calls[1]![1].limit).toBe(0);
+
+    search.mockClear();
+    const suggestion = await service.browse(
+      BrowseQuerySchema.parse({ q: 'fan', limit: 4, purpose: 'SUGGESTION' }),
+    );
+    expect(suggestion.categoryCounts).toBeUndefined();
+    expect(search.mock.calls[0]![1].facets).toBeUndefined();
+  });
+
+  it('forwards Postgres browseFallback categoryCounts when Meilisearch is unavailable', async () => {
+    const search = vi.fn(async () => {
+      throw new Error('Meilisearch down');
+    });
+    const browseFallback = vi.fn(async () => ({
+      rows: [],
+      total: 4,
+      categoryCounts: { '2': 4 },
+    }));
+    const metaRepo = {
+      findCategoryIdBySlug: vi.fn(async () => undefined),
+      findDormIdBySlug: vi.fn(async () => 5),
+    } as unknown as MetaRepository;
+
+    const service = new SearchService(
+      {} as Db,
+      { IMG_PUBLIC_BASE: 'https://img.example.com' } as Config,
+      createPinoLogger('silent'),
+      { search } as unknown as SearchAdapter,
+      { browseFallback } as unknown as ItemsRepository,
+      metaRepo,
+      { insertSearchPerformed: vi.fn(async () => undefined) } as unknown as AnalyticsRepository,
+    );
+
+    const res = await service.browse(BrowseQuerySchema.parse({ dorm: 'champi' }));
+    expect(res.source).toBe('database');
+    expect(res.categoryCounts).toEqual({ '2': 4 });
+    expect(browseFallback).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ dormBuildingId: 5, includeCategoryCounts: true }),
+    );
+  });
 });

@@ -10,8 +10,10 @@ import {
 } from "@chula-marketplace/shared";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Fragment, useId, useMemo, useState, useTransition } from "react";
 import { queryAdminAccessLogsAction } from "@/app/admin/actions";
+import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import { AdminInfoNotice, AdminPageHeader } from "@/components/admin/admin-primitives";
 import { Button } from "@/components/ui/button";
 import { Select, type SelectOption } from "@/components/ui/select";
@@ -45,6 +47,7 @@ export function AdminLogsClient({
   defaultFromDate: string;
   defaultToDate: string;
 }) {
+  const router = useRouter();
   const actorInputId = useId();
   const targetInputId = useId();
   const fromInputId = useId();
@@ -131,6 +134,9 @@ export function AdminLogsClient({
       });
 
       if (!res.ok) {
+        if (handleAdminAuthFailure(router, res.code, "/admin/logs")) {
+          return;
+        }
         setErrorMessage(adminErrorCopy(res.code, "access_logs"));
         return;
       }

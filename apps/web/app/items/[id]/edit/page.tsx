@@ -1,3 +1,4 @@
+import { UuidSchema } from "@chula-marketplace/shared";
 import type { Metadata } from "next";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
@@ -21,6 +22,10 @@ async function EditListingContent({
     requireAuth({ nextPath: `/items/${id}/edit` }),
     getSafeMeta(),
   ]);
+
+  if (!UuidSchema.safeParse(id).success) {
+    notFound();
+  }
 
   let item;
   try {

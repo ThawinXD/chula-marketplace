@@ -7,13 +7,25 @@ import { MobilePageSearch } from "@/components/layout/mobile-page-search";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { ERROR_PAGE_TITLE, errorPageBody } from "@/lib/copy/errors";
 
+function errorDigestOf(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "digest" in error) {
+    return typeof error.digest === "string" ? error.digest : null;
+  }
+  return null;
+}
+
 export default function AppError({
   error,
+  retry,
   reset,
 }: {
-  error: Error & { digest?: string };
-  reset: () => void;
+  error: unknown;
+  retry: () => void;
+  reset?: () => void;
 }) {
+  const handleRetry = retry ?? reset;
+  const digest = errorDigestOf(error);
+
   return (
     <MarketplaceShell>
       <MobilePageSearch />
@@ -25,14 +37,14 @@ export default function AppError({
           </div>
           <h1 className="text-[20px] leading-[30px] font-semibold text-text">{ERROR_PAGE_TITLE}</h1>
           <p className="text-[15px] leading-[24px] text-text-muted [overflow-wrap:anywhere]">
-            {errorPageBody(error.digest)}
+            {errorPageBody(digest)}
           </p>
 
           {/* Mobile: a small "try again" with a text link under it */}
           <Button
             variant="primary"
             size="sm"
-            onClick={() => reset()}
+            onClick={() => handleRetry()}
             className="md:hidden"
           >
             ลองใหม่
@@ -49,7 +61,7 @@ export default function AppError({
             <Link href="/" className={buttonClasses({ variant: "ghost", size: "lg" })}>
               กลับหน้าแรก
             </Link>
-            <Button variant="primary" size="lg" onClick={() => reset()}>
+            <Button variant="primary" size="lg" onClick={() => handleRetry()}>
               ลองใหม่
             </Button>
           </div>

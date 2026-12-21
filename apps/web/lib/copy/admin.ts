@@ -311,11 +311,22 @@ export function adminErrorCopy(
   if (code === "OFFLINE") {
     return "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ การกระทำนี้ยังไม่ถูกบันทึก ลองใหม่อีกครั้ง";
   }
+  if (code === "UNAUTHENTICATED") {
+    return "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง";
+  }
+  if (code === "POLICY_ACK_REQUIRED") {
+    return "ข้อกำหนดมีการเปลี่ยนแปลง กรุณารับทราบข้อกำหนดฉบับล่าสุดก่อนดำเนินการต่อ";
+  }
+  if (code === "RATE_LIMITED") {
+    return "ทำรายการถี่เกินไป กรุณารอสักครู่แล้วลองใหม่";
+  }
   if (code === "NOT_FOUND") {
     return "ไม่พบรายการนี้ อาจถูกลบถาวรแล้วหลังสิ้นสุดครบ 90 วัน";
   }
-  if (code === "FORBIDDEN" && context === "user") {
-    return "ไม่สามารถดำเนินการกับบัญชีผู้ดูแลระบบได้";
+  if (code === "FORBIDDEN") {
+    return context === "user"
+      ? "ไม่สามารถดำเนินการกับบัญชีผู้ดูแลระบบได้"
+      : "ไม่มีสิทธิ์ดำเนินการนี้";
   }
   if (code === "INVALID_STATE") {
     if (context === "user") {

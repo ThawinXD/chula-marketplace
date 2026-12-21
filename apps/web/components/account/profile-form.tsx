@@ -25,7 +25,7 @@ import {
   setAvatarAction,
   updateProfileAction,
 } from "@/app/me/profile/actions";
-import { requestUploadSlotsAction } from "@/app/sell/actions";
+import { discardUploadAction, requestUploadSlotsAction } from "@/app/sell/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ import {
   SELL_FIELD_COPY,
 } from "@/lib/copy/errors";
 import { maskEmail } from "@/lib/format";
-import { setHeaderProfile } from "@/lib/header-profile";
+import { clearHeaderProfile, setHeaderProfile } from "@/lib/header-profile";
 import { uploadBlobToPresignedPost } from "@/lib/prepare-image";
 import { AvatarCropper } from "./avatar-cropper";
 
@@ -252,6 +252,19 @@ export function ProfileForm({
       return;
     }
 
+    function handleAuthFailure(code: string): boolean {
+      if (code === "UNAUTHENTICATED") {
+        clearHeaderProfile();
+        router.push("/login?error=UNAUTHENTICATED&next=%2Fme%2Fprofile");
+        return true;
+      }
+      if (code === "POLICY_ACK_REQUIRED") {
+        router.push("/welcome?next=%2Fme%2Fprofile");
+        return true;
+      }
+      return false;
+    }
+
     setClearingContacts(true);
     const res = await updateProfileAction({ defaultContactLinks: null });
     setClearingContacts(false);
@@ -261,11 +274,22 @@ export function ProfileForm({
       setServerProfile(res.data.profile);
       showToast("ลบช่องทางติดต่อที่บันทึกไว้แล้ว");
       router.refresh();
-    } else if (res.code === "UNAUTHENTICATED") {
-      router.push("/login?next=/me/profile");
-    } else {
+    } else if (!handleAuthFailure(res.code)) {
       setBannerError(profileErrorCopy(res.code, res.retryAfterSec));
     }
+  }
+
+  function handleProfileAuthFailure(code: string): boolean {
+    if (code === "UNAUTHENTICATED") {
+      clearHeaderProfile();
+      router.push("/login?error=UNAUTHENTICATED&next=%2Fme%2Fprofile");
+      return true;
+    }
+    if (code === "POLICY_ACK_REQUIRED") {
+      router.push("/welcome?next=%2Fme%2Fprofile");
+      return true;
+    }
+    return false;
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -320,24 +344,28 @@ export function ProfileForm({
           files: [{ contentType: pendingAvatar.contentType, size: pendingAvatar.blob.size }],
         });
         if (!slotRes.ok) {
-          if (slotRes.code === "UNAUTHENTICATED") {
-            router.push("/login?next=/me/profile");
+          if (handleProfileAuthFailure(slotRes.code)) {
             return;
           }
           setBannerError(profileErrorCopy(slotRes.code, slotRes.retryAfterSec));
           return;
         }
-        const slot = slotRes.slots[0]!;
+        const slot = slotRes.slots[0];
+        if (!slot) {
+          setBannerError(profileErrorCopy("UNKNOWN"));
+          return;
+        }
         try {
           await uploadBlobToPresignedPost(slot, pendingAvatar.blob, pendingAvatar.contentType);
         } catch {
+          void discardUploadAction(slot.uploadId);
           setBannerError(profileErrorCopy("OFFLINE"));
           return;
         }
         const avatarRes = await setAvatarAction(slot.uploadId);
         if (!avatarRes.ok) {
-          if (avatarRes.code === "UNAUTHENTICATED") {
-            router.push("/login?next=/me/profile");
+          void discardUploadAction(slot.uploadId);
+          if (handleProfileAuthFailure(avatarRes.code)) {
             return;
           }
           setBannerError(profileErrorCopy(avatarRes.code, avatarRes.retryAfterSec));
@@ -349,8 +377,7 @@ export function ProfileForm({
       } else if (pendingAvatar?.kind === "remove") {
         const removeRes = await removeAvatarAction();
         if (!removeRes.ok) {
-          if (removeRes.code === "UNAUTHENTICATED") {
-            router.push("/login?next=/me/profile");
+          if (handleProfileAuthFailure(removeRes.code)) {
             return;
           }
           setBannerError(profileErrorCopy(removeRes.code, removeRes.retryAfterSec));
@@ -388,8 +415,7 @@ export function ProfileForm({
       if (Object.keys(patch).length > 0) {
         const updateRes = await updateProfileAction(patch);
         if (!updateRes.ok) {
-          if (updateRes.code === "UNAUTHENTICATED") {
-            router.push("/login?next=/me/profile");
+          if (handleProfileAuthFailure(updateRes.code)) {
             return;
           }
           if (updateRes.fields) {

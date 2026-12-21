@@ -8,10 +8,10 @@ import {
   useEffect,
   useMemo,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { useSignedInHint } from "@/lib/header-profile";
 import { ReportFlow } from "./report-flow";
 
 interface ItemViewerContextValue {
@@ -23,13 +23,6 @@ interface ItemViewerContextValue {
 
 const ItemViewerContext = createContext<ItemViewerContextValue | null>(null);
 
-const emptySubscribe = () => () => {};
-
-function hasSignedInHint(): boolean {
-  if (typeof document === "undefined") return false;
-  return document.cookie.split(";").some((entry) => entry.trim().startsWith("__Host-signed-in=1"));
-}
-
 export function ItemViewerProvider({
   itemId,
   children,
@@ -37,7 +30,7 @@ export function ItemViewerProvider({
   itemId: string;
   children: ReactNode;
 }) {
-  const signedInHint = useSyncExternalStore(emptySubscribe, hasSignedInHint, () => false);
+  const signedInHint = useSignedInHint();
   const [viewerInfo, setViewerInfo] = useState<{ contactLoaded: boolean; isOwner: boolean }>({
     contactLoaded: !signedInHint,
     isOwner: false,

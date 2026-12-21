@@ -2,11 +2,17 @@ import { LIMITS } from "@chula-marketplace/shared";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetHeaderProfileTestState } from "@/lib/header-profile";
 import { ReportFlow } from "./report-flow";
 
 const mocks = vi.hoisted(() => ({
+  push: vi.fn(),
   showToast: vi.fn(),
   submitReportAction: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push }),
 }));
 
 vi.mock("@/components/layout/status-provider", () => ({
@@ -57,12 +63,15 @@ function renderFlow(props: Partial<Parameters<typeof ReportFlow>[0]> = {}) {
 describe("ReportFlow", () => {
   beforeEach(() => {
     setViewport(false);
+    resetHeaderProfileTestState();
+    mocks.push.mockReset();
     mocks.showToast.mockReset();
     mocks.submitReportAction.mockReset();
   });
 
   afterEach(() => {
     cleanup();
+    resetHeaderProfileTestState();
   });
 
   it("asks guests to sign in first and returns them to the report", async () => {
@@ -169,5 +178,30 @@ describe("ReportFlow", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "ยกเลิก" }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("switches to login view on UNAUTHENTICATED and redirects to /welcome on POLICY_ACK_REQUIRED", async () => {
+    const user = userEvent.setup();
+    mocks.submitReportAction.mockResolvedValueOnce({ ok: false, code: "UNAUTHENTICATED" });
+    const { onClose } = renderFlow();
+
+    await user.click(screen.getByRole("radio", { name: /สแปม/ }));
+    await user.click(screen.getByRole("button", { name: "ถัดไป" }));
+    await user.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
+
+    expect(await screen.findByRole("dialog", { name: "เข้าสู่ระบบเพื่อรายงานประกาศ" })).toBeTruthy();
+
+    cleanup();
+    mocks.submitReportAction.mockResolvedValueOnce({ ok: false, code: "POLICY_ACK_REQUIRED" });
+    const second = renderFlow();
+    await user.click(screen.getByRole("radio", { name: /สแปม/ }));
+    await user.click(screen.getByRole("button", { name: "ถัดไป" }));
+    await user.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
+
+    await waitFor(() => {
+      expect(second.onClose).toHaveBeenCalled();
+      expect(mocks.push).toHaveBeenCalledWith("/welcome?next=%2Fitems%2Fitem-r-1%3Freport%3D1");
+    });
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

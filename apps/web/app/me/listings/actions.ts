@@ -23,6 +23,9 @@ export type RenewActionResult =
     };
 
 export async function renewListingAction(itemId: string): Promise<RenewActionResult> {
+  if (!UuidSchema.safeParse(itemId).success) {
+    return { ok: false, code: "VALIDATION_FAILED" };
+  }
   const token = await getSessionToken();
   if (!token) {
     return { ok: false, code: "UNAUTHENTICATED" };
@@ -34,6 +37,7 @@ export async function renewListingAction(itemId: string): Promise<RenewActionRes
     updateTag(`item:${itemId}`);
     updateTag("browse");
     updateTag("meta");
+    updateTag("search-suggestions");
     return { ok: true, expiresAt: res.expiresAt };
   } catch (error) {
     if (isApiError(error)) {
@@ -65,6 +69,9 @@ export async function endListingAction(
   itemId: string,
   outcome: EndOutcome,
 ): Promise<EndActionResult> {
+  if (!UuidSchema.safeParse(itemId).success) {
+    return { ok: false, code: "VALIDATION_FAILED" };
+  }
   const parsed = EndItemRequestSchema.safeParse({ outcome });
   if (!parsed.success) {
     return { ok: false, code: "VALIDATION_FAILED" };
@@ -81,6 +88,7 @@ export async function endListingAction(
     updateTag(`item:${itemId}`);
     updateTag("browse");
     updateTag("meta");
+    updateTag("search-suggestions");
     return { ok: true };
   } catch (error) {
     if (isApiError(error)) {

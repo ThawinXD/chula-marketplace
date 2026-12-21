@@ -101,9 +101,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       existingSession,
     );
 
-    const destPath = result.needsPolicyAck
-      ? `/welcome?next=${encodeURIComponent(returnTo)}`
-      : returnTo;
+    const destPath =
+      result.needsPolicyAck && !payload.reauth
+        ? `/welcome?next=${encodeURIComponent(returnTo)}`
+        : returnTo;
 
     const response = NextResponse.redirect(new URL(destPath, baseUrl));
     response.headers.set("Cache-Control", "no-store");

@@ -14,7 +14,7 @@ import { Suspense, useState, type ReactNode } from "react";
 import { AppBar } from "@/components/layout/app-bar";
 import { MobileBannerSlot } from "@/components/layout/banner-placement";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
-import { clearHeaderProfile } from "@/lib/header-profile";
+import { performLogout } from "@/lib/header-profile";
 
 interface AccountNavItem {
   key: "profile" | "listings" | "sessions" | "privacy";
@@ -52,9 +52,8 @@ function AccountNavInner() {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await performLogout();
     } finally {
-      clearHeaderProfile();
       router.push("/");
       router.refresh();
     }

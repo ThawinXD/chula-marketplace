@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { endListingAction } from "@/app/me/listings/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Avatar } from "@/components/ui/avatar";
@@ -25,6 +25,7 @@ import { ConfirmDialog, Sheet } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
 import { useToast } from "@/components/ui/toast";
 import { CONTACT_LIMIT_COPY, contactErrorCopy, myListingsErrorCopy } from "@/lib/copy/errors";
+import { clearHeaderProfile, useSignedInHint } from "@/lib/header-profile";
 import { ReportMobileFooter, useOptionalItemViewer } from "./item-viewer-context";
 import { PromptSheet } from "./prompt-sheet";
 
@@ -34,7 +35,12 @@ type CardStatus =
   | { kind: "ready"; remainingToday: number }
   | { kind: "revealed"; links: ContactLinks; remainingToday: number }
   | { kind: "owner"; links: ContactLinks }
-  | { kind: "error"; code: ErrorCode | "OFFLINE" | "UNKNOWN"; retryAfterSec?: number };
+  | {
+      kind: "error";
+      code: ErrorCode | "OFFLINE" | "UNKNOWN";
+      retryAfterSec?: number;
+      failedOp?: "state" | "reveal";
+    };
 
 export interface ContactSeller {
   displayName: string;
@@ -42,17 +48,10 @@ export interface ContactSeller {
   verified: boolean;
 }
 
-const emptySubscribe = () => () => {};
-
 /** Below this width the revealed contacts open in a bottom sheet; above it they stay in the card. */
 function isDesktopViewport(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return window.matchMedia("(min-width: 768px)").matches;
-}
-
-function hasSignedInHint(): boolean {
-  if (typeof document === "undefined") return false;
-  return document.cookie.split(";").some((entry) => entry.trim().startsWith("__Host-signed-in=1"));
 }
 
 export function formatContactDisplay(platform: "line" | "instagram" | "facebook", raw: string): string {
@@ -217,8 +216,9 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
   const { showToast } = useToast();
   const { isOffline } = useSiteStatus();
   const viewer = useOptionalItemViewer();
-  const signedInHint = useSyncExternalStore(emptySubscribe, hasSignedInHint, () => false);
+  const signedInHint = useSignedInHint();
   const [fetched, setFetched] = useState<{ itemId: string; status: CardStatus } | null>(null);
+  const [stateAttempt, setStateAttempt] = useState(0);
   const [revealing, setRevealing] = useState(false);
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
   const [contactsSheetOpen, setContactsSheetOpen] = useState(false);
@@ -257,6 +257,7 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
       .then(async (res) => {
         if (!active) return;
         if (res.status === 401) {
+          clearHeaderProfile();
           setFetched({ itemId, status: { kind: "guest" } });
           setViewerRole?.({ contactLoaded: true, isOwner: false });
           return;
@@ -276,6 +277,7 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
               kind: "error",
               code,
               retryAfterSec: data && "retryAfterSec" in data ? data.retryAfterSec : undefined,
+              failedOp: "state",
             },
           });
           setViewerRole?.({ contactLoaded: true, isOwner: false });
@@ -305,23 +307,24 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
       })
       .catch(() => {
         if (!active) return;
-        setFetched({ itemId, status: { kind: "error", code: "OFFLINE" } });
+        setFetched({ itemId, status: { kind: "error", code: "OFFLINE", failedOp: "state" } });
         setViewerRole?.({ contactLoaded: true, isOwner: false });
       });
 
     return () => {
       active = false;
     };
-  }, [itemId, signedInHint, setViewerRole]);
+  }, [itemId, signedInHint, setViewerRole, stateAttempt]);
 
   async function handleReveal() {
     if (isOffline) {
-      setState({ kind: "error", code: "OFFLINE" });
+      setState({ kind: "error", code: "OFFLINE", failedOp: "reveal" });
       return;
     }
     setRevealing(true);
     try {
       const res = await fetch(`/api/items/${encodeURIComponent(itemId)}/contact`, {
+        method: "POST",
         cache: "no-store",
       });
       const retryHeader = res.headers.get("retry-after");
@@ -332,6 +335,7 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
         | null;
 
       if (res.status === 401) {
+        clearHeaderProfile();
         setState({ kind: "guest" });
         setLoginSheetOpen(true);
         return;
@@ -354,7 +358,7 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
           setLimitSheet({ retryAfterSec: secs });
           return;
         }
-        setState({ kind: "error", code, retryAfterSec: secs });
+        setState({ kind: "error", code, retryAfterSec: secs, failedOp: "reveal" });
         return;
       }
 
@@ -366,10 +370,19 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
       // On phones the links open in a bottom sheet; on desktop the card changes in place.
       if (!isDesktopViewport()) setContactsSheetOpen(true);
     } catch {
-      setState({ kind: "error", code: "OFFLINE" });
+      setState({ kind: "error", code: "OFFLINE", failedOp: "reveal" });
     } finally {
       setRevealing(false);
     }
+  }
+
+  function retryFailed() {
+    if (state.kind === "error" && state.failedOp === "state") {
+      setState({ kind: "loading" });
+      setStateAttempt((n) => n + 1);
+      return;
+    }
+    void handleReveal();
   }
 
   async function handleConfirmSold() {
@@ -388,7 +401,12 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
     }
 
     if (res.code === "UNAUTHENTICATED") {
+      clearHeaderProfile();
       setLoginSheetOpen(true);
+      return;
+    }
+    if (res.code === "POLICY_ACK_REQUIRED") {
+      router.push(`/welcome?next=${encodeURIComponent(returnPath)}`);
       return;
     }
     setOwnerActionError(myListingsErrorCopy(res.code, { action: "end" }));
@@ -551,13 +569,20 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
                   </Link>
                 ) : state.code === "CHULA_ACCOUNT_REQUIRED" ? (
                   <GoogleSignInButton href={googleStartHref} />
+                ) : state.code === "POLICY_ACK_REQUIRED" ? (
+                  <Link
+                    href={`/welcome?next=${encodeURIComponent(returnPath)}`}
+                    className={buttonClasses({ variant: "primary", size: "sm", fullWidth: true })}
+                  >
+                    ยอมรับข้อตกลงและนโยบาย
+                  </Link>
                 ) : (
                   <Button
                     variant="secondary"
                     size="sm"
                     fullWidth
                     disabled={isOffline}
-                    onClick={() => void handleReveal()}
+                    onClick={retryFailed}
                   >
                     ลองใหม่
                   </Button>
@@ -613,13 +638,29 @@ export function ContactCard({ itemId, seller }: { itemId: string; seller?: Conta
             </div>
           ) : state.kind === "owner" ? (
             <div className="grid grid-cols-2 gap-3">{ownerActions}</div>
+          ) : state.kind === "error" && state.code === "NOT_FOUND" ? (
+            <Link
+              href="/"
+              className={buttonClasses({ variant: "secondary", size: "lg", fullWidth: true })}
+            >
+              ดูประกาศอื่น
+            </Link>
+          ) : state.kind === "error" && state.code === "CHULA_ACCOUNT_REQUIRED" ? (
+            <GoogleSignInButton href={googleStartHref} />
+          ) : state.kind === "error" && state.code === "POLICY_ACK_REQUIRED" ? (
+            <Link
+              href={`/welcome?next=${encodeURIComponent(returnPath)}`}
+              className={buttonClasses({ variant: "primary", size: "lg", fullWidth: true })}
+            >
+              ยอมรับข้อตกลงและนโยบาย
+            </Link>
           ) : (
             <Button
               variant="secondary"
               size="lg"
               fullWidth
               disabled={isOffline}
-              onClick={() => void handleReveal()}
+              onClick={retryFailed}
             >
               ลองใหม่
             </Button>

@@ -2,11 +2,14 @@ import { RATE_LIMITS } from "@chula-marketplace/shared";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetHeaderProfileTestState } from "@/lib/header-profile";
 import { ContactCard, formatContactDisplay } from "./contact-card";
 import { ItemViewerProvider } from "./item-viewer-context";
 
+const routerPushMock = vi.fn();
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: routerPushMock, refresh: vi.fn() }),
 }));
 
 vi.mock("@/components/layout/status-provider", () => ({
@@ -29,6 +32,8 @@ describe("ContactCard inside ItemViewerProvider", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
+    resetHeaderProfileTestState();
+    routerPushMock.mockReset();
     vi.spyOn(document, "cookie", "get").mockReturnValue("");
     setViewport(true);
   });
@@ -58,6 +63,7 @@ describe("ContactCard inside ItemViewerProvider", () => {
 
   afterEach(() => {
     cleanup();
+    resetHeaderProfileTestState();
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
@@ -283,5 +289,61 @@ describe("ContactCard inside ItemViewerProvider", () => {
     expect(formatContactDisplay("instagram", "https://www.instagram.com/nat.sells/")).toBe("@nat.sells");
     expect(formatContactDisplay("facebook", "https://www.facebook.com/nat.s/")).toBe("facebook.com/nat.s");
     expect(formatContactDisplay("line", "e2e_seller_line_01")).toBe("e2e_seller_line_01");
+  });
+
+  it("reveals contacts via POST, retries failed contact-state load via GET, and handles 401/POLICY_ACK_REQUIRED", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "INTERNAL_ERROR" } }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ state: "READY", remainingToday: 12 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "POLICY_ACK_REQUIRED" } }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    render(
+      <ItemViewerProvider itemId="item-retry-1">
+        <ContactCard itemId="item-retry-1" />
+      </ItemViewerProvider>,
+    );
+
+    const retryBtns = await screen.findAllByRole("button", { name: "ลองใหม่" });
+    await user.click(retryBtns[0]!);
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/วันนี้ดูช่องทางติดต่อได้อีก 12 ครั้ง/).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(String(fetchMock.mock.calls[1]![0])).toBe("/api/items/item-retry-1/contact-state");
+
+    await user.click(screen.getAllByRole("button", { name: "ดูช่องทางติดต่อ" })[0]!);
+    expect(fetchMock.mock.calls[2]![1]).toMatchObject({ method: "POST" });
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("link", { name: "ยอมรับข้อตกลงและนโยบาย" })[0]!.getAttribute("href")).toBe(
+        "/welcome?next=%2Fitems%2Fitem-retry-1",
+      );
+    });
+
+    cleanup();
+    resetHeaderProfileTestState();
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })) as unknown as typeof fetch;
+    render(
+      <ItemViewerProvider itemId="item-expired-1">
+        <ContactCard itemId="item-expired-1" />
+      </ItemViewerProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "ลงชื่อเข้าใช้ด้วย Google" })).toBeTruthy();
+    });
   });
 });

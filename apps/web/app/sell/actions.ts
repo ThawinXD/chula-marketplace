@@ -3,6 +3,7 @@
 import {
   PublishRequestSchema,
   UploadSlotsRequestSchema,
+  UuidSchema,
   type ErrorCode,
   type PublishRequest,
   type Quota,
@@ -59,6 +60,7 @@ export async function requestUploadSlotsAction(
 }
 
 export async function discardUploadAction(uploadId: string): Promise<void> {
+  if (!UuidSchema.safeParse(uploadId).success) return;
   const token = await getSessionToken();
   if (!token) return;
   const client = await getRequestClientContext();
@@ -104,6 +106,7 @@ export async function publishListingAction(
     updateTag(`item:${item.id}`);
     updateTag("browse");
     updateTag("meta");
+    updateTag("search-suggestions");
     return { ok: true, item };
   } catch (error) {
     if (isApiError(error)) {

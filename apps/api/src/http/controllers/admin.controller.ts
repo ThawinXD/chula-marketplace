@@ -113,9 +113,9 @@ export class AdminController {
   removeItem(
     @Ctx() ctx: RequestContext,
     @Param(zod(IdParamsSchema)) { id }: IdParams,
-    @Body(zod(AdminRemoveRequestSchema)) { reason }: AdminRemoveRequest,
+    @Body(zod(AdminRemoveRequestSchema)) { reason, legalHold }: AdminRemoveRequest,
   ): Promise<{ ok: true }> {
-    return this.moderationService.removeItem(ctx, id, reason);
+    return this.moderationService.removeItem(ctx, id, reason, { legalHold });
   }
 
   @Post('items/:id/legal-hold')

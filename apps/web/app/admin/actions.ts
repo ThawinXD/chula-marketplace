@@ -34,6 +34,7 @@ import {
   type TakedownRequestItem,
 } from "@chula-marketplace/shared";
 import { revalidatePath, updateTag } from "next/cache";
+import { cookies } from "next/headers";
 import {
   fetchAdminAccessLogs,
   fetchAdminItem,
@@ -55,6 +56,7 @@ import {
   type ClientContext,
 } from "@/lib/api-client";
 import { getRequestClientContext, getSessionToken } from "@/lib/auth";
+import { clearSessionCookies } from "@/lib/cookies";
 
 export type AdminActionResult<T = void> =
   | { ok: true; data: T }
@@ -70,7 +72,7 @@ async function requireAdminSession(): Promise<
 > {
   const token = await getSessionToken();
   if (!token) {
-    return { ok: false, code: "FORBIDDEN" };
+    return { ok: false, code: "UNAUTHENTICATED" };
   }
   const client = await getRequestClientContext();
   try {
@@ -78,12 +80,19 @@ async function requireAdminSession(): Promise<
     if (me.role !== "ADMIN") {
       return { ok: false, code: "FORBIDDEN" };
     }
+    if (me.needsPolicyAck) {
+      return { ok: false, code: "POLICY_ACK_REQUIRED" };
+    }
     return { ok: true, adminId: me.id, token, client };
   } catch (error) {
     if (isApiError(error)) {
+      if (error.status === 401) {
+        clearSessionCookies(await cookies());
+        return { ok: false, code: "UNAUTHENTICATED" };
+      }
       return {
         ok: false,
-        code: error.isOffline ? "OFFLINE" : error.status === 401 ? "FORBIDDEN" : error.code,
+        code: error.isOffline ? "OFFLINE" : error.code,
       };
     }
     return { ok: false, code: "OFFLINE" };
@@ -107,6 +116,7 @@ function revalidateListingTags(itemIds: readonly string[]) {
   }
   updateTag("browse");
   updateTag("meta");
+  updateTag("search-suggestions");
   revalidatePath("/admin", "layout");
 }
 
@@ -136,13 +146,16 @@ export async function removeAdminItemAction(input: {
   reason: ReportReason;
   banSeller: boolean;
   legalHold: boolean;
-  alreadyHeld: boolean;
+  alreadyHeld?: boolean;
 }): Promise<AdminActionResult<{ removedItemIds: string[] }>> {
   if (!UuidSchema.safeParse(input.itemId).success || !UuidSchema.safeParse(input.sellerId).success) {
     return { ok: false, code: "VALIDATION_FAILED" };
   }
-  const parsedReason = AdminRemoveRequestSchema.safeParse({ reason: input.reason });
-  if (!parsedReason.success) {
+  const removePayload = AdminRemoveRequestSchema.safeParse({
+    reason: input.reason,
+    ...(input.legalHold ? { legalHold: true } : {}),
+  });
+  if (!removePayload.success) {
     return { ok: false, code: "VALIDATION_FAILED" };
   }
 
@@ -155,7 +168,7 @@ export async function removeAdminItemAction(input: {
         return { ok: false, code: "FORBIDDEN" };
       }
       const banBody = AdminBanRequestSchema.safeParse({
-        reason: parsedReason.data.reason,
+        reason: removePayload.data.reason,
         legalHold: input.legalHold,
       });
       if (!banBody.success) {
@@ -167,18 +180,7 @@ export async function removeAdminItemAction(input: {
       return { ok: true, data: { removedItemIds: touched } };
     }
 
-    // Apply legal hold BEFORE removing so admin removal preserves images & contact links.
-    if (input.legalHold && !input.alreadyHeld) {
-      const holdReason = parsedReason.data.reason === "SCAM" ? "SCAM_EVIDENCE" : "OFFICIAL_REQUEST";
-      await postAdminLegalHold(
-        auth.token,
-        input.itemId,
-        { hold: true, reason: holdReason },
-        auth.client,
-      );
-    }
-
-    await postAdminRemoveItem(auth.token, input.itemId, parsedReason.data, auth.client);
+    await postAdminRemoveItem(auth.token, input.itemId, removePayload.data, auth.client);
     revalidateListingTags([input.itemId]);
     return { ok: true, data: { removedItemIds: [input.itemId] } };
   } catch (error) {

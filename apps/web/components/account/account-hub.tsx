@@ -18,7 +18,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { dataExportStatus } from "@/lib/copy/data-export";
 import { maskEmail } from "@/lib/format";
-import { clearHeaderProfile } from "@/lib/header-profile";
+import { performLogout } from "@/lib/header-profile";
 
 export function AccountHub({
   me,
@@ -38,9 +38,8 @@ export function AccountHub({
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await performLogout();
     } finally {
-      clearHeaderProfile();
       router.push("/");
       router.refresh();
     }

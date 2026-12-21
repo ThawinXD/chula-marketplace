@@ -40,8 +40,11 @@ vi.mock("@/lib/og-card", () => ({
 
 import { GET } from "./route";
 
+const ITEM_1_ID = "11111111-1111-4111-8111-111111111111";
+const ITEM_2_ID = "22222222-2222-4222-8222-222222222222";
+const MISSING_ITEM_ID = "33333333-3333-4333-8333-333333333333";
 const IMG_BASE = "https://img.cu-dorm.example.com";
-const COVER = `${IMG_BASE}/items/item-1/0b7c2a8e-0000-4000-8000-000000000001`;
+const COVER = `${IMG_BASE}/items/${ITEM_1_ID}/0b7c2a8e-0000-4000-8000-000000000001`;
 const fetchMock = vi.fn<typeof fetch>();
 
 const META = {
@@ -52,7 +55,7 @@ const META = {
 
 function liveItem(overrides: Record<string, unknown> = {}) {
   return {
-    id: "item-1",
+    id: ITEM_1_ID,
     title: "พัดลมตั้งโต๊ะ Hatari 16 นิ้ว",
     priceThb: 350,
     categoryId: 2,
@@ -75,7 +78,7 @@ async function webpPhoto(): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(buf) as Uint8Array<ArrayBuffer>;
 }
 
-async function getCard(id = "item-1") {
+async function getCard(id = ITEM_1_ID) {
   return GET(new Request(`https://cu-dorm.example.com/og/items/${id}`), {
     params: Promise.resolve({ id }),
   });
@@ -120,12 +123,12 @@ describe("GET /og/items/[id]", () => {
     process.env.OG_USE_PRODUCT_PHOTO = "false";
     resetServerEnvCache();
     getCachedPublicItemMock.mockResolvedValue({
-      id: "item-1",
+      id: ITEM_1_ID,
       title: "ที่ตั้งน้ำดื่มปั๊มอัตโนมัติพร้อมสายชาร์จสภาพใหม่มากใช้งานแค่หนึ่งสัปดาห์ในหอพักจุฬาฯ",
       priceThb: 0,
       categoryId: 2,
       dormBuildingId: 5,
-      coverImageBaseUrl: "http://img.localhost:3902/items/item-1/secret-photo",
+      coverImageBaseUrl: `http://img.localhost:3902/items/${ITEM_1_ID}/secret-photo`,
       seller: {
         publicName: "นิสิต สมชาย",
         avatarUrl: "http://img.localhost:3902/avatars/u/1",
@@ -138,8 +141,8 @@ describe("GET /og/items/[id]", () => {
       tags: [],
     });
 
-    const res = await GET(new Request("https://cu-dorm.example.com/og/items/item-1"), {
-      params: Promise.resolve({ id: "item-1" }),
+    const res = await GET(new Request(`https://cu-dorm.example.com/og/items/${ITEM_1_ID}`), {
+      params: Promise.resolve({ id: ITEM_1_ID }),
     });
 
     expect(res.status).toBe(200);
@@ -283,7 +286,7 @@ describe("GET /og/items/[id]", () => {
 
   it("omits dorm separator when listing has no dorm building", async () => {
     getCachedPublicItemMock.mockResolvedValue({
-      id: "item-2",
+      id: ITEM_2_ID,
       title: "หนังสือแคลคูลัส 1",
       priceThb: 120,
       categoryId: 1,
@@ -295,8 +298,8 @@ describe("GET /og/items/[id]", () => {
       tags: [],
     });
 
-    const res = await GET(new Request("https://cu-dorm.example.com/og/items/item-2"), {
-      params: Promise.resolve({ id: "item-2" }),
+    const res = await GET(new Request(`https://cu-dorm.example.com/og/items/${ITEM_2_ID}`), {
+      params: Promise.resolve({ id: ITEM_2_ID }),
     });
 
     expect(res.status).toBe(200);
@@ -319,11 +322,17 @@ describe("GET /og/items/[id]", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("falls back to default PNG (never the photo) when listing is ended or missing", async () => {
+  it("falls back to default PNG (never the photo) when listing is ended, missing, or ID is not a UUID", async () => {
+    const invalidIdRes = await GET(new Request("https://cu-dorm.example.com/og/items/not-a-uuid"), {
+      params: Promise.resolve({ id: "not-a-uuid" }),
+    });
+    expect(invalidIdRes.status).toBe(200);
+    expect(getCachedPublicItemMock).not.toHaveBeenCalled();
+
     getCachedPublicItemMock.mockResolvedValue(null);
 
-    const res = await GET(new Request("https://cu-dorm.example.com/og/items/missing"), {
-      params: Promise.resolve({ id: "missing" }),
+    const res = await GET(new Request(`https://cu-dorm.example.com/og/items/${MISSING_ITEM_ID}`), {
+      params: Promise.resolve({ id: MISSING_ITEM_ID }),
     });
 
     expect(res.status).toBe(200);

@@ -2,9 +2,11 @@
 
 import {
   CreateReportRequestSchema,
+  UuidSchema,
   type ErrorCode,
   type ReportReason,
 } from "@chula-marketplace/shared";
+import { updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { isApiError, postItemReport } from "@/lib/api-client";
 import { getRequestClientContext, getSessionToken } from "@/lib/auth";
@@ -18,6 +20,9 @@ export async function submitReportAction(
   itemId: string,
   input: { reason: ReportReason; details?: string },
 ): Promise<SubmitReportResult> {
+  if (!UuidSchema.safeParse(itemId).success) {
+    return { ok: false, code: "VALIDATION_FAILED" };
+  }
   const parsed = CreateReportRequestSchema.safeParse({
     reason: input.reason,
     details: input.details?.trim() ? input.details : undefined,
@@ -34,6 +39,10 @@ export async function submitReportAction(
 
   try {
     await postItemReport(token, itemId, parsed.data, client);
+    updateTag(`item:${itemId}`);
+    updateTag("browse");
+    updateTag("meta");
+    updateTag("search-suggestions");
     return { ok: true };
   } catch (error) {
     if (isApiError(error)) {

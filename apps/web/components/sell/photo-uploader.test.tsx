@@ -1,12 +1,28 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetHeaderProfileTestState } from "@/lib/header-profile";
 import { PhotoUploader, type PhotoTile } from "./photo-uploader";
 
-vi.mock("@/app/sell/actions", () => ({
-  requestUploadSlotsAction: vi.fn(),
-  discardUploadAction: vi.fn(),
+const { requestUploadSlotsMock, discardUploadMock, prepareImageMock, uploadBlobMock } = vi.hoisted(() => ({
+  requestUploadSlotsMock: vi.fn(),
+  discardUploadMock: vi.fn(async () => {}),
+  prepareImageMock: vi.fn(),
+  uploadBlobMock: vi.fn(),
 }));
+
+vi.mock("@/app/sell/actions", () => ({
+  requestUploadSlotsAction: requestUploadSlotsMock,
+  discardUploadAction: discardUploadMock,
+}));
+vi.mock("@/lib/prepare-image", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/prepare-image")>("@/lib/prepare-image");
+  return {
+    ...actual,
+    prepareImageFile: prepareImageMock,
+    uploadBlobToPresignedPost: uploadBlobMock,
+  };
+});
 vi.mock("@/components/ui/listing-image", () => ({
   ListingImage: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />,
 }));
@@ -26,12 +42,28 @@ const uploaded = (id: string): PhotoTile => ({
   uploadId: id,
 });
 
-function Harness({ initial, mode }: { initial: PhotoTile[]; mode?: "create" | "edit" }) {
+function Harness({
+  initial,
+  mode,
+  onSessionExpired,
+  onPolicyAckRequired,
+}: {
+  initial: PhotoTile[];
+  mode?: "create" | "edit";
+  onSessionExpired?: () => void;
+  onPolicyAckRequired?: () => void;
+}) {
   const [tiles, setTiles] = useState(initial);
   return (
     <>
-      <PhotoUploader tiles={tiles} onChange={setTiles} mode={mode} />
-      <output data-testid="order">{tiles.map((t) => t.localId).join(",")}</output>
+      <PhotoUploader
+        tiles={tiles}
+        onChange={setTiles}
+        mode={mode}
+        onSessionExpired={onSessionExpired}
+        onPolicyAckRequired={onPolicyAckRequired}
+      />
+      <output data-testid="order">{tiles.map((t) => `${t.localId}:${t.kind === "upload" ? t.status : "existing"}`).join(",")}</output>
     </>
   );
 }
@@ -51,7 +83,21 @@ function dataTransfer() {
 }
 
 describe("PhotoUploader", () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    resetHeaderProfileTestState();
+    requestUploadSlotsMock.mockReset();
+    discardUploadMock.mockClear();
+    prepareImageMock.mockReset();
+    uploadBlobMock.mockReset();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview-1");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetHeaderProfileTestState();
+    vi.restoreAllMocks();
+  });
 
   it("marks the cover รูปหลัก and, when editing, new photos รูปใหม่", () => {
     render(<Harness initial={[existing("a"), uploaded("b")]} mode="edit" />);
@@ -77,7 +123,7 @@ describe("PhotoUploader", () => {
     fireEvent.dragOver(tiles[0]!, { dataTransfer: dt });
     fireEvent.drop(tiles[0]!, { dataTransfer: dt });
 
-    expect(screen.getByTestId("order").textContent).toBe("c,a,b");
+    expect(screen.getByTestId("order").textContent).toBe("c:existing,a:existing,b:existing");
   });
 
   it("makes a photo the cover with its star button", () => {
@@ -85,6 +131,82 @@ describe("PhotoUploader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "ตั้งรูปที่ 2 เป็นรูปหลัก" }));
 
-    expect(screen.getByTestId("order").textContent).toBe("b,a");
+    expect(screen.getByTestId("order").textContent).toBe("b:existing,a:existing");
+  });
+
+  it("batches multi-file slot requests into one call and discards slot if presigned upload fails", async () => {
+    prepareImageMock.mockResolvedValue({
+      blob: new Blob(["img"], { type: "image/webp" }),
+      contentType: "image/webp",
+    });
+    requestUploadSlotsMock.mockResolvedValueOnce({
+      ok: true,
+      slots: [
+        { uploadId: "u-1", url: "https://s3.test/1", fields: {}, expiresAt: "2026-12-22T00:00:00Z" },
+        { uploadId: "u-2", url: "https://s3.test/2", fields: {}, expiresAt: "2026-12-22T00:00:00Z" },
+      ],
+    });
+    uploadBlobMock.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("S3 500"));
+
+    const { container } = render(<Harness initial={[]} />);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const files = [
+      new File(["a"], "a.jpg", { type: "image/jpeg" }),
+      new File(["b"], "b.jpg", { type: "image/jpeg" }),
+    ];
+    fireEvent.change(input, { target: { files } });
+
+    await waitFor(() => {
+      expect(requestUploadSlotsMock).toHaveBeenCalledTimes(1);
+      expect(requestUploadSlotsMock).toHaveBeenCalledWith({
+        files: [
+          { contentType: "image/webp", size: 3 },
+          { contentType: "image/webp", size: 3 },
+        ],
+      });
+      expect(discardUploadMock).toHaveBeenCalledWith("u-2");
+    });
+
+    expect(screen.getAllByTestId("photo-tile")).toHaveLength(2);
+    expect(screen.getByTestId("order").textContent).toContain(":done");
+    expect(screen.getByTestId("order").textContent).toContain(":failed");
+  });
+
+  it("triggers onPolicyAckRequired and clears restored failed tile on retry", async () => {
+    const onPolicyAckRequired = vi.fn();
+    prepareImageMock.mockResolvedValue({
+      blob: new Blob(["img"], { type: "image/webp" }),
+      contentType: "image/webp",
+    });
+    requestUploadSlotsMock.mockResolvedValueOnce({ ok: false, code: "POLICY_ACK_REQUIRED" });
+
+    const { container } = render(
+      <Harness
+        initial={[
+          {
+            kind: "upload",
+            localId: "restored-failed",
+            previewUrl: null,
+            status: "failed",
+            progress: 0,
+            errorMessage: "อัปโหลดไม่สำเร็จ",
+          },
+        ]}
+        onPolicyAckRequired={onPolicyAckRequired}
+      />,
+    );
+
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const clickSpy = vi.spyOn(input, "click").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "ลองใหม่" }));
+    expect(clickSpy).toHaveBeenCalled();
+    expect(screen.queryByTestId("photo-tile")).toBeNull();
+
+    fireEvent.change(input, {
+      target: { files: [new File(["c"], "c.jpg", { type: "image/jpeg" })] },
+    });
+    await waitFor(() => {
+      expect(onPolicyAckRequired).toHaveBeenCalledTimes(1);
+    });
   });
 });

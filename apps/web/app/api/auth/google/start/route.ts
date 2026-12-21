@@ -1,9 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { generateCodeVerifier, generateState, Google } from "arctic";
+import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { extractClientContext, fetchMe, isApiError } from "@/lib/api-client";
 import {
+  clearSessionCookies,
   encryptOAuthCookie,
   OAUTH_COOKIE_MAX_AGE,
+  SESSION_COOKIE_NAME,
   setOAuthCookie,
 } from "@/lib/cookies";
 import { getServerEnv } from "@/lib/env";
@@ -17,13 +21,41 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     ? "/me/privacy?delete=1"
     : sanitizeReturnTo(nextRaw, "/");
 
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.OAUTH_COOKIE_SECRET) {
-    return NextResponse.redirect(
+  function redirectToLogin(errorCode: string, clearCookies = false): NextResponse {
+    const res = NextResponse.redirect(
       new URL(
-        `/login?error=OFFLINE&next=${encodeURIComponent(returnTo)}`,
+        `/login?error=${encodeURIComponent(errorCode)}&next=${encodeURIComponent(returnTo)}`,
         env.NEXT_PUBLIC_WEB_BASE_URL,
       ),
     );
+    res.headers.set("Cache-Control", "no-store");
+    if (clearCookies) {
+      clearSessionCookies(res.cookies);
+    }
+    return res;
+  }
+
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.OAUTH_COOKIE_SECRET) {
+    return redirectToLogin("OFFLINE");
+  }
+
+  let loginHint: string | null = null;
+  if (isReauth) {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) {
+      return redirectToLogin("UNAUTHENTICATED", true);
+    }
+    const client = extractClientContext(request.headers);
+    try {
+      const me = await fetchMe(token, client);
+      loginHint = me.email?.trim() || null;
+    } catch (error) {
+      if (isApiError(error) && error.status === 401) {
+        return redirectToLogin("UNAUTHENTICATED", true);
+      }
+      // API unreachable/transient error: proceed without login_hint rather than blocking re-auth.
+    }
   }
 
   const redirectUri = `${env.NEXT_PUBLIC_WEB_BASE_URL}/api/auth/google/callback`;
@@ -45,7 +77,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     authUrl.searchParams.set("hd", env.CHULA_HD);
   }
 
-  const loginHint = request.nextUrl.searchParams.get("login_hint")?.trim();
   if (isReauth && loginHint) {
     authUrl.searchParams.set("login_hint", loginHint);
   }

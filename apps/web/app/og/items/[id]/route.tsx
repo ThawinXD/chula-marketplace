@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { LIMITS } from "@chula-marketplace/shared";
+import { LIMITS, UuidSchema } from "@chula-marketplace/shared";
 import { ImageResponse } from "next/og";
 import { getCachedMeta, getCachedPublicItem } from "@/lib/cached-data";
 import { getServerEnv } from "@/lib/env";
@@ -58,6 +58,9 @@ export async function GET(
   context: RouteContext<"/og/items/[id]">,
 ): Promise<Response> {
   const { id } = await context.params;
+  if (!UuidSchema.safeParse(id).success) {
+    return defaultOgResponse();
+  }
 
   const item = await getCachedPublicItem(id).catch(() => null);
   // Expiry doesn't invalidate the cached item, so check it here: once a listing

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { clearAllListingDrafts } from "./draft-storage";
 
 export interface HeaderProfileSummary {
   displayName: string | null;
@@ -10,6 +11,7 @@ export interface HeaderProfileSummary {
 let cachedProfile: HeaderProfileSummary | null = null;
 let hasFetchedForCurrentSession = false;
 let inFlightPromise: Promise<void> | null = null;
+let clientForcedSignedOut = false;
 
 const listeners = new Set<() => void>();
 
@@ -27,7 +29,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 function readSignedInHint(): boolean {
-  if (typeof document === "undefined") return false;
+  if (typeof document === "undefined" || clientForcedSignedOut) return false;
   return document.cookie.split(";").some((entry) => entry.trim().startsWith("__Host-signed-in=1"));
 }
 
@@ -38,19 +40,31 @@ function getProfileSnapshot(): HeaderProfileSummary | null {
 export function setHeaderProfile(summary: HeaderProfileSummary): void {
   cachedProfile = summary;
   hasFetchedForCurrentSession = true;
+  clientForcedSignedOut = false;
   emitChange();
 }
 
 export function clearHeaderProfile(): void {
   cachedProfile = null;
   hasFetchedForCurrentSession = false;
+  clientForcedSignedOut = true;
   emitChange();
+}
+
+export async function performLogout(): Promise<void> {
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } finally {
+    clearHeaderProfile();
+    clearAllListingDrafts();
+  }
 }
 
 export function resetHeaderProfileTestState(): void {
   cachedProfile = null;
   hasFetchedForCurrentSession = false;
   inFlightPromise = null;
+  clientForcedSignedOut = false;
 }
 
 async function fetchHeaderProfileOnce(): Promise<void> {
@@ -89,6 +103,14 @@ async function fetchHeaderProfileOnce(): Promise<void> {
 }
 
 /**
+ * Reads `__Host-signed-in=1` without fetching `/api/me`, updating immediately
+ * when `clearHeaderProfile()` or `setHeaderProfile()` runs.
+ */
+export function useSignedInHint(): boolean {
+  return useSyncExternalStore(subscribe, readSignedInHint, () => false);
+}
+
+/**
  * Provides the signed-in state from `__Host-signed-in=1` and fetches the user's
  * non-PII `{ displayName, avatarUrl }` summary from `/api/me` on the client
  * without marking cached public pages dynamic.
@@ -97,7 +119,7 @@ export function useHeaderProfile(): {
   signedIn: boolean;
   headerProfile: HeaderProfileSummary | null;
 } {
-  const signedIn = useSyncExternalStore(subscribe, readSignedInHint, () => false);
+  const signedIn = useSignedInHint();
   const headerProfile = useSyncExternalStore(subscribe, getProfileSnapshot, () => null);
 
   useEffect(() => {

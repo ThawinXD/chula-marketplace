@@ -1,6 +1,6 @@
 "use client";
 
-import { LIMITS } from "@chula-marketplace/shared";
+import { LIMITS, type UploadSlot } from "@chula-marketplace/shared";
 import { AlertTriangle, Camera, ImageIcon, RefreshCw, ShieldCheck, Star, X } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import {
 } from "@/app/sell/actions";
 import { ListingImage } from "@/components/ui/listing-image";
 import { PHOTO_UPLOAD_COPY, SELL_FORM_COPY } from "@/lib/copy/errors";
+import { clearHeaderProfile } from "@/lib/header-profile";
 import {
   PhotoTooLargeError,
   PhotoUnsupportedFormatError,
@@ -43,6 +44,7 @@ export interface PhotoUploaderProps {
   error?: string;
   disabled?: boolean;
   onSessionExpired?: () => void;
+  onPolicyAckRequired?: () => void;
   /** "edit" marks newly added photos "รูปใหม่" and says replaced photos are deleted on save. */
   mode?: "create" | "edit";
 }
@@ -58,6 +60,7 @@ export function PhotoUploader({
   error,
   disabled = false,
   onSessionExpired,
+  onPolicyAckRequired,
   mode = "create",
 }: PhotoUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -65,10 +68,19 @@ export function PhotoUploader({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [fileDragOver, setFileDragOver] = useState(false);
   const objectUrlsRef = useRef<Set<string>>(new Set());
+  const controllersRef = useRef<Map<string, AbortController>>(new Map());
+  const unmountedRef = useRef(false);
 
   useEffect(() => {
+    unmountedRef.current = false;
     const urls = objectUrlsRef.current;
+    const controllers = controllersRef.current;
     return () => {
+      unmountedRef.current = true;
+      for (const controller of controllers.values()) {
+        controller.abort();
+      }
+      controllers.clear();
       for (const url of urls) {
         URL.revokeObjectURL(url);
       }
@@ -76,12 +88,32 @@ export function PhotoUploader({
     };
   }, []);
 
-  async function processAndUploadTile(localId: string, file: File) {
-    // Step 1: decode + resize + strip EXIF on canvas
+  interface PreparedBatchItem {
+    localId: string;
+    blob: Blob;
+    contentType: "image/webp" | "image/jpeg";
+    controller: AbortController;
+  }
+
+  async function prepareSingleTile(
+    localId: string,
+    file: File,
+    controller: AbortController,
+  ): Promise<PreparedBatchItem | null> {
+    if (controller.signal.aborted || unmountedRef.current) {
+      return null;
+    }
+
     let prepared: { blob: Blob; contentType: "image/webp" | "image/jpeg" };
     try {
       prepared = await prepareImageFile(file);
     } catch (err) {
+      if (controllersRef.current.get(localId) === controller) {
+        controllersRef.current.delete(localId);
+      }
+      if (controller.signal.aborted || unmountedRef.current) {
+        return null;
+      }
       const errorMessage =
         err instanceof PhotoTooLargeError
           ? PHOTO_UPLOAD_COPY.tooLargeAfterResize
@@ -95,7 +127,11 @@ export function PhotoUploader({
             : t,
         ),
       );
-      return;
+      return null;
+    }
+
+    if (controller.signal.aborted || unmountedRef.current) {
+      return null;
     }
 
     const previewUrl = URL.createObjectURL(prepared.blob);
@@ -117,52 +153,50 @@ export function PhotoUploader({
       ),
     );
 
-    await uploadPreparedBlob(localId, prepared.blob, prepared.contentType);
+    return {
+      localId,
+      blob: prepared.blob,
+      contentType: prepared.contentType,
+      controller,
+    };
   }
 
-  async function uploadPreparedBlob(
-    localId: string,
-    blob: Blob,
-    contentType: "image/webp" | "image/jpeg",
+  async function uploadToPresignedSlot(
+    item: PreparedBatchItem,
+    slot: UploadSlot,
   ) {
-    // Request a fresh presigned POST slot (slots expire after 10 minutes)
-    const slotRes = await requestUploadSlotsAction({
-      files: [{ contentType, size: blob.size }],
-    });
+    const { localId, blob, contentType, controller } = item;
 
-    if (!slotRes.ok) {
-      if (slotRes.code === "UNAUTHENTICATED") {
-        onSessionExpired?.();
+    if (controller.signal.aborted || unmountedRef.current) {
+      void discardUploadAction(slot.uploadId);
+      if (controllersRef.current.get(localId) === controller) {
+        controllersRef.current.delete(localId);
       }
-      const errorMessage =
-        slotRes.code === "UPLOAD_LIMIT_REACHED"
-          ? PHOTO_UPLOAD_COPY.uploadLimitReached
-          : slotRes.code === "RATE_LIMITED"
-            ? PHOTO_UPLOAD_COPY.rateLimited
-            : PHOTO_UPLOAD_COPY.networkFailed;
-      onChange((prev) =>
-        prev.map((t) =>
-          t.localId === localId && t.kind === "upload"
-            ? { ...t, status: "failed", progress: 0, errorMessage }
-            : t,
-        ),
-      );
       return;
     }
 
-    const slot = slotRes.slots[0];
-    if (!slot) return;
-
     try {
-      await uploadBlobToPresignedPost(slot, blob, contentType, (percent) => {
-        onChange((prev) =>
-          prev.map((t) =>
-            t.localId === localId && t.kind === "upload"
-              ? { ...t, progress: percent }
-              : t,
-          ),
-        );
-      });
+      await uploadBlobToPresignedPost(
+        slot,
+        blob,
+        contentType,
+        (percent) => {
+          if (controller.signal.aborted || unmountedRef.current) return;
+          onChange((prev) =>
+            prev.map((t) =>
+              t.localId === localId && t.kind === "upload"
+                ? { ...t, progress: percent }
+                : t,
+            ),
+          );
+        },
+        controller.signal,
+      );
+
+      if (controller.signal.aborted || unmountedRef.current) {
+        void discardUploadAction(slot.uploadId);
+        return;
+      }
 
       onChange((prev) =>
         prev.map((t) =>
@@ -178,6 +212,10 @@ export function PhotoUploader({
         ),
       );
     } catch {
+      void discardUploadAction(slot.uploadId);
+      if (controller.signal.aborted || unmountedRef.current) {
+        return;
+      }
       onChange((prev) =>
         prev.map((t) =>
           t.localId === localId && t.kind === "upload"
@@ -190,6 +228,125 @@ export function PhotoUploader({
             : t,
         ),
       );
+    } finally {
+      if (controllersRef.current.get(localId) === controller) {
+        controllersRef.current.delete(localId);
+      }
+    }
+  }
+
+  async function requestSlotsAndUploadBatch(items: PreparedBatchItem[]) {
+    const activeItems = items.filter(
+      (item) => !item.controller.signal.aborted && !unmountedRef.current,
+    );
+    if (activeItems.length === 0) return;
+
+    const slotRes = await requestUploadSlotsAction({
+      files: activeItems.map((item) => ({
+        contentType: item.contentType,
+        size: item.blob.size,
+      })),
+    });
+
+    if (!slotRes.ok) {
+      if (!unmountedRef.current) {
+        if (slotRes.code === "UNAUTHENTICATED") {
+          clearHeaderProfile();
+          onSessionExpired?.();
+        } else if (slotRes.code === "POLICY_ACK_REQUIRED") {
+          onPolicyAckRequired?.();
+        }
+      }
+
+      const errorMessage =
+        slotRes.code === "UPLOAD_LIMIT_REACHED"
+          ? PHOTO_UPLOAD_COPY.uploadLimitReached
+          : slotRes.code === "RATE_LIMITED"
+            ? PHOTO_UPLOAD_COPY.rateLimited
+            : PHOTO_UPLOAD_COPY.networkFailed;
+
+      for (const item of activeItems) {
+        if (controllersRef.current.get(item.localId) === item.controller) {
+          controllersRef.current.delete(item.localId);
+        }
+      }
+
+      if (unmountedRef.current) return;
+
+      const failedIds = new Set(
+        activeItems
+          .filter((item) => !item.controller.signal.aborted)
+          .map((item) => item.localId),
+      );
+      if (failedIds.size > 0) {
+        onChange((prev) =>
+          prev.map((t) =>
+            failedIds.has(t.localId) && t.kind === "upload"
+              ? { ...t, status: "failed", progress: 0, errorMessage }
+              : t,
+          ),
+        );
+      }
+      return;
+    }
+
+    const uploadsToRun: Array<Promise<void>> = [];
+    const missingSlotIds = new Set<string>();
+
+    for (let index = 0; index < activeItems.length; index++) {
+      const item = activeItems[index]!;
+      const slot = slotRes.slots[index];
+
+      if (item.controller.signal.aborted || unmountedRef.current) {
+        if (slot?.uploadId) {
+          void discardUploadAction(slot.uploadId);
+        }
+        if (controllersRef.current.get(item.localId) === item.controller) {
+          controllersRef.current.delete(item.localId);
+        }
+        continue;
+      }
+
+      if (!slot) {
+        missingSlotIds.add(item.localId);
+        if (controllersRef.current.get(item.localId) === item.controller) {
+          controllersRef.current.delete(item.localId);
+        }
+        continue;
+      }
+
+      uploadsToRun.push(uploadToPresignedSlot(item, slot));
+    }
+
+    if (missingSlotIds.size > 0 && !unmountedRef.current) {
+      onChange((prev) =>
+        prev.map((t) =>
+          missingSlotIds.has(t.localId) && t.kind === "upload"
+            ? {
+                ...t,
+                status: "failed",
+                progress: 0,
+                errorMessage: PHOTO_UPLOAD_COPY.networkFailed,
+              }
+            : t,
+        ),
+      );
+    }
+
+    await Promise.all(uploadsToRun);
+  }
+
+  async function processAndUploadBatch(
+    items: Array<{ localId: string; file: File; controller: AbortController }>,
+  ) {
+    const preparedResults = await Promise.all(
+      items.map((item) => prepareSingleTile(item.localId, item.file, item.controller)),
+    );
+    const readyItems = preparedResults.filter(
+      (item): item is PreparedBatchItem => item !== null,
+    );
+    if (readyItems.length > 0) {
+      await requestSlotsAndUploadBatch(readyItems);
     }
   }
 
@@ -215,10 +372,12 @@ export function PhotoUploader({
     }
 
     const accepted = selected.slice(0, remaining);
-    const created: Array<{ localId: string; file: File }> = accepted.map((file) => ({
-      localId: crypto.randomUUID(),
-      file,
-    }));
+    const created = accepted.map((file) => {
+      const localId = crypto.randomUUID();
+      const controller = new AbortController();
+      controllersRef.current.set(localId, controller);
+      return { localId, file, controller };
+    });
 
     onChange((prev) => [
       ...prev,
@@ -234,14 +393,16 @@ export function PhotoUploader({
       ),
     ]);
 
-    for (const item of created) {
-      void processAndUploadTile(item.localId, item.file);
-    }
+    void processAndUploadBatch(created);
   }
 
   function handleRetry(tile: PhotoTile) {
     if (disabled || tile.kind !== "upload") return;
+    controllersRef.current.get(tile.localId)?.abort();
+
     if (tile.preparedBlob && tile.contentType) {
+      const controller = new AbortController();
+      controllersRef.current.set(tile.localId, controller);
       onChange((prev) =>
         prev.map((t) =>
           t.localId === tile.localId && t.kind === "upload"
@@ -249,8 +410,17 @@ export function PhotoUploader({
             : t,
         ),
       );
-      void uploadPreparedBlob(tile.localId, tile.preparedBlob, tile.contentType);
+      void requestSlotsAndUploadBatch([
+        {
+          localId: tile.localId,
+          blob: tile.preparedBlob,
+          contentType: tile.contentType,
+          controller,
+        },
+      ]);
     } else if (tile.file) {
+      const controller = new AbortController();
+      controllersRef.current.set(tile.localId, controller);
       onChange((prev) =>
         prev.map((t) =>
           t.localId === tile.localId && t.kind === "upload"
@@ -258,13 +428,22 @@ export function PhotoUploader({
             : t,
         ),
       );
-      void processAndUploadTile(tile.localId, tile.file);
+      void processAndUploadBatch([{ localId: tile.localId, file: tile.file, controller }]);
+    } else {
+      controllersRef.current.delete(tile.localId);
+      onChange((prev) => prev.filter((t) => t.localId !== tile.localId));
+      fileInputRef.current?.click();
     }
   }
 
   function handleRemove(tile: PhotoTile) {
     if (disabled) return;
     if (tile.kind === "upload") {
+      const controller = controllersRef.current.get(tile.localId);
+      if (controller) {
+        controller.abort();
+        controllersRef.current.delete(tile.localId);
+      }
       if (tile.previewUrl) {
         URL.revokeObjectURL(tile.previewUrl);
         objectUrlsRef.current.delete(tile.previewUrl);

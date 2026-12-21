@@ -190,16 +190,31 @@ export function WelcomeForm({
                   </section>
 
                   {isPolicyUpdate ? (
-                    <p className="text-[13px] leading-[20px] text-primary lg:text-[15px] lg:leading-[22px]">
-                      อ่านฉบับเต็ม:{" "}
-                      <Link href="/legal/terms" target="_blank" className="hover:underline">
-                        ข้อกำหนดการใช้งาน
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] leading-[20px] lg:text-[15px] lg:leading-[22px]">
+                      <p className="text-primary">
+                        อ่านฉบับเต็ม:{" "}
+                        <Link
+                          href="/legal/terms"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:underline"
+                        >
+                          ข้อกำหนดการใช้งาน
+                        </Link>
+                        {" · "}
+                        <Link
+                          href="/legal/privacy"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:underline"
+                        >
+                          ประกาศความเป็นส่วนตัว
+                        </Link>
+                      </p>
+                      <Link href="/me/privacy" className="text-text-muted hover:text-primary hover:underline">
+                        จัดการข้อมูลหรือลบบัญชี
                       </Link>
-                      {" · "}
-                      <Link href="/legal/privacy" target="_blank" className="hover:underline">
-                        ประกาศความเป็นส่วนตัว
-                      </Link>
-                    </p>
+                    </div>
                   ) : null}
 
                   <div className="flex flex-col gap-5 lg:gap-3">
@@ -214,6 +229,7 @@ export function WelcomeForm({
                           <Link
                             href="/legal/terms"
                             target="_blank"
+                            rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className="text-primary underline underline-offset-2"
                           >
@@ -234,6 +250,7 @@ export function WelcomeForm({
                           <Link
                             href="/legal/privacy"
                             target="_blank"
+                            rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className="text-primary underline underline-offset-2"
                           >
@@ -273,17 +290,20 @@ export function WelcomeForm({
                     >
                       {submitLabel}
                     </Button>
-                    {isPolicyUpdate ? (
-                      <div className="lg:hidden">
-                        <LogoutButton variant="ghost" size="lg" fullWidth showIcon={false} />
-                      </div>
-                    ) : null}
+                    <div className="lg:hidden">
+                      <LogoutButton variant="ghost" size="lg" fullWidth showIcon={false} />
+                    </div>
                   </div>
                 </div>
               </div>
             </form>
 
-            <div className="mt-3 hidden lg:flex lg:justify-center">
+            <div className="mt-3 hidden items-center justify-center gap-4 lg:flex">
+              {isPolicyUpdate ? (
+                <Link href="/me/privacy" className="text-[14px] text-text-muted hover:text-primary hover:underline">
+                  จัดการข้อมูลหรือลบบัญชี
+                </Link>
+              ) : null}
               <LogoutButton variant="ghost" size="sm" showIcon={false} />
             </div>
           </div>

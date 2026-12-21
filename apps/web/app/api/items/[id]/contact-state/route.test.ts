@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE_NAME, SIGNED_IN_HINT_COOKIE_NAME } from "@/lib/cookies";
 import { resetServerEnvCache } from "@/lib/env";
 
+const ITEM_1_ID = "11111111-1111-4111-8111-111111111111";
+const ITEM_42_ID = "22222222-2222-4222-8222-222222222222";
+
 const cookieMap = new Map<string, string>();
 
 vi.mock("next/headers", () => ({
@@ -18,6 +21,15 @@ import { GET } from "./route";
 
 function makeContext(id: string) {
   return { params: Promise.resolve({ id }) };
+}
+
+function sameOriginReq(id: string, extraHeaders: Record<string, string> = {}) {
+  return new NextRequest(`http://localhost:3000/api/items/${id}/contact-state`, {
+    headers: {
+      "sec-fetch-site": "same-origin",
+      ...extraHeaders,
+    },
+  });
 }
 
 describe("GET /api/items/[id]/contact-state", () => {
@@ -39,9 +51,44 @@ describe("GET /api/items/[id]/contact-state", () => {
     vi.restoreAllMocks();
   });
 
+  it("returns 403 FORBIDDEN when Sec-Fetch-Site is missing or cross-site", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "sess-valid");
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const missingHeaderRes = await GET(
+      new NextRequest(`http://localhost:3000/api/items/${ITEM_1_ID}/contact-state`),
+      makeContext(ITEM_1_ID),
+    );
+    expect(missingHeaderRes.status).toBe(403);
+    expect(missingHeaderRes.headers.get("cache-control")).toBe("no-store");
+    expect((await missingHeaderRes.json()).error.code).toBe("FORBIDDEN");
+
+    const crossSiteRes = await GET(
+      new NextRequest(`http://localhost:3000/api/items/${ITEM_1_ID}/contact-state`, {
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+      makeContext(ITEM_1_ID),
+    );
+    expect(crossSiteRes.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 VALIDATION_FAILED without hitting upstream for non-UUID item IDs", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "sess-valid");
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const res = await GET(sameOriginReq("not-a-uuid"), makeContext("not-a-uuid"));
+    expect(res.status).toBe(400);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect((await res.json()).error.code).toBe("VALIDATION_FAILED");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("returns 401 and clears both session cookies when session cookie is missing", async () => {
-    const req = new NextRequest("http://localhost:3000/api/items/item-1/contact-state");
-    const res = await GET(req, makeContext("item-1"));
+    const req = sameOriginReq(ITEM_1_ID);
+    const res = await GET(req, makeContext(ITEM_1_ID));
 
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -68,13 +115,11 @@ describe("GET /api/items/[id]/contact-state", () => {
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const req = new NextRequest("http://localhost:3000/api/items/item-42/contact-state", {
-      headers: {
-        "x-forwarded-for": "203.0.113.10",
-        "user-agent": "PlaywrightTest/1.0",
-      },
+    const req = sameOriginReq(ITEM_42_ID, {
+      "x-forwarded-for": "203.0.113.10",
+      "user-agent": "PlaywrightTest/1.0",
     });
-    const res = await GET(req, makeContext("item-42"));
+    const res = await GET(req, makeContext(ITEM_42_ID));
 
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -83,7 +128,7 @@ describe("GET /api/items/[id]/contact-state", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, calledInit] = fetchMock.mock.calls[0] as unknown as [URL | string, RequestInit];
-    expect(String(calledUrl)).toBe("http://127.0.0.1:8080/v1/items/item-42/contact-state");
+    expect(String(calledUrl)).toBe(`http://127.0.0.1:8080/v1/items/${ITEM_42_ID}/contact-state`);
     const headers = new Headers(calledInit.headers);
     expect(headers.get("authorization")).toBe("Session sess-valid");
     expect(headers.get("x-internal-token")).toBe("test-internal-token");
@@ -100,8 +145,8 @@ describe("GET /api/items/[id]/contact-state", () => {
       ),
     ) as unknown as typeof fetch;
 
-    const req = new NextRequest("http://localhost:3000/api/items/item-1/contact-state");
-    const res = await GET(req, makeContext("item-1"));
+    const req = sameOriginReq(ITEM_1_ID);
+    const res = await GET(req, makeContext(ITEM_1_ID));
 
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -126,8 +171,8 @@ describe("GET /api/items/[id]/contact-state", () => {
       ),
     ) as unknown as typeof fetch;
 
-    const req = new NextRequest("http://localhost:3000/api/items/item-1/contact-state");
-    const res = await GET(req, makeContext("item-1"));
+    const req = sameOriginReq(ITEM_1_ID);
+    const res = await GET(req, makeContext(ITEM_1_ID));
 
     expect(res.status).toBe(429);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -148,8 +193,8 @@ describe("GET /api/items/[id]/contact-state", () => {
       ),
     ) as unknown as typeof fetch;
 
-    const req = new NextRequest("http://localhost:3000/api/items/item-1/contact-state");
-    const res = await GET(req, makeContext("item-1"));
+    const req = sameOriginReq(ITEM_1_ID);
+    const res = await GET(req, makeContext(ITEM_1_ID));
 
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -163,8 +208,8 @@ describe("GET /api/items/[id]/contact-state", () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
 
-    const req = new NextRequest("http://localhost:3000/api/items/item-1/contact-state");
-    const res = await GET(req, makeContext("item-1"));
+    const req = sameOriginReq(ITEM_1_ID);
+    const res = await GET(req, makeContext(ITEM_1_ID));
 
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store");

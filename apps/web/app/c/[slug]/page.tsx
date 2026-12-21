@@ -21,15 +21,14 @@ export async function generateMetadata(props: PageProps<"/c/[slug]">): Promise<M
 
 async function CategoryContent({ params }: Pick<PageProps<"/c/[slug]">, "params">) {
   const { slug } = await params;
-  const [meta, { data, renderedAt, unavailable }] = await Promise.all([
-    getSafeMeta(),
-    getSafeLatestBrowse(slug),
-  ]);
+  const meta = await getSafeMeta();
 
   const category = meta.categories.find((c) => c.slug === slug);
   if (meta.categories.length > 0 && !category) {
     notFound();
   }
+
+  const { data, renderedAt, unavailable } = await getSafeLatestBrowse(slug);
 
   return (
     <BrowseView

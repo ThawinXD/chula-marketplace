@@ -20,6 +20,7 @@ import { ListingImage } from "@/components/ui/listing-image";
 import { useToast } from "@/components/ui/toast";
 import { myListingsErrorCopy, PHASE_LABELS, REMOVAL_REASON_LABELS } from "@/lib/copy/errors";
 import { formatPriceThb, formatThaiDate, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
+import { clearHeaderProfile } from "@/lib/header-profile";
 import { splitEnded } from "@/lib/sales-history";
 import { QuotaCard } from "./quota-card";
 
@@ -189,6 +190,19 @@ export function MyListingsClient({
   const quotaOnMobile = activeTab === "live" || atOrOverLimit;
   const graceDays = Math.round(LIMITS.graceHours / 24);
 
+  function handleAuthFailure(code: string, returnPath: string): boolean {
+    if (code === "UNAUTHENTICATED") {
+      clearHeaderProfile();
+      router.push(`/login?error=UNAUTHENTICATED&next=${encodeURIComponent(returnPath)}`);
+      return true;
+    }
+    if (code === "POLICY_ACK_REQUIRED") {
+      router.push(`/welcome?next=${encodeURIComponent(returnPath)}`);
+      return true;
+    }
+    return false;
+  }
+
   function handleRenew(item: SellerItem) {
     setErrorBanner(null);
     setActionItemId(item.id);
@@ -200,8 +214,7 @@ export function MyListingsClient({
         router.refresh();
         return;
       }
-      if (res.code === "UNAUTHENTICATED") {
-        router.push("/login?error=UNAUTHENTICATED&next=/me/listings?tab=expired");
+      if (handleAuthFailure(res.code, "/me/listings?tab=expired")) {
         return;
       }
       setErrorBanner(
@@ -229,8 +242,7 @@ export function MyListingsClient({
         router.refresh();
         return;
       }
-      if (res.code === "UNAUTHENTICATED") {
-        router.push("/login?error=UNAUTHENTICATED&next=/me/listings");
+      if (handleAuthFailure(res.code, "/me/listings")) {
         return;
       }
       setErrorBanner(myListingsErrorCopy(res.code, { action: "end" }));
@@ -251,8 +263,7 @@ export function MyListingsClient({
         router.refresh();
         return;
       }
-      if (res.code === "UNAUTHENTICATED") {
-        router.push("/login?error=UNAUTHENTICATED&next=/me/listings?tab=ended");
+      if (handleAuthFailure(res.code, "/me/listings?tab=ended")) {
         return;
       }
       setErrorBanner(myListingsErrorCopy(res.code, { action: "end" }));

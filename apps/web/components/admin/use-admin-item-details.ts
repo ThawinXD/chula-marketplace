@@ -19,9 +19,17 @@ export type AdminItemDetailMap = Readonly<Record<string, AdminItemDetail | "miss
  * at a time) and caches it, so list rows can show the cover, seller and price that the list
  * endpoints don't return. A listing that can't be loaded is cached as "missing".
  */
-export function useAdminItemDetails(itemIds: readonly string[]) {
+export function useAdminItemDetails(
+  itemIds: readonly string[],
+  onAuthFailure?: (code: string) => void,
+) {
   const [details, setDetails] = useState<AdminItemDetailMap>({});
   const inFlight = useRef(new Set<string>());
+  const onAuthFailureRef = useRef(onAuthFailure);
+
+  useEffect(() => {
+    onAuthFailureRef.current = onAuthFailure;
+  }, [onAuthFailure]);
 
   const key = Array.from(new Set(itemIds)).join(",");
   const ids = useMemo(() => (key ? key.split(",") : []), [key]);
@@ -38,6 +46,9 @@ export function useAdminItemDetails(itemIds: readonly string[]) {
         let value: AdminItemDetail | "missing" = "missing";
         try {
           const res = await fetchAdminItemDetailAction(id);
+          if (!res.ok) {
+            onAuthFailureRef.current?.(res.code);
+          }
           value = res.ok ? res.data : "missing";
         } catch {
           value = "missing";

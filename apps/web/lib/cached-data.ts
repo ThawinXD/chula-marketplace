@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import {
   LIMITS,
+  UuidSchema,
   type BrowseResponse,
   type ItemCard,
   type ItemDetail,
@@ -72,43 +73,67 @@ export async function getCachedBrowsePage(
   return { data, renderedAt: new Date().toISOString() };
 }
 
-/**
- * Cached public listing detail for `/items/[id]` and `/og/items/[id]`.
- * Returns null on 404 (unknown, ended, expired, or hidden); rethrows outages
- * so previously cached entries continue serving while the home server is down.
- */
-export async function getCachedPublicItem(id: string): Promise<ItemDetail | null> {
+async function loadCachedPublicItemView(
+  id: string,
+): Promise<{ item: ItemDetail; renderedAt: string } | null> {
   "use cache";
-  cacheLife({
-    stale: 300,
-    revalidate: 300,
-    expire: 60 * 60 * 24 * 7,
-  });
   cacheTag(`item:${id}`);
+
+  let item: ItemDetail;
   try {
-    return await fetchPublicItem(id);
+    item = await fetchPublicItem(id);
   } catch (error) {
     unstable_rethrow(error);
     if (isApiError(error) && (error.status === 404 || error.status === 400)) {
+      cacheLife({
+        stale: 300,
+        revalidate: 300,
+        expire: 60 * 60 * 24 * 7,
+      });
       return null;
     }
     throw error;
   }
+
+  const expiresMs = Date.parse(item.expiresAt);
+  if (Number.isFinite(expiresMs)) {
+    const remainingSec = Math.floor((expiresMs - Date.now()) / 1000);
+    if (remainingSec <= 0) {
+      cacheLife({ stale: 30, revalidate: 30, expire: 31 });
+      return null;
+    }
+    const stale = Math.min(300, remainingSec);
+    const revalidate = Math.min(300, Math.max(1, remainingSec - 1));
+    const expire = Math.max(revalidate + 1, Math.min(60 * 60 * 24 * 7, remainingSec));
+    cacheLife({ stale, revalidate, expire });
+  } else {
+    cacheLife({
+      stale: 300,
+      revalidate: 300,
+      expire: 60 * 60 * 24 * 7,
+    });
+  }
+
+  return { item, renderedAt: new Date().toISOString() };
 }
 
+/**
+ * Cached public listing detail + render timestamp for `/items/[id]` and `/og/items/[id]`.
+ * Rejects malformed non-UUIDs before touching `"use cache"` and bounds cache lifetime to `expiresAt`.
+ * Returns null on 404 or already-expired listings; rethrows outages so stale entries keep serving.
+ */
 export async function getCachedPublicItemView(
   id: string,
 ): Promise<{ item: ItemDetail; renderedAt: string } | null> {
-  "use cache";
-  cacheLife({
-    stale: 300,
-    revalidate: 300,
-    expire: 60 * 60 * 24 * 7,
-  });
-  cacheTag(`item:${id}`);
-  const item = await getCachedPublicItem(id);
-  if (!item) return null;
-  return { item, renderedAt: new Date().toISOString() };
+  if (!UuidSchema.safeParse(id).success) {
+    return null;
+  }
+  return loadCachedPublicItemView(id);
+}
+
+export async function getCachedPublicItem(id: string): Promise<ItemDetail | null> {
+  const view = await getCachedPublicItemView(id);
+  return view?.item ?? null;
 }
 
 /**

@@ -16,6 +16,7 @@ import {
 } from "@/app/admin/actions";
 import { AdminAnnouncementDialog } from "@/components/admin/admin-announcement-dialog";
 import { AdminAnnouncementPreview } from "@/components/admin/admin-announcement-preview";
+import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import {
   AdminAnnouncementPhaseBadge,
   AdminAuditFooterNote,
@@ -61,6 +62,8 @@ export function AdminAnnouncementsClient({
   const router = useRouter();
   const { showToast } = useToast();
   const nowDate = useMemo(() => new Date(nowIso), [nowIso]);
+  const returnPath =
+    activeTab === "ended" ? "/admin/announcements?tab=ended" : "/admin/announcements";
 
   const [selectedId, setSelectedId] = useState<string | null>(() => announcements[0]?.id ?? null);
   const activeAnnouncement = useMemo(
@@ -120,6 +123,11 @@ export function AdminAnnouncementsClient({
         return;
       }
 
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setFormOpen(false);
+        setEditing(null);
+        return;
+      }
       if (res.code === "ANNOUNCEMENT_OVERLAP") {
         setDialogError(formatOverlapError(res.details));
         return;
@@ -147,6 +155,10 @@ export function AdminAnnouncementsClient({
         setEndConfirmOpen(false);
         showToast(wasLive ? "หยุดแสดงข้อความแล้ว" : "ยกเลิกข้อความที่ตั้งเวลาไว้แล้ว");
         router.refresh();
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, returnPath)) {
+        setEndConfirmOpen(false);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {

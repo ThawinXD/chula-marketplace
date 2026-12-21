@@ -32,6 +32,7 @@ import { useToast } from "@/components/ui/toast";
 import { getPolicyChanges, latestPolicyVersion } from "@/content/policy-changes";
 import { dataExportStatus } from "@/lib/copy/data-export";
 import { accountErrorCopy, emailPreferencesErrorCopy } from "@/lib/copy/errors";
+import { clearAllListingDrafts } from "@/lib/draft-storage";
 import { formatIctDateStamp, maskEmail } from "@/lib/format";
 import { clearHeaderProfile } from "@/lib/header-profile";
 
@@ -88,9 +89,7 @@ export function PrivacyClient({
   const policyVersion =
     latestPolicyVersion(me.ackedPolicyVersions) ?? latestPolicyVersion(meta.policyVersions) ?? meta.policyVersions.tos;
   const policySummary = getPolicyChanges(policyVersion);
-  const reauthHref = `/api/auth/google/start?reauth=1${
-    me.email ? `&login_hint=${encodeURIComponent(me.email)}` : ""
-  }`;
+  const reauthHref = "/api/auth/google/start?reauth=1";
 
   useEffect(() => {
     if (!deleteOpen) return;
@@ -120,6 +119,7 @@ export function PrivacyClient({
     try {
       const res = await fetch("/api/me/export", { cache: "no-store" });
       if (res.status === 401) {
+        clearHeaderProfile();
         router.push("/login?next=/me/privacy");
         return;
       }
@@ -171,20 +171,26 @@ export function PrivacyClient({
     const previous = emailPrefs[key];
     setEmailPrefs((prefs) => ({ ...prefs, [key]: value }));
     setSavingPref((s) => ({ ...s, [key]: true }));
-    const res = await updateEmailPreferencesAction({ [key]: value });
-    setSavingPref((s) => ({ ...s, [key]: false }));
+    try {
+      const res = await updateEmailPreferencesAction({ [key]: value });
+      if (res.ok) {
+        setEmailPrefs((prefs) => ({ ...prefs, [key]: res.emailPreferences[key] }));
+        return;
+      }
 
-    if (res.ok) {
-      setEmailPrefs((prefs) => ({ ...prefs, [key]: res.emailPreferences[key] }));
-      return;
+      setEmailPrefs((prefs) => ({ ...prefs, [key]: previous }));
+      if (res.code === "UNAUTHENTICATED") {
+        clearHeaderProfile();
+        router.push("/login?next=/me/privacy");
+        return;
+      }
+      showToast(emailPreferencesErrorCopy(res.code), { tone: "alert" });
+    } catch {
+      setEmailPrefs((prefs) => ({ ...prefs, [key]: previous }));
+      showToast(emailPreferencesErrorCopy("OFFLINE"), { tone: "alert" });
+    } finally {
+      setSavingPref((s) => ({ ...s, [key]: false }));
     }
-
-    setEmailPrefs((prefs) => ({ ...prefs, [key]: previous }));
-    if (res.code === "UNAUTHENTICATED") {
-      router.push("/login?next=/me/privacy");
-      return;
-    }
-    showToast(emailPreferencesErrorCopy(res.code), { tone: "alert" });
   }
 
   async function handleDeleteSubmit() {
@@ -197,29 +203,35 @@ export function PrivacyClient({
 
     setDeleting(true);
     setDeleteError(null);
-    const res = await deleteAccountAction(confirmText);
-    setDeleting(false);
+    try {
+      const res = await deleteAccountAction(confirmText);
+      if (res.ok) {
+        clearHeaderProfile();
+        clearAllListingDrafts();
+        setDeleteOpen(false);
+        setReauthOpen(false);
+        router.push("/account-deleted");
+        router.refresh();
+        return;
+      }
 
-    if (res.ok) {
-      clearHeaderProfile();
-      setDeleteOpen(false);
-      setReauthOpen(false);
-      router.push("/account-deleted");
-      router.refresh();
-      return;
+      if (res.code === "UNAUTHENTICATED") {
+        clearHeaderProfile();
+        router.push("/login?next=/me/privacy");
+        return;
+      }
+
+      if (res.code === "REAUTH_REQUIRED") {
+        setReauthOpen(true);
+        return;
+      }
+
+      setDeleteError(accountErrorCopy(res.code, { retryAfterSec: res.retryAfterSec, maskedEmail }));
+    } catch {
+      setDeleteError(accountErrorCopy("OFFLINE"));
+    } finally {
+      setDeleting(false);
     }
-
-    if (res.code === "UNAUTHENTICATED") {
-      router.push("/login?next=/me/privacy");
-      return;
-    }
-
-    if (res.code === "REAUTH_REQUIRED") {
-      setReauthOpen(true);
-      return;
-    }
-
-    setDeleteError(accountErrorCopy(res.code, { retryAfterSec: res.retryAfterSec, maskedEmail }));
   }
 
   const cardClass = "flex flex-col gap-3 rounded-[16px] border border-border bg-surface p-4 md:p-5";

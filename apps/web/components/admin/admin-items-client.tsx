@@ -22,6 +22,7 @@ import {
   restoreAdminItemAction,
   setAdminLegalHoldAction,
 } from "@/app/admin/actions";
+import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import { AdminAuditFooterNote, AdminItemStatusBadge } from "@/components/admin/admin-badges";
 import {
   AdminLegalHoldDialog,
@@ -135,6 +136,9 @@ export function AdminItemsClient({
     setLoadingDetail(true);
     const res = await fetchAdminItemDetailAction(itemId);
     setLoadingDetail(false);
+    if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/items")) {
+      return;
+    }
     setDetailCache((prev) => ({
       ...prev,
       [itemId]: res.ok ? res.data : "missing",
@@ -151,6 +155,9 @@ export function AdminItemsClient({
         held: next.held,
       });
       if (!res.ok) {
+        if (handleAdminAuthFailure(router, res.code, "/admin/items")) {
+          return;
+        }
         setBannerError(adminErrorCopy(res.code));
         return;
       }
@@ -215,6 +222,11 @@ export function AdminItemsClient({
         refreshCurrent(itemId);
         return;
       }
+      if (handleAdminAuthFailure(router, res.code, "/admin/items")) {
+        setHoldOpen(false);
+        setReleaseOpen(false);
+        return;
+      }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setHoldOpen(false);
         setReleaseOpen(false);
@@ -254,6 +266,10 @@ export function AdminItemsClient({
         refreshCurrent(target.id);
         return;
       }
+      if (handleAdminAuthFailure(router, res.code, "/admin/items")) {
+        setRemoveOpen(false);
+        return;
+      }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setRemoveOpen(false);
         setBannerError(adminErrorCopy(res.code, payload.banSeller ? "user" : "report_decision"));
@@ -275,6 +291,10 @@ export function AdminItemsClient({
         setRestoreOpen(false);
         showToast("คืนสถานะประกาศแล้ว");
         refreshCurrent(itemId);
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, "/admin/items")) {
+        setRestoreOpen(false);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
@@ -300,6 +320,9 @@ export function AdminItemsClient({
     let cancelled = false;
     fetchAdminUserDetailAction(selectedSellerId).then((res) => {
       if (cancelled) return;
+      if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/items")) {
+        return;
+      }
       setSellerCache((prev) => ({
         ...prev,
         [selectedSellerId]: res.ok ? res.data : "missing",
@@ -308,7 +331,7 @@ export function AdminItemsClient({
     return () => {
       cancelled = true;
     };
-  }, [sellerLookupNeeded, selectedSellerId, sellerCache]);
+  }, [sellerLookupNeeded, selectedSellerId, sellerCache, router]);
 
   const cachedSeller =
     selectedSellerId && sellerCache[selectedSellerId] && sellerCache[selectedSellerId] !== "missing"

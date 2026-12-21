@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { accountErrorCopy } from "@/lib/copy/errors";
 import { formatRelativeThaiTime, parseSessionDevice } from "@/lib/format";
+import { clearHeaderProfile } from "@/lib/header-profile";
 
 export function SessionsClient({
   initialSessions,
@@ -36,6 +37,19 @@ export function SessionsClient({
 
   const otherCount = sessions.filter((s) => !s.isCurrent).length;
 
+  function handleAuthFailure(code: string): boolean {
+    if (code === "UNAUTHENTICATED") {
+      clearHeaderProfile();
+      router.push("/login?error=UNAUTHENTICATED&next=%2Fme%2Fsessions");
+      return true;
+    }
+    if (code === "POLICY_ACK_REQUIRED") {
+      router.push("/welcome?next=%2Fme%2Fsessions");
+      return true;
+    }
+    return false;
+  }
+
   async function handleRevokeOne(session: SessionInfo) {
     if (busyId || revokingAll) return;
     if (isOffline) {
@@ -56,8 +70,7 @@ export function SessionsClient({
       return;
     }
 
-    if (res.code === "UNAUTHENTICATED") {
-      router.push("/login?next=/me/sessions");
+    if (handleAuthFailure(res.code)) {
       return;
     }
     setErrorMessage(accountErrorCopy(res.code));
@@ -84,8 +97,7 @@ export function SessionsClient({
       return;
     }
 
-    if (res.code === "UNAUTHENTICATED") {
-      router.push("/login?next=/me/sessions");
+    if (handleAuthFailure(res.code)) {
       return;
     }
     setErrorMessage(accountErrorCopy(res.code));

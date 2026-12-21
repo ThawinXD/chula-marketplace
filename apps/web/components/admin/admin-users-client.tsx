@@ -18,6 +18,7 @@ import {
   queryAdminUsersAction,
   resetAdminUserProfileAction,
 } from "@/app/admin/actions";
+import { handleAdminAuthFailure } from "@/components/admin/admin-auth-redirect";
 import {
   AdminAuditFooterNote,
   AdminItemStatusBadge,
@@ -119,6 +120,9 @@ export function AdminUsersClient({
     setLoadingDetail(true);
     const res = await fetchAdminUserDetailAction(userId);
     setLoadingDetail(false);
+    if (!res.ok && handleAdminAuthFailure(router, res.code, "/admin/users")) {
+      return;
+    }
     setDetailCache((prev) => ({
       ...prev,
       [userId]: res.ok ? res.data : "missing",
@@ -134,6 +138,9 @@ export function AdminUsersClient({
         status: next.status,
       });
       if (!res.ok) {
+        if (handleAdminAuthFailure(router, res.code, "/admin/users")) {
+          return;
+        }
         setBannerError(adminErrorCopy(res.code, "user"));
         return;
       }
@@ -190,6 +197,10 @@ export function AdminUsersClient({
         refreshCurrent(userId);
         return;
       }
+      if (handleAdminAuthFailure(router, res.code, "/admin/users")) {
+        setBanOpen(false);
+        return;
+      }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {
         setBanOpen(false);
         setBannerError(adminErrorCopy(res.code, "user"));
@@ -211,6 +222,10 @@ export function AdminUsersClient({
         setResetOpen(false);
         showToast("รีเซ็ตโปรไฟล์แล้ว");
         refreshCurrent(userId);
+        return;
+      }
+      if (handleAdminAuthFailure(router, res.code, "/admin/users")) {
+        setResetOpen(false);
         return;
       }
       if (res.code === "INVALID_STATE" || res.code === "NOT_FOUND") {

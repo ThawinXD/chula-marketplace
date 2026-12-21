@@ -66,6 +66,35 @@ export function BrowseView({
     filters.minPrice !== undefined ||
     filters.maxPrice !== undefined;
 
+  const hasNonCategoryFilter =
+    Boolean(filters.dorm) ||
+    Boolean(filters.q) ||
+    Boolean(filters.tags && filters.tags.length > 0) ||
+    filters.minPrice !== undefined ||
+    filters.maxPrice !== undefined;
+
+  let sidebarCategoryCounts: Record<string, number> | undefined;
+  let sidebarTotalCount: number | undefined;
+  if (loading || searchUnavailable) {
+    if (!hasNonCategoryFilter && !searchUnavailable) {
+      sidebarCategoryCounts = meta.liveCategoryCounts;
+      sidebarTotalCount = meta.liveTotalCount;
+    }
+  } else if (response.categoryCounts) {
+    const counts: Record<string, number> = {};
+    let totalCount = 0;
+    for (const cat of meta.categories) {
+      const count = response.categoryCounts[String(cat.id)] ?? 0;
+      counts[String(cat.id)] = count;
+      totalCount += count;
+    }
+    sidebarCategoryCounts = counts;
+    sidebarTotalCount = totalCount;
+  } else if (!hasNonCategoryFilter) {
+    sidebarCategoryCounts = meta.liveCategoryCounts;
+    sidebarTotalCount = meta.liveTotalCount;
+  }
+
   const summaryParts: string[] = [];
   if (filters.category) {
     const cat = meta.categories.find((c) => c.slug === filters.category);
@@ -119,8 +148,8 @@ export function BrowseView({
           categories={meta.categories}
           dormBuildings={meta.dormBuildings}
           filters={filters}
-          liveCategoryCounts={meta.liveCategoryCounts}
-          liveTotalCount={meta.liveTotalCount}
+          liveCategoryCounts={sidebarCategoryCounts}
+          liveTotalCount={sidebarTotalCount}
         />
 
         <div className="min-w-0 flex-1 flex flex-col gap-4 md:gap-5">

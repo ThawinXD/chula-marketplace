@@ -36,6 +36,7 @@ export async function deleteAccountAction(confirmInput: string): Promise<DeleteA
     }
     updateTag("browse");
     updateTag("meta");
+    updateTag("search-suggestions");
     clearSessionCookies(await cookies());
     return { ok: true };
   } catch (error) {
