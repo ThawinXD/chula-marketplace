@@ -130,4 +130,82 @@ test.describe("03 — Profile edit + avatar crop, PDPA export, re-auth & account
     expect(sessionCookie).toBeUndefined();
     expect(hintCookie).toBeUndefined();
   });
+
+  test("requires /welcome policy acknowledgement and redirects back to target route", async ({
+    context,
+    page,
+  }) => {
+    const unacked = await harness.createUser({
+      publicName: "รับทราบ ทด.",
+      displayName: "นิสิตรอรับทราบ",
+      withPolicyAck: false,
+    });
+    const { rawToken } = await harness.createSession(unacked.id);
+    await harness.authenticateContext(context, rawToken);
+
+    await page.goto("/sell");
+    await expect(page).toHaveURL(/\/welcome\?next=%2Fsell$/);
+    await page.waitForLoadState("networkidle");
+
+    const submitBtn = page.getByRole("button", { name: "รับทราบและเริ่มใช้งาน" });
+    await expect(submitBtn).toBeDisabled();
+
+    await page.getByRole("checkbox", { name: /ข้อกำหนดการใช้งาน/ }).check({ force: true });
+    await expect(submitBtn).toBeDisabled();
+    await page.getByRole("checkbox", { name: /ประกาศความเป็นส่วนตัว/ }).check({ force: true });
+    await expect(submitBtn).toBeEnabled();
+
+    await submitBtn.click();
+    await expect(page).toHaveURL(/\/sell$/, { timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: "ข้อมูลสินค้า" })).toBeVisible();
+  });
+
+  test("manages active sessions on /me/sessions, revokes another session, and clears auth on logout", async ({
+    browser,
+    context,
+    page,
+    baseURL,
+  }) => {
+    const multiUser = await harness.createUser({
+      publicName: "อุปกรณ์ ทด.",
+      displayName: "ผู้ใช้หลายอุปกรณ์",
+    });
+    const otherSession = await harness.createSession(multiUser.id, { ageMinutes: 5 });
+    const currentSession = await harness.createSession(multiUser.id, { ageMinutes: 0 });
+    await harness.authenticateContext(context, currentSession.rawToken);
+
+    await page.goto("/me/sessions");
+    await expect(page.getByRole("heading", { name: "อุปกรณ์ที่เข้าสู่ระบบ" })).toBeVisible();
+    await expect(page.getByTestId("session-card")).toHaveCount(2);
+    await expect(page.getByText("อุปกรณ์นี้", { exact: true })).toHaveCount(1);
+
+    await page.getByRole("button", { name: "ออกจากระบบอุปกรณ์นี้" }).click();
+    await expect(page.getByText(/ออกจากระบบ .+ แล้ว/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("session-card")).toHaveCount(1);
+
+    // Revoked session is rejected by the backend / Web BFF
+    const otherContext = await browser.newContext({ baseURL });
+    try {
+      await harness.authenticateContext(otherContext, otherSession.rawToken);
+      const otherPage = await otherContext.newPage();
+      const meRes = await otherPage.request.get("/api/me");
+      expect(meRes.status()).toBe(401);
+    } finally {
+      await otherContext.close();
+    }
+
+    // Logging out from the account sidebar clears cookies and returns to guest header state
+    await page
+      .getByRole("navigation", { name: "เมนูบัญชี" })
+      .getByRole("button", { name: "ออกจากระบบ" })
+      .click();
+    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+    await expect(page.locator("header").getByRole("link", { name: "เข้าสู่ระบบ" })).toBeVisible();
+
+    const cookies = await context.cookies();
+    const sessionCookie = cookies.find((c) => c.name === "__Host-session" && c.value !== "");
+    const hintCookie = cookies.find((c) => c.name === "__Host-signed-in" && c.value !== "");
+    expect(sessionCookie).toBeUndefined();
+    expect(hintCookie).toBeUndefined();
+  });
 });

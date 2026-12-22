@@ -3,7 +3,7 @@
 import { Plus, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
@@ -25,11 +25,23 @@ function SiteHeaderRouteSync({
   const searchParams = useSearchParams();
   const urlQuery = searchParams.get("q") ?? "";
   const routeKey = `${pathname}?${searchParams.toString()}`;
+  const lastSyncedRouteRef = useRef<string | null>(null);
+  const deactivatedRef = useRef(false);
 
   useEffect(() => {
-    // Runs on route transitions and when Next.js <Activity> re-activates a cached route,
-    // clearing any typed query left in state before navigating away.
-    onSyncQuery(urlQuery);
+    // Sync only on route transitions or <Activity> re-activation so late Suspense
+    // hydration on initial mount cannot overwrite query text typed right after load.
+    if (
+      deactivatedRef.current ||
+      (lastSyncedRouteRef.current !== null && lastSyncedRouteRef.current !== routeKey)
+    ) {
+      onSyncQuery(urlQuery);
+    }
+    lastSyncedRouteRef.current = routeKey;
+    deactivatedRef.current = false;
+    return () => {
+      deactivatedRef.current = true;
+    };
   }, [routeKey, urlQuery, onSyncQuery]);
 
   return null;

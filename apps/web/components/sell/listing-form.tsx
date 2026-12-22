@@ -111,6 +111,7 @@ export function ListingForm(props: ListingFormProps) {
     <ListingFormInner
       key={initialDraft ? "draft" : "base"}
       {...props}
+      hydrated={hydrated}
       draftKey={draftKey}
       initialDraft={initialDraft}
     />
@@ -125,9 +126,10 @@ function ListingFormInner({
   initialQuota,
   existingItem,
   nowIso,
+  hydrated,
   draftKey,
   initialDraft,
-}: ListingFormProps & { draftKey: string; initialDraft: ListingDraft | null }) {
+}: ListingFormProps & { hydrated: boolean; draftKey: string; initialDraft: ListingDraft | null }) {
   const router = useRouter();
   const { showToast } = useToast();
   const { isOffline } = useSiteStatus();
@@ -261,7 +263,7 @@ function ListingFormInner({
 
   // Persist draft to sessionStorage while editing (cleared on publish/cancel)
   useEffect(() => {
-    if (publishedItem) return;
+    if (!hydrated || publishedItem) return;
     const uploadedIds = tiles
       .filter(
         (t): t is Extract<PhotoTile, { kind: "upload" }> =>
@@ -335,6 +337,7 @@ function ListingFormInner({
       updatedAt: Date.now(),
     });
   }, [
+    hydrated,
     draftKey,
     mode,
     existingItem,

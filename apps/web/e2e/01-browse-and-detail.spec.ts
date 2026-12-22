@@ -8,6 +8,8 @@ test.describe("01 — Browse, search, listing detail, report & outage fallback",
   let buyerToken: string;
   let itemBooks: SeededListing;
   let itemDormB: SeededListing;
+  let cat1ShortName: string;
+  let dorm1ShortName: string;
   const uniqueToken = `E2EQ${Date.now().toString(36).toUpperCase()}`;
 
   test.beforeAll(async () => {
@@ -16,6 +18,8 @@ test.describe("01 — Browse, search, listing detail, report & outage fallback",
     const cat2 = lookups.categories[1] ?? cat1;
     const dorm1 = lookups.dorms[0]!;
     const dorm2 = lookups.dorms[1] ?? dorm1;
+    cat1ShortName = cat1.short_name_th;
+    dorm1ShortName = dorm1.short_name_th;
 
     seller = await harness.createUser({
       publicName: "พี่ขาย ทด.",
@@ -170,5 +174,156 @@ test.describe("01 — Browse, search, listing detail, report & outage fallback",
       "href",
       `/c/${encodeURIComponent(itemBooks.categorySlug)}`,
     );
+  });
+
+  test("clears search via clear button and empty Enter, and updates category counts when filtering by dorm", async ({
+    page,
+  }) => {
+    // 1. Search from desktop header -> clear using X button -> URL and input clear cleanly
+    await page.goto("/", { waitUntil: "networkidle" });
+    const searchInput = page.getByRole("banner").getByRole("combobox", { name: "ค้นหาประกาศ" });
+    const clearSearchBtn = page.getByRole("banner").getByRole("button", { name: "ล้างคำค้นหา" });
+    await searchInput.fill(uniqueToken);
+    await searchInput.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${encodeURIComponent(uniqueToken)}`));
+    await expect(page.getByRole("link", { name: new RegExp(itemBooks.title) })).toBeVisible();
+    await expect(searchInput).toHaveValue(uniqueToken);
+
+    await clearSearchBtn.click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(searchInput).toHaveValue("");
+
+    // 2. Search again -> clear text and submit with Enter -> URL leaves /search and word stays cleared
+    await searchInput.fill(uniqueToken);
+    await searchInput.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${encodeURIComponent(uniqueToken)}`));
+    await expect(page.getByRole("link", { name: new RegExp(itemBooks.title) })).toBeVisible();
+
+    await searchInput.fill("");
+    await searchInput.press("Enter");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(searchInput).toHaveValue("");
+
+    // 3. Clearing search while a dorm filter is active keeps the dorm filter and drops ?q=
+    if (itemBooks.dormSlug) {
+      await page.goto(
+        `/search?q=${encodeURIComponent(uniqueToken)}&dorm=${encodeURIComponent(itemBooks.dormSlug)}`,
+        { waitUntil: "networkidle" },
+      );
+      await expect(searchInput).toHaveValue(uniqueToken);
+      await clearSearchBtn.click();
+      await expect(page).toHaveURL(
+        new RegExp(`/browse\\?dorm=${encodeURIComponent(itemBooks.dormSlug)}$`),
+      );
+      await expect(searchInput).toHaveValue("");
+    }
+
+    // 4. Selecting a dorm on /browse updates sidebar category counts from the live API
+    await page.goto("/browse");
+    const sidebar = page.locator('aside[aria-label="ตัวกรองประกาศ"]');
+    const allCategoriesLink = sidebar.locator("section").first().locator("a").first();
+    const readCount = async (link: ReturnType<typeof sidebar.locator>) => {
+      const text = await link.locator("span").nth(1).innerText();
+      return Number.parseInt(text.replace(/,/g, "").trim(), 10);
+    };
+
+    const allTotalCount = await readCount(allCategoriesLink);
+    const cat2Link = sidebar
+      .locator("section")
+      .first()
+      .locator("a")
+      .filter({ hasText: itemDormB.categoryNameTh });
+    const allCat2Count = await readCount(cat2Link);
+
+    if (itemBooks.dormNameTh && itemBooks.dormSlug && itemBooks.dormSlug !== itemDormB.dormSlug) {
+      await sidebar
+        .locator('ul[aria-label="ตึก"]')
+        .getByRole("link", { name: itemBooks.dormNameTh, exact: true })
+        .click();
+      await expect(page).toHaveURL(
+        new RegExp(`/browse\\?dorm=${encodeURIComponent(itemBooks.dormSlug)}$`),
+      );
+      await expect(page.getByRole("link", { name: new RegExp(itemBooks.title) })).toBeVisible();
+      await expect(page.getByRole("link", { name: new RegExp(itemDormB.title) })).toHaveCount(0);
+
+      const dormTotalCount = await readCount(allCategoriesLink);
+      expect(dormTotalCount).toBeLessThan(allTotalCount);
+
+      if (itemBooks.categoryId !== itemDormB.categoryId) {
+        const dormCat2Count = await readCount(cat2Link);
+        expect(dormCat2Count).toBeLessThan(allCat2Count);
+      }
+    }
+  });
+
+  test("exercises mobile filter sheet, contact bottom sheet, and 2-step report sheet at 390px", async ({
+    context,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // 1. Mobile FilterSheet on /browse applies selected category & dorm chips
+    await page.goto("/browse");
+    const filterBtn = page.getByRole("button", { name: /^ตัวกรอง/ }).first();
+    await expect(filterBtn).toBeVisible();
+    await filterBtn.click();
+
+    const filterSheet = page.getByRole("dialog", { name: "ตัวกรอง" });
+    await expect(filterSheet).toBeVisible();
+    await filterSheet.getByRole("button", { name: cat1ShortName, exact: true }).click();
+    await filterSheet.getByRole("button", { name: dorm1ShortName, exact: true }).click();
+    await filterSheet.getByRole("button", { name: "ดูประกาศ" }).click();
+
+    await expect(filterSheet).toHaveCount(0);
+    await expect(page).toHaveURL(
+      new RegExp(`/browse\\?category=${encodeURIComponent(itemBooks.categorySlug)}`),
+    );
+    await expect(page.getByRole("link", { name: new RegExp(itemBooks.title) })).toBeVisible();
+
+    // 2. Mobile contact reveal opens a bottom sheet & reopens cleanly without a second reveal
+    const mobileBuyer = await harness.createUser({
+      publicName: "ซื้อมือถือ ทด.",
+      displayName: "ผู้ซื้อมือถือ ทดสอบ",
+    });
+    const mobileBuyerToken = (await harness.createSession(mobileBuyer.id)).rawToken;
+    await harness.authenticateContext(context, mobileBuyerToken);
+
+    await page.goto(`/items/${itemDormB.id}`, { waitUntil: "networkidle" });
+    const revealBtn = page.locator("button:visible", { hasText: "ดูช่องทางติดต่อ" }).first();
+    await expect(revealBtn).toBeVisible();
+    await revealBtn.click();
+
+    const contactsSheet = page.getByRole("dialog", { name: "ช่องทางติดต่อผู้ขาย" });
+    await expect(contactsSheet).toBeVisible();
+    const igLink = contactsSheet.getByRole("link", { name: /Instagram/ });
+    await expect(igLink).toBeVisible();
+    await expect(igLink).toHaveAttribute("href", "e2e_seller_ig");
+    await page.keyboard.press("Escape");
+    await expect(contactsSheet).toHaveCount(0);
+
+    // Reopening from the sticky bottom bar opens the same sheet directly
+    await revealBtn.click();
+    await expect(contactsSheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(contactsSheet).toHaveCount(0);
+
+    // 3. Mobile 2-step ReportFlow sheet completes report and updates inline footer confirmation
+    await page.getByRole("button", { name: "รายงานประกาศนี้" }).click();
+    const reportSheet = page.getByRole("dialog", { name: "รายงานประกาศ" });
+    await expect(reportSheet).toBeVisible();
+    await expect(reportSheet.getByText("ขั้นที่ 1 จาก 2 · เลือกเหตุผลที่ตรงที่สุด")).toBeVisible();
+    await reportSheet.locator('label input[type="radio"]').first().check({ force: true });
+    await reportSheet.getByRole("button", { name: "ถัดไป" }).click();
+
+    await expect(reportSheet.getByText("ขั้นที่ 2 จาก 2 · รายละเอียด")).toBeVisible();
+    await reportSheet.locator("textarea").fill("ทดสอบรายงานจากมือถือ 2 ขั้น");
+    await reportSheet.getByRole("button", { name: "ส่งรายงาน" }).click();
+
+    const submittedSheet = page.getByRole("dialog", { name: "ส่งรายงานแล้ว ขอบคุณ" });
+    await expect(submittedSheet).toBeVisible();
+    await submittedSheet.getByRole("button", { name: "กลับไปดูประกาศ" }).click();
+    await expect(
+      page.getByText("คุณรายงานประกาศนี้แล้ว · ผู้ดูแลกำลังตรวจสอบ"),
+    ).toBeVisible();
   });
 });
