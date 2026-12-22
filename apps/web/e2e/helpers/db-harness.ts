@@ -96,7 +96,11 @@ export class E2EDbHarness {
   private readonly createdItemIds = new Set<string>();
   private readonly createdAnnouncementIds = new Set<string>();
   private readonly createdTakedownIds = new Set<string>();
-  private readonly displacedAnnouncements: Array<{ id: string; ends_at: Date }> = [];
+  private readonly displacedAnnouncements: Array<{
+    id: string;
+    ends_at: Date;
+    cancelled_at: Date | null;
+  }> = [];
 
   constructor() {
     this.env = loadLocalEnv();
@@ -240,7 +244,7 @@ export class E2EDbHarness {
     priceThb: number;
     categorySlug?: string;
     dormSlug?: string | null;
-    status?: "ACTIVE" | "SOLD" | "REMOVED" | "REMOVED_BY_ADMIN" | "HIDDEN_BY_REPORT";
+    status?: "ACTIVE" | "SOLD" | "REMOVED" | "UNDER_REVIEW" | "REMOVED_BY_ADMIN" | "PURGED";
     expiresInDays?: number;
     tags?: string[];
     contactLinks?: { line?: string; instagram?: string; facebook?: string } | null;
@@ -263,7 +267,11 @@ export class E2EDbHarness {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + (options.expiresInDays ?? 14) * 24 * 60 * 60 * 1000);
     const status = options.status ?? "ACTIVE";
-    const isEnded = status === "SOLD" || status === "REMOVED" || status === "REMOVED_BY_ADMIN";
+    const isEnded =
+      status === "SOLD" ||
+      status === "REMOVED" ||
+      status === "REMOVED_BY_ADMIN" ||
+      status === "PURGED";
     const endedAt = isEnded ? now : null;
     const contactLinks = isEnded
       ? null
@@ -357,17 +365,27 @@ export class E2EDbHarness {
     this.createdTakedownIds.add(id);
   }
 
-  /** Temporarily ends any pre-existing active/scheduled announcements so E2E announcement tests don't hit 409 overlap. */
+  /** Temporarily suspends any pre-existing active or scheduled announcements without violating DB window constraints. */
   async suspendPreExistingAnnouncements(): Promise<void> {
-    const res = await this.pool.query<{ id: string; ends_at: Date }>(
-      `SELECT id, ends_at FROM announcements
+    const res = await this.pool.query<{
+      id: string;
+      ends_at: Date;
+      cancelled_at: Date | null;
+    }>(
+      `SELECT id, ends_at, cancelled_at FROM announcements
        WHERE cancelled_at IS NULL AND ends_at > NOW()`,
     );
     for (const row of res.rows) {
       if (!this.createdAnnouncementIds.has(row.id)) {
         this.displacedAnnouncements.push(row);
         await this.pool.query(
-          "UPDATE announcements SET ends_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
+          `WITH ref AS (SELECT clock_timestamp() AS ts)
+           UPDATE announcements
+           SET
+             cancelled_at = CASE WHEN starts_at >= ref.ts THEN starts_at ELSE announcements.cancelled_at END,
+             ends_at = CASE WHEN starts_at < ref.ts THEN ref.ts ELSE announcements.ends_at END
+           FROM ref
+           WHERE announcements.id = $1`,
           [row.id],
         );
       }
@@ -501,10 +519,10 @@ export class E2EDbHarness {
     }
 
     for (const prev of this.displacedAnnouncements) {
-      await this.pool.query("UPDATE announcements SET ends_at = $2 WHERE id = $1", [
-        prev.id,
-        prev.ends_at,
-      ]);
+      await this.pool.query(
+        "UPDATE announcements SET ends_at = $2, cancelled_at = $3 WHERE id = $1",
+        [prev.id, prev.ends_at, prev.cancelled_at],
+      );
     }
   }
 }

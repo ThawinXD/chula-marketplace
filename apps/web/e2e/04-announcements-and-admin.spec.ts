@@ -87,6 +87,7 @@ test.describe("04 — Announcement banner lifecycle, non-admin 404 gate & admin 
     await page.goto("/admin/items");
     const searchInput = page.getByLabel("ค้นหาชื่อประกาศหรือรหัสประกาศ");
     await searchInput.fill(takedownItem.id);
+    await searchInput.press("Enter");
     await expect(page.getByText(takedownItem.title).first()).toBeVisible({ timeout: 15_000 });
     await page.getByText(takedownItem.title).first().click();
     await page.getByRole("button", { name: "ระงับไว้เป็นหลักฐาน" }).click();

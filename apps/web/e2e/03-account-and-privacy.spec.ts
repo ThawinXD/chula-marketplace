@@ -98,7 +98,7 @@ test.describe("03 — Profile edit + avatar crop, PDPA export, re-auth & account
     expect(Array.isArray(exportData.sessions)).toBe(true);
 
     // 2. Attempt erasure with aged session -> triggers REAUTH_REQUIRED sheet
-    await page.getByRole("button", { name: "ลบบัญชี..." }).click();
+    await page.getByRole("button", { name: "ลบบัญชี…" }).click();
     const deleteModal = page.getByRole("dialog", { name: "ลบบัญชีถาวร?" });
     await expect(deleteModal).toBeVisible();
     await deleteModal.getByPlaceholder("DELETE MY ACCOUNT").fill("DELETE MY ACCOUNT");
@@ -115,7 +115,7 @@ test.describe("03 — Profile edit + avatar crop, PDPA export, re-auth & account
     await harness.authenticateContext(context, freshSession.rawToken);
     await page.goto("/me/privacy");
 
-    await page.getByRole("button", { name: "ลบบัญชี..." }).click();
+    await page.getByRole("button", { name: "ลบบัญชี…" }).click();
     const freshDeleteModal = page.getByRole("dialog", { name: "ลบบัญชีถาวร?" });
     await freshDeleteModal.getByPlaceholder("DELETE MY ACCOUNT").fill("DELETE MY ACCOUNT");
     await freshDeleteModal.getByRole("button", { name: "ลบบัญชีถาวร" }).click();

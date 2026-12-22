@@ -104,7 +104,7 @@ export const config = {
   matcher: [
     {
       source:
-        "/((?!api|og|icons|_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|og-default.png|robots.txt|sitemap.xml).*)",
+        "/((?!api|og|_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|og-default.png|robots.txt|sitemap.xml).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

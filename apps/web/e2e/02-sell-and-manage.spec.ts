@@ -54,7 +54,7 @@ test.describe("02 — Sell with large photo compression, session-expiry draft re
     });
 
     await page.goto("/sell", { waitUntil: "networkidle" });
-    await expect(page.getByRole("heading", { name: "รายละเอียดสินค้า" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "ข้อมูลสินค้า" })).toBeVisible();
 
     // Generate a genuine >3.5 MB uncompressed valid PNG (1200x1000x3 = 3.6 MB)
     const largePng = generateTestPng(1200, 1000, { uncompressed: true });
@@ -71,7 +71,8 @@ test.describe("02 — Sell with large photo compression, session-expiry draft re
     const uploadRes = await uploadDonePromise;
     expect(uploadRes.status()).toBeGreaterThanOrEqual(200);
     expect(uploadRes.status()).toBeLessThan(300);
-    await expect(page.getByText("1 / 3 รูป")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("photo-tile")).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "ลบรูปที่ 1" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("รูปหลัก", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/กำลังย่อรูป|%/)).toHaveCount(0, { timeout: 20_000 });
     expect(uploadedBytes).toBeGreaterThan(0);
@@ -134,7 +135,9 @@ test.describe("02 — Sell with large photo compression, session-expiry draft re
 
     await expect(page.locator("article", { hasText: editedTitle })).toHaveCount(0);
     await page.goto("/me/listings?tab=ended");
-    await expect(page.locator("article", { hasText: editedTitle })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: /ขายแล้ว/ }).getByRole("listitem").filter({ hasText: editedTitle }),
+    ).toBeVisible();
   });
 
   test("renews an expired grace-period listing back to live", async ({ context, page }) => {
@@ -177,7 +180,8 @@ test.describe("02 — Sell with large photo compression, session-expiry draft re
       mimeType: "image/png",
       buffer: smallPng,
     });
-    await expect(page.getByText("1 / 3 รูป")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("photo-tile")).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "ลบรูปที่ 1" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/กำลังย่อรูป|%/)).toHaveCount(0, { timeout: 20_000 });
 
     const draftTitle = "ลิ้นชักพลาสติก 3 ชั้น (ทดสอบกู้คืนร่าง)";

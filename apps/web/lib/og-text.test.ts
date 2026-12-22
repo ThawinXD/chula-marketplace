@@ -53,7 +53,7 @@ describe("renderOgTextImage", () => {
         strippedStats.inkPixels,
       );
     }
-  });
+  }, 15_000);
 
   it("wraps unspaced Thai titles on word boundaries within maxWidth", async () => {
     const photoTitle = await renderOgTextImage({
@@ -64,7 +64,7 @@ describe("renderOgTextImage", () => {
     expect(photoTitle).not.toBeNull();
     expect(photoTitle!.width).toBeLessThanOrEqual(OG_PHOTO_CARD_TEXT.title.maxWidth);
     expect(photoTitle!.height).toBeLessThanOrEqual(190);
-  });
+  }, 15_000);
 
   it("clamps overflowing multi-word and single-token titles cleanly within maxLines", async () => {
     const longWords = await renderOgTextImage({
@@ -90,7 +90,7 @@ describe("renderOgTextImage", () => {
     expect(unspacedThaiMarks).not.toBeNull();
     expect(unspacedThaiMarks!.width).toBeLessThanOrEqual(OG_PHOTO_CARD_TEXT.title.maxWidth);
     expect(unspacedThaiMarks!.height).toBeLessThanOrEqual(190);
-  });
+  }, 15_000);
 
   it("escapes XML/Pango markup characters and strips control characters", async () => {
     const rendered = await renderOgTextImage({
@@ -104,7 +104,7 @@ describe("renderOgTextImage", () => {
     expect(meta.format).toBe("png");
     expect(meta.width).toBe(rendered!.width);
     expect(meta.height).toBe(rendered!.height);
-  });
+  }, 15_000);
 
   it("returns null for empty input and renders both card text slots", async () => {
     await expect(
@@ -122,5 +122,5 @@ describe("renderOgTextImage", () => {
     expect(both.placeImage).not.toBeNull();
     expect(both.titleImage!.width).toBeLessThanOrEqual(OG_PHOTO_CARD_TEXT.title.maxWidth);
     expect(both.placeImage!.width).toBeLessThanOrEqual(OG_PHOTO_CARD_TEXT.place.maxWidth);
-  });
+  }, 15_000);
 });

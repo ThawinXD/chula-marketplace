@@ -4,16 +4,54 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
-  test: {
-    environment: "jsdom",
-    globals: false,
-    include: ["**/*.test.ts", "**/*.test.tsx"],
-    exclude: ["node_modules", ".next", "e2e"],
-  },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "."),
       "server-only": resolve(import.meta.dirname, "test/server-only-mock.ts"),
     },
+  },
+  test: {
+    globals: false,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "node",
+          environment: "node",
+          include: [
+            "app/**/*.test.ts",
+            "lib/**/*.test.ts",
+            "test/**/*.test.ts",
+            "proxy.test.ts",
+            "app/items/[id]/edit/page.test.tsx",
+            "app/og/**/*.test.tsx",
+            "lib/og-card.test.tsx",
+          ],
+          exclude: ["node_modules", ".next", "e2e", "lib/prepare-image.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "jsdom",
+          environment: "jsdom",
+          include: [
+            "components/**/*.test.ts",
+            "components/**/*.test.tsx",
+            "app/**/*.test.tsx",
+            "lib/**/*.test.tsx",
+            "lib/prepare-image.test.ts",
+          ],
+          exclude: [
+            "node_modules",
+            ".next",
+            "e2e",
+            "app/items/[id]/edit/page.test.tsx",
+            "app/og/**/*.test.tsx",
+            "lib/og-card.test.tsx",
+          ],
+        },
+      },
+    ],
   },
 });

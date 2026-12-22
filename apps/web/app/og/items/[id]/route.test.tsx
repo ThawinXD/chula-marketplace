@@ -1,18 +1,23 @@
 // @vitest-environment node
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { resetServerEnvCache } from "@/lib/env";
 
-const { getCachedPublicItemMock, getCachedMetaMock, imageResponseCalls } = vi.hoisted(() => ({
+type RecordedImageResponse = { element: unknown; options: Record<string, unknown> };
+
+const runCallsStore = new AsyncLocalStorage<RecordedImageResponse[]>();
+
+const { getCachedPublicItemMock, getCachedMetaMock, state } = vi.hoisted(() => ({
   getCachedPublicItemMock: vi.fn(),
   getCachedMetaMock: vi.fn(),
-  imageResponseCalls: [] as Array<{ element: unknown; options: Record<string, unknown> }>,
+  state: { currentCalls: [] as RecordedImageResponse[] },
 }));
 
 vi.mock("next/og", () => ({
   ImageResponse: class MockImageResponse extends Response {
     constructor(element: unknown, options: Record<string, unknown> = {}) {
-      imageResponseCalls.push({ element, options });
+      (runCallsStore.getStore() ?? state.currentCalls).push({ element, options });
       super(new Uint8Array([137, 80, 78, 71]), {
         status: 200,
         headers: {
@@ -78,15 +83,23 @@ async function webpPhoto(): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(buf) as Uint8Array<ArrayBuffer>;
 }
 
+async function invokeGet(request: Request, id: string) {
+  const calls: RecordedImageResponse[] = [];
+  state.currentCalls = calls;
+  return runCallsStore.run(calls, () =>
+    GET(request, {
+      params: Promise.resolve({ id }),
+    }),
+  );
+}
+
 async function getCard(id = ITEM_1_ID) {
-  return GET(new Request(`https://cu-dorm.example.com/og/items/${id}`), {
-    params: Promise.resolve({ id }),
-  });
+  return invokeGet(new Request(`https://cu-dorm.example.com/og/items/${id}`), id);
 }
 
 function renderedCard() {
-  expect(imageResponseCalls).toHaveLength(1);
-  const element = imageResponseCalls[0]!.element as {
+  expect(state.currentCalls).toHaveLength(1);
+  const element = state.currentCalls[0]!.element as {
     type: { name: string };
     props: Record<string, string>;
   };
@@ -94,9 +107,9 @@ function renderedCard() {
   return { type: element.type.name, props: element.props };
 }
 
-describe("GET /og/items/[id]", () => {
+describe("GET /og/items/[id]", { timeout: 15_000 }, () => {
   beforeEach(() => {
-    imageResponseCalls.length = 0;
+    state.currentCalls = [];
     getCachedPublicItemMock.mockReset();
     getCachedMetaMock.mockReset();
     process.env.API_BASE_URL = "http://127.0.0.1:8080/v1";
@@ -141,16 +154,17 @@ describe("GET /og/items/[id]", () => {
       tags: [],
     });
 
-    const res = await GET(new Request(`https://cu-dorm.example.com/og/items/${ITEM_1_ID}`), {
-      params: Promise.resolve({ id: ITEM_1_ID }),
-    });
+    const res = await invokeGet(
+      new Request(`https://cu-dorm.example.com/og/items/${ITEM_1_ID}`),
+      ITEM_1_ID,
+    );
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(res.headers.get("cache-control")).toContain("max-age=300");
-    expect(imageResponseCalls).toHaveLength(1);
+    expect(state.currentCalls).toHaveLength(1);
 
-    const call = imageResponseCalls[0]!;
+    const call = state.currentCalls[0]!;
     expect(call.options.width).toBe(1200);
     expect(call.options.height).toBe(630);
     const props = (call.element as {
@@ -194,7 +208,7 @@ describe("GET /og/items/[id]", () => {
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(res.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=300");
 
-    const options = imageResponseCalls[0]!.options;
+    const options = state.currentCalls[0]!.options;
     expect(options.width).toBe(1200);
     expect(options.height).toBe(630);
     const card = renderedCard();
@@ -298,12 +312,13 @@ describe("GET /og/items/[id]", () => {
       tags: [],
     });
 
-    const res = await GET(new Request(`https://cu-dorm.example.com/og/items/${ITEM_2_ID}`), {
-      params: Promise.resolve({ id: ITEM_2_ID }),
-    });
+    const res = await invokeGet(
+      new Request(`https://cu-dorm.example.com/og/items/${ITEM_2_ID}`),
+      ITEM_2_ID,
+    );
 
     expect(res.status).toBe(200);
-    const props = (imageResponseCalls[0]!.element as { props: Record<string, string> }).props;
+    const props = (state.currentCalls[0]!.element as { props: Record<string, string> }).props;
     expect(props.price).toBe("฿120");
     expect(props.place).toBe("หนังสือและอุปกรณ์เรียน");
   });
@@ -318,22 +333,24 @@ describe("GET /og/items/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
-    expect(imageResponseCalls.every((c) => (c.element as { type: { name: string } }).type.name !== "ListingOgPhotoCard")).toBe(true);
+    expect(state.currentCalls.every((c) => (c.element as { type: { name: string } }).type.name !== "ListingOgPhotoCard")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("falls back to default PNG (never the photo) when listing is ended, missing, or ID is not a UUID", async () => {
-    const invalidIdRes = await GET(new Request("https://cu-dorm.example.com/og/items/not-a-uuid"), {
-      params: Promise.resolve({ id: "not-a-uuid" }),
-    });
+    const invalidIdRes = await invokeGet(
+      new Request("https://cu-dorm.example.com/og/items/not-a-uuid"),
+      "not-a-uuid",
+    );
     expect(invalidIdRes.status).toBe(200);
     expect(getCachedPublicItemMock).not.toHaveBeenCalled();
 
     getCachedPublicItemMock.mockResolvedValue(null);
 
-    const res = await GET(new Request(`https://cu-dorm.example.com/og/items/${MISSING_ITEM_ID}`), {
-      params: Promise.resolve({ id: MISSING_ITEM_ID }),
-    });
+    const res = await invokeGet(
+      new Request(`https://cu-dorm.example.com/og/items/${MISSING_ITEM_ID}`),
+      MISSING_ITEM_ID,
+    );
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");

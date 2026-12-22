@@ -100,7 +100,9 @@ test.describe("01 — Browse, search, listing detail, report & outage fallback",
     // 1. Guest view: contact is hidden behind guest sign-in CTA, no raw seller email or handle leaked
     await page.goto(`/items/${itemBooks.id}`);
     await expect(page.getByRole("heading", { name: itemBooks.title })).toBeVisible();
-    await expect(page.getByText(/เข้าสู่ระบบด้วยบัญชี Google เพื่อดู LINE/).first()).toBeVisible();
+    await expect(
+      page.getByText(/เข้าสู่ระบบด้วยบัญชี Google เพื่อดู LINE.*ไม่ต้องตั้งรหัสผ่าน/),
+    ).toBeVisible();
     await expect(page.locator("body")).not.toContainText(seller.email);
     await expect(page.locator("body")).not.toContainText("e2e_seller_line_01");
     await expect(
@@ -146,7 +148,7 @@ test.describe("01 — Browse, search, listing detail, report & outage fallback",
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ mode: "outage", announcement: null }),
+        body: JSON.stringify({ status: "down", announcement: null }),
       });
     });
 
