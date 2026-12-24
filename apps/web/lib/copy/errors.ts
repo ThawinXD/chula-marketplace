@@ -437,3 +437,43 @@ export function emailPreferencesErrorCopy(code: ErrorCode | "OFFLINE" | "UNKNOWN
       return "บันทึกการตั้งค่าอีเมลไม่สำเร็จ ลองใหม่อีกครั้ง";
   }
 }
+
+export const NOTIFICATION_EMAIL_SEND_FAILED_COPY =
+  "ส่งไปที่อีเมลนี้ไม่ได้ ตรวจสอบอีเมลหรือใช้อีเมลอื่น";
+
+/** Inline or toast copy for changing the notification email address. */
+export function notificationEmailErrorCopy(
+  code: ErrorCode | "OFFLINE" | "UNKNOWN",
+  options?: { attemptsLeft?: number; retryAfterSec?: number },
+): string {
+  switch (code) {
+    case "VALIDATION_FAILED":
+      return "รูปแบบอีเมลไม่ถูกต้อง";
+    case "INVALID_STATE":
+      return "อีเมลนี้ใช้รับการแจ้งเตือนหรือเป็นอีเมลบัญชี Google ของคุณอยู่แล้ว";
+    case "EMAIL_CODE_INVALID": {
+      const left = options?.attemptsLeft;
+      if (typeof left === "number" && Number.isFinite(left)) {
+        return `รหัสไม่ถูกต้อง ใช้รหัสจากอีเมลล่าสุด เหลืออีก ${Math.max(0, Math.floor(left))} ครั้ง`;
+      }
+      return "รหัสไม่ถูกต้อง ใช้รหัสจากอีเมลล่าสุด";
+    }
+    case "EMAIL_CODE_EXPIRED":
+      return "รหัสหมดอายุหรือลองผิดเกินกำหนด ขอรหัสใหม่อีกครั้ง";
+    case "RATE_LIMITED": {
+      const sec = options?.retryAfterSec;
+      if (
+        typeof sec === "number" &&
+        Number.isFinite(sec) &&
+        sec > 0 &&
+        sec <= LIMITS.emailCodeResendSeconds
+      ) {
+        return `รอ ${Math.ceil(sec)} วินาทีแล้วลองใหม่`;
+      }
+      const hours = hoursFromRetryAfter(sec);
+      return `ขอรหัสครบ ${RATE_LIMITS.emailCode.points} ครั้งต่อวันแล้ว ลองใหม่ได้ใน ${hours} ชั่วโมง`;
+    }
+    default:
+      return accountErrorCopy(code, { retryAfterSec: options?.retryAfterSec });
+  }
+}

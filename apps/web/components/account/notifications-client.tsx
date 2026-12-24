@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { emailPreferencesErrorCopy } from "@/lib/copy/errors";
 import { clearHeaderProfile } from "@/lib/header-profile";
+import { NotificationEmailCard } from "./notification-email-card";
 
 export function NotificationsClient({
   me,
@@ -74,7 +75,7 @@ export function NotificationsClient({
           การแจ้งเตือน
         </h1>
         <p className="text-[13px] leading-[20px] text-text-muted md:mt-1 md:text-[15px] md:leading-[22px]">
-          เลือกเรื่องที่อยากให้ส่งอีเมลถึงคุณ
+          เลือกอีเมลที่ใช้รับการแจ้งเตือน และเรื่องที่อยากให้ส่ง
         </p>
       </div>
 
@@ -88,6 +89,17 @@ export function NotificationsClient({
         >
           การแจ้งเตือนทางอีเมล
         </h2>
+
+        {me.notificationEmail ? (
+          <>
+            <NotificationEmailCard
+              googleEmail={me.email}
+              initial={me.notificationEmail}
+              isOffline={isOffline}
+            />
+            <div className="h-px w-full bg-border" aria-hidden="true" />
+          </>
+        ) : null}
 
         <Switch
           id={expirySwitchId}

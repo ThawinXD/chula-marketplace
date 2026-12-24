@@ -45,6 +45,9 @@ import type {
   MeResponse,
   MySalesResponse,
   MetaResponse,
+  NotificationEmailRequest,
+  NotificationEmailState,
+  NotificationEmailVerify,
   PolicyAckResponse,
   ProfileMutationResponse,
   ProfileUpdateRequest,
@@ -650,6 +653,43 @@ export function patchEmailPreferences(
   return apiRequest<{ emailPreferences: EmailPreferences }>("/me/email-preferences", {
     method: "PATCH",
     body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postNotificationEmail(
+  sessionToken: string,
+  body: NotificationEmailRequest,
+  clientContext: ClientContext,
+): Promise<NotificationEmailState> {
+  return apiRequest<NotificationEmailState>("/me/notification-email", {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postNotificationEmailVerify(
+  sessionToken: string,
+  body: NotificationEmailVerify,
+  clientContext: ClientContext,
+): Promise<NotificationEmailState> {
+  return apiRequest<NotificationEmailState>("/me/notification-email/verify", {
+    method: "POST",
+    body,
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function deleteNotificationEmail(
+  sessionToken: string,
+  clientContext: ClientContext,
+): Promise<NotificationEmailState> {
+  return apiRequest<NotificationEmailState>("/me/notification-email", {
+    method: "DELETE",
     sessionToken,
     clientContext,
   });

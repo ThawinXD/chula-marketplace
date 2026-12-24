@@ -4,6 +4,8 @@ import {
   customNameContactKind,
   customNameErrorCopy,
   errorPageBody,
+  notificationEmailErrorCopy,
+  accountErrorCopy,
   OFFLINE_BANNER_COPY,
 } from "./errors";
 
@@ -58,5 +60,43 @@ describe("OFFLINE_BANNER_COPY", () => {
   it("describes an outage, not planned maintenance", () => {
     expect(OFFLINE_BANNER_COPY).not.toContain("ปิดปรับปรุง");
     expect(OFFLINE_BANNER_COPY).toContain("ยังดูประกาศได้");
+  });
+});
+
+describe("notificationEmailErrorCopy", () => {
+  it("maps validation, invalid state, code invalid, and code expired messages", () => {
+    expect(notificationEmailErrorCopy("VALIDATION_FAILED")).toBe("รูปแบบอีเมลไม่ถูกต้อง");
+    expect(notificationEmailErrorCopy("INVALID_STATE")).toBe(
+      "อีเมลนี้ใช้รับการแจ้งเตือนหรือเป็นอีเมลบัญชี Google ของคุณอยู่แล้ว",
+    );
+    expect(notificationEmailErrorCopy("EMAIL_CODE_INVALID", { attemptsLeft: 4 })).toBe(
+      "รหัสไม่ถูกต้อง ใช้รหัสจากอีเมลล่าสุด เหลืออีก 4 ครั้ง",
+    );
+    expect(notificationEmailErrorCopy("EMAIL_CODE_EXPIRED")).toBe(
+      "รหัสหมดอายุหรือลองผิดเกินกำหนด ขอรหัสใหม่อีกครั้ง",
+    );
+  });
+
+  it("distinguishes short resend cooldowns from daily rate limits", () => {
+    expect(notificationEmailErrorCopy("RATE_LIMITED", { retryAfterSec: 42 })).toBe(
+      "รอ 42 วินาทีแล้วลองใหม่",
+    );
+    expect(notificationEmailErrorCopy("RATE_LIMITED", { retryAfterSec: 60 })).toBe(
+      "รอ 60 วินาทีแล้วลองใหม่",
+    );
+    expect(notificationEmailErrorCopy("RATE_LIMITED", { retryAfterSec: 61 })).toBe(
+      "ขอรหัสครบ 5 ครั้งต่อวันแล้ว ลองใหม่ได้ใน 1 ชั่วโมง",
+    );
+    expect(notificationEmailErrorCopy("RATE_LIMITED", { retryAfterSec: 7200 })).toBe(
+      "ขอรหัสครบ 5 ครั้งต่อวันแล้ว ลองใหม่ได้ใน 2 ชั่วโมง",
+    );
+  });
+
+  it("reuses accountErrorCopy for policy, offline, and unknown errors", () => {
+    expect(notificationEmailErrorCopy("POLICY_ACK_REQUIRED")).toBe(
+      accountErrorCopy("POLICY_ACK_REQUIRED"),
+    );
+    expect(notificationEmailErrorCopy("OFFLINE")).toBe(accountErrorCopy("OFFLINE"));
+    expect(notificationEmailErrorCopy("UNKNOWN")).toBe(accountErrorCopy("UNKNOWN"));
   });
 });

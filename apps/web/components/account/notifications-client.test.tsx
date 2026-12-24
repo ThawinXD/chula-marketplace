@@ -20,6 +20,9 @@ vi.mock("@/components/ui/toast", () => ({
 }));
 vi.mock("@/app/me/notifications/actions", () => ({
   updateEmailPreferencesAction: updateEmailPreferencesActionMock,
+  requestNotificationEmailAction: vi.fn(),
+  verifyNotificationEmailAction: vi.fn(),
+  removeNotificationEmailAction: vi.fn(),
 }));
 
 describe("NotificationsClient", () => {
@@ -42,8 +45,10 @@ describe("NotificationsClient", () => {
       />,
     );
     expect(screen.getByRole("heading", { level: 1, name: "การแจ้งเตือน" })).toBeTruthy();
-    expect(screen.getByText("เลือกเรื่องที่อยากให้ส่งอีเมลถึงคุณ")).toBeTruthy();
+    expect(screen.getByText("เลือกอีเมลที่ใช้รับการแจ้งเตือน และเรื่องที่อยากให้ส่ง")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "การแจ้งเตือนทางอีเมล" })).toBeTruthy();
+    expect(screen.getByText("ส่งไปที่")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "เปลี่ยนอีเมล" })).toBeTruthy();
     expect(expirySwitch().getAttribute("aria-checked")).toBe("false");
     expect(moderationSwitch().getAttribute("aria-checked")).toBe("true");
     expect(expirySwitch().getAttribute("aria-describedby")).toBeTruthy();
@@ -54,6 +59,16 @@ describe("NotificationsClient", () => {
     ).toBeTruthy();
     expect(screen.getByText("อีเมลต้อนรับส่งครั้งเดียวตอนสร้างบัญชี เราไม่ส่งอีเมลโฆษณา")).toBeTruthy();
     expect(screen.queryByText(AMBER_NOTE)).toBeNull();
+  });
+
+  it("hides the notification email card when me.notificationEmail is missing (older API) while keeping switches", () => {
+    const me = meFixture();
+    delete (me as Partial<typeof me>).notificationEmail;
+    render(<NotificationsClient me={me} meta={metaFixture()} />);
+    expect(screen.queryByText("ส่งไปที่")).toBeNull();
+    expect(screen.queryByRole("button", { name: "เปลี่ยนอีเมล" })).toBeNull();
+    expect(expirySwitch().getAttribute("aria-checked")).toBe("true");
+    expect(moderationSwitch().getAttribute("aria-checked")).toBe("true");
   });
 
   it("treats missing preferences (older API) as on", () => {
