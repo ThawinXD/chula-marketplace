@@ -28,6 +28,7 @@ import {
   ItemsRepository,
   type AdminItemSummaryRow,
 } from '../data/repositories/items.repository.ts';
+import { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import {
   ReportsRepository,
@@ -84,6 +85,7 @@ export class ModerationService {
     private readonly outboxRepo: OutboxRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly purgeService: PurgeService,
+    private readonly notificationsRepo: NotificationsRepository,
   ) {}
 
   async listReports(
@@ -199,6 +201,7 @@ export class ModerationService {
       await this.reportsRepo.resolveOpenForItem(tx, itemId, 'DISMISSED', adminId);
       await this.accessLogsRepo.insert(tx, ctx, 'LISTING_RESTORED', { targetId: itemId });
       await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
+      await this.notificationsRepo.insertForItems(tx, 'LISTING_RESTORED', [itemId]);
     });
 
     return { ok: true };
@@ -247,6 +250,7 @@ export class ModerationService {
         });
         await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
         await this.outboxRepo.enqueue(tx, 'EMAIL_LISTING_REMOVED', { itemId });
+        await this.notificationsRepo.insertForItems(tx, 'LISTING_REMOVED', [itemId]);
       });
 
     if (options.legalHold) {

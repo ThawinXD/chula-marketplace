@@ -1185,7 +1185,7 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
     expect(await s3Exists(storage, BUCKETS.images, overdueKey)).toBe(false);
   });
 
-  it('runs compiled dist/jobs/nightly.js as app_owner across all 12 maintenance steps', async () => {
+  it('runs compiled dist/jobs/nightly.js as app_owner across all 14 maintenance steps', async () => {
     const seller = await createAuthedUser('nightly-job-seller');
     const admin = await createAuthedUser('nightly-job-admin', { role: 'ADMIN' });
 
@@ -1261,6 +1261,14 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
               ($3, $4, 'live@example.com', NOW() + INTERVAL '5 minutes')`,
       [expiredVerificationId, seller.userId, liveVerificationId, liveVerificationUser.userId],
     );
+    const oldNoticeId = randomUUID();
+    const recentNoticeId = randomUUID();
+    await owner.query(
+      `INSERT INTO notifications (id, item_id, kind, created_at)
+       VALUES ($1, $2, 'LISTING_EXPIRED', NOW() - INTERVAL '91 days'),
+              ($3, $2, 'LISTING_RESTORED', NOW() - INTERVAL '89 days')`,
+      [oldNoticeId, oldHeldId, recentNoticeId],
+    );
 
     // Extra stale document in Meilisearch that does not exist in Postgres
     const ghostDocId = randomUUID();
@@ -1315,6 +1323,12 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       [[expiredVerificationId, liveVerificationId]],
     );
     expect(remainingVerifications.rows.map((r) => r.id)).toEqual([liveVerificationId]);
+
+    const remainingNotices = await owner.query<{ id: string }>(
+      `SELECT id FROM notifications WHERE id = ANY($1::uuid[])`,
+      [[oldNoticeId, recentNoticeId]],
+    );
+    expect(remainingNotices.rows.map((r) => r.id)).toEqual([recentNoticeId]);
 
     // Ghost document was removed from Meilisearch by reconcile step
     const docs = await search.client(search.writeKey).index(INDEX_UID).getDocuments({ limit: 100 });

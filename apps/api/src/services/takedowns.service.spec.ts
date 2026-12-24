@@ -4,6 +4,7 @@ import type { RequestContext } from '../common/request-context.ts';
 import type { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import type { ImagesRepository } from '../data/repositories/images.repository.ts';
 import type { ItemsRepository } from '../data/repositories/items.repository.ts';
+import type { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import type { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import type { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import type { TakedownRow, TakedownsRepository } from '../data/repositories/takedowns.repository.ts';
@@ -47,6 +48,7 @@ function makeHarness(itemStatus: string | null) {
     transaction: () => ({ execute: async <T>(cb: (t: unknown) => Promise<T>) => cb(tx) }),
   } as unknown as Db;
   const enqueue = vi.fn(async () => undefined);
+  const insertForItems = vi.fn(async () => undefined);
   const service = new TakedownsService(
     db,
     {
@@ -67,27 +69,31 @@ function makeHarness(itemStatus: string | null) {
     { enqueue } as unknown as OutboxRepository,
     { insert: vi.fn(async () => undefined) } as unknown as AccessLogsRepository,
     { purgeItemNow: vi.fn(async () => undefined) } as unknown as PurgeService,
+    { insertForItems } as unknown as NotificationsRepository,
   );
-  return { service, tx, enqueue };
+  return { service, tx, enqueue, insertForItems };
 }
 
 describe('TakedownsService.decide listing-removed email', () => {
   it('queues EMAIL_LISTING_REMOVED in the decision transaction when it removes a listing', async () => {
-    const { service, tx, enqueue } = makeHarness('ACTIVE');
+    const { service, tx, enqueue, insertForItems } = makeHarness('ACTIVE');
     await service.decide(ctx, 'td-1', { decision: 'REMOVE' });
     expect(enqueue).toHaveBeenCalledWith(tx, 'SEARCH_SYNC', { itemId: 'item-1' });
     expect(enqueue).toHaveBeenCalledWith(tx, 'EMAIL_LISTING_REMOVED', { itemId: 'item-1' });
+    expect(insertForItems).toHaveBeenCalledWith(tx, 'LISTING_REMOVED', ['item-1']);
   });
 
   it('queues nothing when the listing had already ended', async () => {
-    const { service, enqueue } = makeHarness('SOLD');
+    const { service, enqueue, insertForItems } = makeHarness('SOLD');
     await service.decide(ctx, 'td-1', { decision: 'REMOVE' });
     expect(enqueue).not.toHaveBeenCalled();
+    expect(insertForItems).not.toHaveBeenCalled();
   });
 
   it('queues nothing when the request is rejected', async () => {
-    const { service, enqueue } = makeHarness('ACTIVE');
+    const { service, enqueue, insertForItems } = makeHarness('ACTIVE');
     await service.decide(ctx, 'td-1', { decision: 'REJECT', rejectReason: 'NOT_UNLAWFUL' });
     expect(enqueue).not.toHaveBeenCalled();
+    expect(insertForItems).not.toHaveBeenCalled();
   });
 });

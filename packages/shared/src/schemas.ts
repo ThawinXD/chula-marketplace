@@ -351,6 +351,12 @@ export interface DataExportResponse {
     ipAddress: string | null;
     createdAt: string;
   }>;
+  notifications: Array<{
+    kind: NotificationKind;
+    itemId: string;
+    createdAt: string;
+    readAt: string | null;
+  }>;
 }
 
 // ---------------------------------------------------------------------------

@@ -253,6 +253,15 @@ export class MaintenanceRepository {
     return Number(res.numAffectedRows ?? 0);
   }
 
+  /** Nightly step 14: deletes notifications older than notificationRetentionDays (90 days). */
+  async deleteOldNotifications(tx: Tx): Promise<number> {
+    const res = await sql`
+      DELETE FROM notifications
+      WHERE created_at < NOW() - make_interval(days => ${LIMITS.notificationRetentionDays})
+    `.execute(tx);
+    return Number(res.numAffectedRows ?? 0);
+  }
+
   /** Reapply-erasures job (owner role): finds erased user IDs whose users row is not yet DELETED. */
   async listUnappliedErasureUserIds(db: Executor): Promise<string[]> {
     const res = await sql<{ userId: string }>`

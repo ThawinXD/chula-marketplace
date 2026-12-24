@@ -24,6 +24,7 @@ import { ItemsRepository } from './repositories/items.repository.ts';
 import { MaintenanceRepository } from './repositories/maintenance.repository.ts';
 import { MetaRepository } from './repositories/meta.repository.ts';
 import { NotificationEmailsRepository } from './repositories/notification-emails.repository.ts';
+import { NotificationsRepository } from './repositories/notifications.repository.ts';
 import { OutboxRepository } from './repositories/outbox.repository.ts';
 import { ReportsRepository } from './repositories/reports.repository.ts';
 import { SalesHistoryRepository } from './repositories/sales-history.repository.ts';
@@ -50,6 +51,7 @@ const REPOSITORIES = [
   MaintenanceRepository,
   MetaRepository,
   NotificationEmailsRepository,
+  NotificationsRepository,
   OutboxRepository,
   ReportsRepository,
   SalesHistoryRepository,

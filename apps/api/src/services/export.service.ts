@@ -9,6 +9,7 @@ import { AccessLogsRepository } from '../data/repositories/access-logs.repositor
 import { ConsentsRepository } from '../data/repositories/consents.repository.ts';
 import { ImagesRepository } from '../data/repositories/images.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
+import { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import { SalesHistoryRepository } from '../data/repositories/sales-history.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
@@ -35,6 +36,7 @@ export class ExportService {
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly salesRepo: SalesHistoryRepository,
     private readonly notificationEmailService: NotificationEmailService,
+    private readonly notificationsRepo: NotificationsRepository,
   ) {}
 
   async exportUserData(
@@ -44,7 +46,7 @@ export class ExportService {
     const now = new Date();
     const imgBase = this.config.IMG_PUBLIC_BASE.replace(/\/$/, '');
 
-    const [profileRow, listings, sales, sessions, consents, reports, accessLogs, notificationEmail] =
+    const [profileRow, listings, sales, sessions, consents, reports, accessLogs, notificationEmail, notifications] =
       await Promise.all([
         this.usersRepo.findExportProfile(this.db, userId),
         this.itemsRepo.listAllBySellerForExport(this.db, userId),
@@ -54,6 +56,7 @@ export class ExportService {
         this.reportsRepo.listFiledByUserForExport(this.db, userId),
         this.accessLogsRepo.listByActorForExport(this.db, userId),
         this.notificationEmailService.getState(userId),
+        this.notificationsRepo.listForSellerExport(this.db, userId),
       ]);
 
     if (!profileRow) {
@@ -148,6 +151,12 @@ export class ExportService {
         targetId: a.targetId,
         ipAddress: a.ipAddress,
         createdAt: a.createdAt.toISOString(),
+      })),
+      notifications: notifications.map((n) => ({
+        kind: n.kind,
+        itemId: n.itemId,
+        createdAt: n.createdAt.toISOString(),
+        readAt: n.readAt ? n.readAt.toISOString() : null,
       })),
     };
 

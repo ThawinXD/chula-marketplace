@@ -8,6 +8,7 @@ import type { AccessLogsRepository } from '../data/repositories/access-logs.repo
 import type { AvatarsRepository } from '../data/repositories/avatars.repository.ts';
 import type { ImagesRepository } from '../data/repositories/images.repository.ts';
 import type { ItemsRepository } from '../data/repositories/items.repository.ts';
+import type { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import type { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import type { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import type { SessionsRepository } from '../data/repositories/sessions.repository.ts';
@@ -53,6 +54,7 @@ function makeHarness(target: { id: string; role: UserRole; status: UserStatus } 
     {} as OutboxRepository,
     {} as AccessLogsRepository,
     {} as PurgeService,
+    { insertForItems: vi.fn(async () => undefined) } as unknown as NotificationsRepository,
   );
 
   return { service, transactionExecute, banUserSpy };
@@ -106,6 +108,7 @@ function makeRemovalHarness(item: { status: string; legalHold: boolean } | null)
     transaction: () => ({ execute: vi.fn(async (cb: (t: unknown) => Promise<unknown>) => cb(tx)) }),
   } as unknown as Db;
   const enqueue = vi.fn(async () => undefined);
+  const insertForItems = vi.fn(async () => undefined);
   const removeByAdmin = vi.fn(async () => undefined);
   const setLegalHold = vi.fn(async () => undefined);
   const markPendingByItemId = vi.fn(async () => undefined);
@@ -141,17 +144,19 @@ function makeRemovalHarness(item: { status: string; legalHold: boolean } | null)
     { enqueue } as unknown as OutboxRepository,
     { insert: vi.fn(async () => undefined) } as unknown as AccessLogsRepository,
     { purgeItemNow: vi.fn(async () => undefined), withItemLock } as unknown as PurgeService,
+    { insertForItems } as unknown as NotificationsRepository,
   );
-  return { service, tx, enqueue, removeByAdmin, setLegalHold, markPendingByItemId, withItemLock };
+  return { service, tx, enqueue, insertForItems, removeByAdmin, setLegalHold, markPendingByItemId, withItemLock };
 }
 
 describe('ModerationService listing-removed email', () => {
   it('queues EMAIL_LISTING_REMOVED in the removal transaction when an admin removes a listing', async () => {
-    const { service, tx, enqueue, removeByAdmin } = makeRemovalHarness({ status: 'UNDER_REVIEW', legalHold: false });
+    const { service, tx, enqueue, insertForItems, removeByAdmin } = makeRemovalHarness({ status: 'UNDER_REVIEW', legalHold: false });
     await service.removeItem(adminContext(), 'item-1', 'SCAM');
     expect(removeByAdmin).toHaveBeenCalledWith(tx, 'item-1', 'SCAM');
     expect(enqueue).toHaveBeenCalledWith(tx, 'EMAIL_LISTING_REMOVED', { itemId: 'item-1' });
     expect(enqueue).toHaveBeenCalledWith(tx, 'SEARCH_SYNC', { itemId: 'item-1' });
+    expect(insertForItems).toHaveBeenCalledWith(tx, 'LISTING_REMOVED', ['item-1']);
   });
 
   it('sets legal hold atomically before removing and skips image purge when legalHold=true', async () => {
@@ -174,19 +179,21 @@ describe('ModerationService listing-removed email', () => {
   });
 
   it('queues nothing and sets no legal hold when the removal is refused', async () => {
-    const { service, enqueue, setLegalHold } = makeRemovalHarness({ status: 'SOLD', legalHold: false });
+    const { service, enqueue, insertForItems, setLegalHold } = makeRemovalHarness({ status: 'SOLD', legalHold: false });
     await expect(service.removeItem(adminContext(), 'item-1', 'SCAM', { legalHold: true })).rejects.toMatchObject({
       code: 'INVALID_STATE',
     });
     expect(setLegalHold).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
+    expect(insertForItems).not.toHaveBeenCalled();
   });
 
   it('queues no removal email for listings removed by banning the seller', async () => {
-    const { service, enqueue } = makeRemovalHarness(null);
+    const { service, enqueue, insertForItems } = makeRemovalHarness(null);
     await service.banUser(adminContext(), 'seller-1', { reason: 'SCAM' });
     expect(enqueue).toHaveBeenCalledWith(expect.anything(), 'SEARCH_SYNC', { itemId: 'item-1' });
     expect(enqueue).toHaveBeenCalledWith(expect.anything(), 'SEARCH_SYNC', { itemId: 'item-2' });
     expect(enqueue).not.toHaveBeenCalledWith(expect.anything(), 'EMAIL_LISTING_REMOVED', expect.anything());
+    expect(insertForItems).not.toHaveBeenCalled();
   });
 });

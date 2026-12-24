@@ -15,6 +15,7 @@ import { ConsentsRepository } from '../data/repositories/consents.repository.ts'
 import { ImagesRepository } from '../data/repositories/images.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
 import { MaintenanceRepository } from '../data/repositories/maintenance.repository.ts';
+import { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
@@ -69,6 +70,7 @@ export class JobsService {
     private readonly webhookAlert: WebhookAlertAdapter,
     private readonly itemsService: ItemsService,
     private readonly purgeService: PurgeService,
+    private readonly notificationsRepo: NotificationsRepository,
   ) {}
 
   /**
@@ -84,6 +86,7 @@ export class JobsService {
         for (const itemId of ids) {
           await this.outboxRepo.enqueue(tx, 'EMAIL_EXPIRY_REMINDER', { itemId });
         }
+        await this.notificationsRepo.insertForItems(tx, 'LISTING_EXPIRED', ids);
         return ids.length;
       });
       remindersEnqueued += claimed;
@@ -101,7 +104,7 @@ export class JobsService {
   }
 
   /**
-   * Nightly maintenance job (runs as app_owner): executes all 13 independent steps.
+   * Nightly maintenance job (runs as app_owner): executes all 14 independent steps.
    * Each step runs in its own transaction and logs its counts; one failure never blocks the rest.
    */
   async runNightly(options: { orphanMinAgeMs?: number } = {}): Promise<NightlyJobSummary> {
@@ -289,6 +292,14 @@ export class JobsService {
       const deleted = await this.db
         .transaction()
         .execute((tx) => this.maintenanceRepo.deleteExpiredEmailVerifications(tx));
+      return { deleted };
+    });
+
+    // 14. Old in-website notifications (> 90 days)
+    await runStep('notifications', async () => {
+      const deleted = await this.db
+        .transaction()
+        .execute((tx) => this.maintenanceRepo.deleteOldNotifications(tx));
       return { deleted };
     });
 

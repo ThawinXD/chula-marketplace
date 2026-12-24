@@ -11,6 +11,7 @@ import { systemContext, type RequestContext } from '../common/request-context.ts
 import { DB } from '../common/tokens.ts';
 import { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
+import { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
@@ -24,6 +25,7 @@ export class ReportsService {
     private readonly reportsRepo: ReportsRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly outboxRepo: OutboxRepository,
+    private readonly notificationsRepo: NotificationsRepository,
   ) {}
 
   /**
@@ -74,6 +76,7 @@ export class ReportsService {
         });
         await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId });
         await this.outboxRepo.enqueue(tx, 'EMAIL_LISTING_HIDDEN', { itemId });
+        await this.notificationsRepo.insertForItems(tx, 'LISTING_HIDDEN', [itemId]);
         await this.outboxRepo.enqueue(tx, 'ADMIN_ALERT', {
           kind: 'LISTING_AUTO_HIDDEN',
           itemId,

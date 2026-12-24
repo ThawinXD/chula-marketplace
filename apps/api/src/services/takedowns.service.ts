@@ -11,6 +11,7 @@ import { DB } from '../common/tokens.ts';
 import { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import { ImagesRepository } from '../data/repositories/images.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
+import { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import {
@@ -50,6 +51,7 @@ export class TakedownsService {
     private readonly outboxRepo: OutboxRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly purgeService: PurgeService,
+    private readonly notificationsRepo: NotificationsRepository,
   ) {}
 
   async list(status: 'PENDING' | 'DECIDED'): Promise<{ takedowns: TakedownRequestItem[] }> {
@@ -124,6 +126,7 @@ export class TakedownsService {
           });
           await this.outboxRepo.enqueue(tx, 'SEARCH_SYNC', { itemId: item.id });
           await this.outboxRepo.enqueue(tx, 'EMAIL_LISTING_REMOVED', { itemId: item.id });
+          await this.notificationsRepo.insertForItems(tx, 'LISTING_REMOVED', [item.id]);
         }
 
         const decided = await this.takedownsRepo.markRemoved(tx, id, adminId);
