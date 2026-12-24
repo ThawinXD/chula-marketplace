@@ -101,7 +101,7 @@ export class JobsService {
   }
 
   /**
-   * Nightly maintenance job (runs as app_owner): executes all 12 independent steps.
+   * Nightly maintenance job (runs as app_owner): executes all 13 independent steps.
    * Each step runs in its own transaction and logs its counts; one failure never blocks the rest.
    */
   async runNightly(options: { orphanMinAgeMs?: number } = {}): Promise<NightlyJobSummary> {
@@ -281,6 +281,14 @@ export class JobsService {
       const deleted = await this.db
         .transaction()
         .execute((tx) => this.maintenanceRepo.deleteOldAnnouncements(tx));
+      return { deleted };
+    });
+
+    // 13. Expired notification email verifications
+    await runStep('email_verifications', async () => {
+      const deleted = await this.db
+        .transaction()
+        .execute((tx) => this.maintenanceRepo.deleteExpiredEmailVerifications(tx));
       return { deleted };
     });
 

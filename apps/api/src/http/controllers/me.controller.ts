@@ -3,6 +3,8 @@ import {
   DeleteAccountRequestSchema,
   EmailPreferencesPatchSchema,
   IdParamsSchema,
+  NotificationEmailRequestSchema,
+  NotificationEmailVerifySchema,
   ProfileUpdateRequestSchema,
   SellerItemsQuerySchema,
   type AvatarRequest,
@@ -14,6 +16,9 @@ import {
   type IdParams,
   type MeResponse,
   type MySalesResponse,
+  type NotificationEmailRequest,
+  type NotificationEmailState,
+  type NotificationEmailVerify,
   type PolicyAckResponse,
   type ProfileMutationResponse,
   type ProfileUpdateRequest,
@@ -44,6 +49,7 @@ import { EmailPreferencesService } from '../../services/email-preferences.servic
 import { ErasureService } from '../../services/erasure.service.ts';
 import { ExportService } from '../../services/export.service.ts';
 import { ItemsService } from '../../services/items.service.ts';
+import { NotificationEmailService } from '../../services/notification-email.service.ts';
 import { ProfileService } from '../../services/profile.service.ts';
 import { Auth, Ctx, PolicyExempt, RateBucket } from '../decorators.ts';
 import { ApiZodQuery, zodOpenApi } from '../swagger.ts';
@@ -60,6 +66,7 @@ export class MeController {
     private readonly exportService: ExportService,
     private readonly erasureService: ErasureService,
     private readonly emailPreferencesService: EmailPreferencesService,
+    private readonly notificationEmailService: NotificationEmailService,
   ) {}
 
   @Get()
@@ -94,6 +101,39 @@ export class MeController {
     @Body(zod(EmailPreferencesPatchSchema)) body: EmailPreferencesPatch,
   ): Promise<{ emailPreferences: EmailPreferences }> {
     return this.emailPreferencesService.update(ctx, body);
+  }
+
+  @Post('notification-email')
+  @HttpCode(200)
+  @Auth('user')
+  @ApiOperation({ summary: 'Request changing the email address used for listing notifications' })
+  @ApiBody({ schema: zodOpenApi(NotificationEmailRequestSchema) })
+  requestNotificationEmail(
+    @Ctx() ctx: RequestContext,
+    @Body(zod(NotificationEmailRequestSchema)) body: NotificationEmailRequest,
+  ): Promise<NotificationEmailState> {
+    return this.notificationEmailService.request(ctx, body);
+  }
+
+  @Post('notification-email/verify')
+  @HttpCode(200)
+  @Auth('user')
+  @ApiOperation({ summary: 'Confirm a pending notification email address with its 6-digit code' })
+  @ApiBody({ schema: zodOpenApi(NotificationEmailVerifySchema) })
+  verifyNotificationEmail(
+    @Ctx() ctx: RequestContext,
+    @Body(zod(NotificationEmailVerifySchema)) body: NotificationEmailVerify,
+  ): Promise<NotificationEmailState> {
+    return this.notificationEmailService.verify(ctx, body);
+  }
+
+  @Delete('notification-email')
+  @HttpCode(200)
+  @Auth('user')
+  @PolicyExempt()
+  @ApiOperation({ summary: 'Remove the custom notification email and switch back to the Google address' })
+  removeNotificationEmail(@Ctx() ctx: RequestContext): Promise<NotificationEmailState> {
+    return this.notificationEmailService.remove(ctx);
   }
 
   @Put('avatar')

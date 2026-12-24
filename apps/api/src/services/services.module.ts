@@ -12,6 +12,7 @@ import { ItemsService } from './items.service.ts';
 import { JobsService } from './jobs.service.ts';
 import { MetaService } from './meta.service.ts';
 import { ModerationService } from './moderation.service.ts';
+import { NotificationEmailService } from './notification-email.service.ts';
 import { OutboxService } from './outbox.service.ts';
 import { ProfileService } from './profile.service.ts';
 import { PurgeService } from './purge.service.ts';
@@ -34,6 +35,7 @@ const SERVICES = [
   JobsService,
   MetaService,
   ModerationService,
+  NotificationEmailService,
   OutboxService,
   ProfileService,
   PurgeService,

@@ -25,6 +25,7 @@ import { ItemsRepository } from '../data/repositories/items.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
+import { NotificationEmailService } from './notification-email.service.ts';
 
 function sha256Hex(raw: string): string {
   return createHash('sha256').update(raw).digest('hex');
@@ -65,6 +66,7 @@ export class AuthService {
     private readonly itemsRepo: ItemsRepository,
     private readonly outboxRepo: OutboxRepository,
     @Inject(LIMITERS) private readonly limiters: Limiters,
+    private readonly notificationEmailService: NotificationEmailService,
   ) {}
 
   /**
@@ -231,12 +233,14 @@ export class AuthService {
 
   async getMe(ctx: RequestContext): Promise<MeResponse> {
     const userId = ctx.actor!.userId;
-    const [profileRow, liveCount, ackedPolicyVersions, dataExport] = await Promise.all([
-      this.usersRepo.getProfile(this.db, userId),
-      this.itemsRepo.countLiveBySeller(this.db, userId),
-      this.consentsRepo.findLatestPolicyVersions(this.db, userId),
-      this.dataExportAllowance(userId),
-    ]);
+    const [profileRow, liveCount, ackedPolicyVersions, dataExport, notificationEmail] =
+      await Promise.all([
+        this.usersRepo.getProfile(this.db, userId),
+        this.itemsRepo.countLiveBySeller(this.db, userId),
+        this.consentsRepo.findLatestPolicyVersions(this.db, userId),
+        this.dataExportAllowance(userId),
+        this.notificationEmailService.getState(userId),
+      ]);
 
     if (!profileRow) {
       throw new AppError('UNAUTHENTICATED');
@@ -269,6 +273,7 @@ export class AuthService {
         expiryReminders: profileRow.emailExpiryReminders,
         moderationNotices: profileRow.emailModerationNotices,
       },
+      notificationEmail,
       needsPolicyAck,
       ackedPolicyVersions,
     };

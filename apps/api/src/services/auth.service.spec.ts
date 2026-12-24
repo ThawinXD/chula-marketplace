@@ -12,6 +12,7 @@ import type { OutboxRepository } from '../data/repositories/outbox.repository.ts
 import type { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import type { UsersRepository } from '../data/repositories/users.repository.ts';
 import { AuthService, userAgentFamily } from './auth.service.ts';
+import type { NotificationEmailService } from './notification-email.service.ts';
 
 function makeAuthHarness(opts: {
   existing: { id: string; isChulaVerified: boolean } | null;
@@ -109,6 +110,7 @@ function makeAuthHarness(opts: {
     itemsRepo,
     outboxRepo,
     limiters,
+    { getState: vi.fn(async () => ({ address: null, pending: null })) } as unknown as NotificationEmailService,
   );
 
   const ctx: RequestContext = {

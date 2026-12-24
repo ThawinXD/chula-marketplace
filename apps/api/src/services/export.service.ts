@@ -13,6 +13,7 @@ import { ReportsRepository } from '../data/repositories/reports.repository.ts';
 import { SalesHistoryRepository } from '../data/repositories/sales-history.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
+import { NotificationEmailService } from './notification-email.service.ts';
 
 const ICT_OFFSET_MS = 7 * 3_600_000;
 
@@ -33,6 +34,7 @@ export class ExportService {
     private readonly reportsRepo: ReportsRepository,
     private readonly accessLogsRepo: AccessLogsRepository,
     private readonly salesRepo: SalesHistoryRepository,
+    private readonly notificationEmailService: NotificationEmailService,
   ) {}
 
   async exportUserData(
@@ -42,15 +44,17 @@ export class ExportService {
     const now = new Date();
     const imgBase = this.config.IMG_PUBLIC_BASE.replace(/\/$/, '');
 
-    const [profileRow, listings, sales, sessions, consents, reports, accessLogs] = await Promise.all([
-      this.usersRepo.findExportProfile(this.db, userId),
-      this.itemsRepo.listAllBySellerForExport(this.db, userId),
-      this.salesRepo.listBySeller(this.db, userId),
-      this.sessionsRepo.listAllByUserForExport(this.db, userId),
-      this.consentsRepo.listByUserForExport(this.db, userId),
-      this.reportsRepo.listFiledByUserForExport(this.db, userId),
-      this.accessLogsRepo.listByActorForExport(this.db, userId),
-    ]);
+    const [profileRow, listings, sales, sessions, consents, reports, accessLogs, notificationEmail] =
+      await Promise.all([
+        this.usersRepo.findExportProfile(this.db, userId),
+        this.itemsRepo.listAllBySellerForExport(this.db, userId),
+        this.salesRepo.listBySeller(this.db, userId),
+        this.sessionsRepo.listAllByUserForExport(this.db, userId),
+        this.consentsRepo.listByUserForExport(this.db, userId),
+        this.reportsRepo.listFiledByUserForExport(this.db, userId),
+        this.accessLogsRepo.listByActorForExport(this.db, userId),
+        this.notificationEmailService.getState(userId),
+      ]);
 
     if (!profileRow) {
       throw new AppError('UNAUTHENTICATED');
@@ -95,6 +99,7 @@ export class ExportService {
           expiryReminders: profileRow.emailExpiryReminders,
           moderationNotices: profileRow.emailModerationNotices,
         },
+        notificationEmail,
       },
       listings: listings.map((item) => ({
         id: item.id,

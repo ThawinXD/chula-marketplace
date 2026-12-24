@@ -17,6 +17,7 @@ export function meFixture(overrides: Partial<MeResponse> = {}): MeResponse {
     quota: { live: 3, max: 5 },
     dataExport: { left: 3, max: 3, retryAfterSec: null },
     emailPreferences: { expiryReminders: true, moderationNotices: true },
+    notificationEmail: { address: null, pending: null },
     needsPolicyAck: false,
     ackedPolicyVersions: { tos: "2026-12", privacy: "2026-12" },
     ...overrides,

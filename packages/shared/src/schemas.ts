@@ -145,6 +145,7 @@ export interface MeResponse {
   quota: Quota;
   dataExport: DataExportAllowance;
   emailPreferences: EmailPreferences;
+  notificationEmail: NotificationEmailState;
   needsPolicyAck: boolean;
   ackedPolicyVersions: AckedPolicyVersions;
 }
@@ -270,6 +271,7 @@ export interface DataExportResponse {
     isChulaVerified: boolean;
     createdAt: string;
     emailPreferences: EmailPreferences;
+    notificationEmail: NotificationEmailState;
   };
   listings: Array<{
     id: string;

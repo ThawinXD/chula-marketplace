@@ -1252,6 +1252,15 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
        VALUES ('Old Year Banner', NULL, 'INFO', TRUE, NOW() - INTERVAL '400 days', NOW() - INTERVAL '380 days', $1)`,
       [admin.userId],
     );
+    const expiredVerificationId = randomUUID();
+    const liveVerificationId = randomUUID();
+    const liveVerificationUser = await createAuthedUser('nightly-live-verif-user');
+    await owner.query(
+      `INSERT INTO notification_email_verifications (id, user_id, email, expires_at)
+       VALUES ($1, $2, 'expired@example.com', NOW() - INTERVAL '1 minute'),
+              ($3, $4, 'live@example.com', NOW() + INTERVAL '5 minutes')`,
+      [expiredVerificationId, seller.userId, liveVerificationId, liveVerificationUser.userId],
+    );
 
     // Extra stale document in Meilisearch that does not exist in Postgres
     const ghostDocId = randomUUID();
@@ -1300,6 +1309,12 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       `SELECT COUNT(*)::int AS count FROM announcements WHERE message = 'Old Year Banner'`,
     );
     expect(oldAnn.rows[0]!.count).toBe(0);
+
+    const remainingVerifications = await owner.query<{ id: string }>(
+      `SELECT id FROM notification_email_verifications WHERE id = ANY($1::uuid[])`,
+      [[expiredVerificationId, liveVerificationId]],
+    );
+    expect(remainingVerifications.rows.map((r) => r.id)).toEqual([liveVerificationId]);
 
     // Ghost document was removed from Meilisearch by reconcile step
     const docs = await search.client(search.writeKey).index(INDEX_UID).getDocuments({ limit: 100 });
@@ -1444,6 +1459,17 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       )
     ).rows[0]!.object_key;
 
+    // Seed notification email and pending verification on the restored user to confirm erasure clears both
+    await owner.query(
+      `INSERT INTO notification_emails (user_id, email) VALUES ($1, 'restored-notify@example.com')`,
+      [restoredUser.userId],
+    );
+    await owner.query(
+      `INSERT INTO notification_email_verifications (id, user_id, email, expires_at)
+       VALUES ($1, $2, 'restored-pending@example.com', NOW() + INTERVAL '10 minutes')`,
+      [randomUUID(), restoredUser.userId],
+    );
+
     // Simulate restore.sh copying an erasure record into a restored database where the user row is still ACTIVE
     await owner.query(
       `INSERT INTO erasures (user_id, google_id, email)
@@ -1459,6 +1485,14 @@ describe('standalone compiled CLI jobs (hourly, nightly, reindex, reapply-erasur
       [restoredUser.userId],
     );
     expect(userRow.rows[0]).toEqual({ status: 'DELETED', email: null, public_name: null });
+
+    expect(
+      (await owner.query(`SELECT 1 FROM notification_emails WHERE user_id = $1`, [restoredUser.userId])).rows,
+    ).toEqual([]);
+    expect(
+      (await owner.query(`SELECT 1 FROM notification_email_verifications WHERE user_id = $1`, [restoredUser.userId]))
+        .rows,
+    ).toEqual([]);
 
     const itemRow = await owner.query<{ status: string; contact_links: unknown }>(
       `SELECT status, contact_links FROM items WHERE id = $1`,
