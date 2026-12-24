@@ -34,6 +34,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
               "ข้อมูลประกาศ",
               "รูปสินค้า",
               "ช่องทางติดต่อที่คุณระบุ",
+              "การแจ้งเตือนในเว็บเกี่ยวกับประกาศของคุณ และเวลาที่คุณอ่าน",
               "บันทึกการเข้าใช้งาน (IP, User-Agent, เวลา)",
             ],
           },
@@ -69,7 +70,8 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "เมื่อประกาศขายแล้ว ถูกลบ หรือพ้นช่วงผ่อนผัน 72 ชั่วโมง รูปสินค้าและช่องทางติดต่อของประกาศนั้นจะถูกลบถาวร เว้นแต่มีการระงับไว้เป็นหลักฐานตามกฎหมาย ข้อมูลประกาศที่เหลือถูกลบ 90 วันหลังประกาศสิ้นสุด ถ้ามีการแชร์ลิงก์ประกาศไปแล้ว แอปที่แชร์ เช่น LINE หรือ Facebook อาจเก็บรูปตัวอย่างลิงก์ไว้เอง เราลบได้เฉพาะสำเนาบนระบบของเรา",
           "ประกาศที่ขายแล้ว เราเก็บชื่อ ราคา และวันที่ขาย เป็นประวัติการขายในบัญชีของคุณ เห็นได้เฉพาะคุณ และเก็บไว้จนกว่าคุณจะลบเอง ที่หน้าประกาศของฉัน หรือลบบัญชี",
-          "อีเมลสำหรับรับการแจ้งเตือนที่คุณตั้งไว้จะถูกลบเมื่อคุณกลับไปใช้อีเมล Google หรือลบบัญชี ส่วนอีเมลที่ยังไม่ได้ยืนยันจะถูกลบในรอบทำความสะอาดตอนกลางคืนหลังรหัสหมดอายุ",
+          "อีเมลสำหรับรับการแจ้งเตือนที่คุณตั้งไว้จะถูกลบเมื่อคุณกลับไปใช้อีเมล Google หรือลบบัญชี ส่วนอีเมลที่ยังไม่ได้ยืนยัน ระบบจะลบโดยอัตโนมัติในคืนถัดไปหลังรหัสหมดอายุ",
+          "การแจ้งเตือนในเว็บเกี่ยวกับประกาศของคุณ และเวลาที่คุณอ่าน เราเก็บไว้ 90 วัน หลังจากนั้นระบบจะลบโดยอัตโนมัติในคืนถัดไป การแจ้งเตือนจะถูกลบก่อนนั้นถ้าข้อมูลประกาศนั้นถูกลบออกจากระบบ หรือเมื่อคุณลบบัญชี",
           "เมื่อคุณลบบัญชี ข้อมูลส่วนตัว รูปโปรไฟล์ ช่องทางติดต่อ ประวัติการขาย และประกาศที่แสดงอยู่จะถูกลบ ส่วนบันทึกการใช้งานจะคงไว้ตามระยะเวลาที่กฎหมายกำหนดและข้อมูลสำรองจะหมดอายุตามรอบภายใน 30 วัน",
         ],
       },
@@ -142,7 +144,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "data-collected",
         heading: "2. Data We Collect",
         paragraphs: [
-          "Google sign-in identifiers (Google ID, email, derived short display name, Chula verification flag), optional profile settings, an optional notification email address if you set one, listing content and photos, seller contact links, and access/session logs.",
+          "Google sign-in identifiers (Google ID, email, derived short display name, Chula verification flag), optional profile settings, an optional notification email address if you set one, listing content and photos, seller contact links, on-site notifications about your listings and when you read them, and access/session logs.",
         ],
       },
       {
@@ -175,6 +177,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
           "Ended listings have their photos and contact links permanently deleted unless under a legal hold; the rest of the listing is deleted 90 days after it ends. If a listing link was shared, the app it was shared in (such as LINE or Facebook) may keep its own copy of the preview image; we can delete only the copies on our systems.",
           "For listings you marked sold, we keep the title, price and sold date as your sales history. Only you can see it, and it stays until you delete it on My listings or delete your account.",
           "A notification email address you set is deleted when you remove it (switch back to your Google email) or delete your account; an unconfirmed address is deleted by the next nightly cleanup after its verification code expires.",
+          "We keep the on-site notifications about your listings, and when you read them, for 90 days, then delete them in the nightly cleanup. They are deleted sooner if the listing's data is removed from our systems or you delete your account.",
           "Account deletion removes personal profile fields, uploaded avatars, your sales history, and active listings immediately; backups age out within 30 days.",
         ],
       },

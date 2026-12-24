@@ -317,6 +317,59 @@ describe("NotificationEmailCard", () => {
     expect(requestMock).toHaveBeenCalledWith(NEW_EMAIL);
   });
 
+  it.each([
+    ["10 minutes slow", -10 * 60_000],
+    ["10 minutes fast", 10 * 60_000],
+  ])("counts down by the server's clock when the device clock is %s", async (_label, skewMs) => {
+    vi.useFakeTimers();
+    const serverNow = Date.parse("2026-12-24T12:00:00.000Z");
+    vi.setSystemTime(serverNow + skewMs);
+
+    render(
+      <NotificationEmailCard
+        googleEmail={GOOGLE_EMAIL}
+        initial={pendingState({ resendAvailableAt: new Date(serverNow + 5_000).toISOString() })}
+        isOffline={false}
+        initialNowMs={serverNow}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "ส่งอีกครั้งได้ใน 5 วินาที" })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(screen.getByRole("button", { name: "ส่งอีกครั้งได้ใน 4 วินาที" })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(4_000));
+    const resend = screen.getByRole("button", { name: "ส่งรหัสอีกครั้ง" });
+
+    // The answer to a resend starts a new 60-second wait on the server's clock.
+    requestMock.mockResolvedValueOnce({
+      ok: true,
+      state: pendingState({ resendAvailableAt: new Date(serverNow + 65_000).toISOString() }),
+    });
+    await act(async () => {
+      fireEvent.click(resend);
+    });
+    expect(screen.getByRole("button", { name: "ส่งอีกครั้งได้ใน 60 วินาที" })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(screen.getByRole("button", { name: "ส่งอีกครั้งได้ใน 59 วินาที" })).toBeTruthy();
+  });
+
+  it("says the wrong codes ran out, not the code requests, when verifying is rate limited", async () => {
+    verifyMock.mockResolvedValueOnce({ ok: false, code: "RATE_LIMITED", retryAfterSec: 7_200 });
+    render(
+      <NotificationEmailCard
+        googleEmail={GOOGLE_EMAIL}
+        initial={pendingState()}
+        isOffline={false}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("รหัสยืนยัน"), { target: { value: "123456" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "ยืนยัน" }));
+    });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "ใส่รหัสผิดครบ 25 ครั้งต่อวันแล้ว ลองใหม่ได้ใน 2 ชั่วโมง",
+    );
+  });
+
   it("disables every button when offline across all three views", () => {
     const { rerender } = render(
       <NotificationEmailCard

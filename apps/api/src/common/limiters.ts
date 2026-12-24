@@ -74,6 +74,16 @@ export function createLimiters(): Limiters {
       points: RATE_LIMITS.emailCode.points,
       duration: RATE_LIMITS.emailCode.duration,
     }),
+    emailCodeWait: new RateLimiterMemory({
+      keyPrefix: 'emailCodeWait',
+      points: RATE_LIMITS.emailCodeWait.points,
+      duration: RATE_LIMITS.emailCodeWait.duration,
+    }),
+    emailCodeGuess: new RateLimiterMemory({
+      keyPrefix: 'emailCodeGuess',
+      points: RATE_LIMITS.emailCodeGuess.points,
+      duration: RATE_LIMITS.emailCodeGuess.duration,
+    }),
   };
 }
 

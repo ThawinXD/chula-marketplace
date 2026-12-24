@@ -355,6 +355,49 @@ describe("header-profile unread notifications", () => {
     expect(screen.getByTestId("unread").textContent).toBe("0");
   });
 
+  it("reloads once without broadcasting back when another tab signs in, keeping the old count meanwhile", async () => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    const profile = (unreadNotifications: number) =>
+      new Response(JSON.stringify({ displayName: "ณัฐ", avatarUrl: null, unreadNotifications }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    let resolveReload!: (res: Response) => void;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(profile(3))
+      .mockReturnValueOnce(new Promise<Response>((r) => (resolveReload = r)));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    render(<HeaderProfileProbe />);
+    await waitFor(() => {
+      expect(screen.getByTestId("unread").textContent).toBe("3");
+    });
+    // This tab's own first load tells the other tabs once.
+    expect(window.localStorage.getItem("chula-mp:auth-sync")).toContain('"in"');
+    window.localStorage.clear();
+
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "chula-mp:auth-sync",
+          newValue: JSON.stringify({ kind: "in", at: Date.now() }),
+        }),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("unread").textContent).toBe("3");
+
+    await act(async () => {
+      resolveReload(profile(1));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("unread").textContent).toBe("1");
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(window.localStorage.getItem("chula-mp:auth-sync")).toBeNull();
+  });
+
   it("does not wipe cached profile or unread count when a second consumer hydrates after /api/me resolved", async () => {
     vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
     const fetchMock = vi.fn().mockResolvedValueOnce(

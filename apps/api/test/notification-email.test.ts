@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Writable } from 'node:stream';
 import { insertItem, startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
+import { RATE_LIMITS } from '@chula-marketplace/shared';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import type pg from 'pg';
@@ -312,6 +313,86 @@ describe('notification email API', () => {
     });
     expect(after.statusCode).toBe(409);
     expect(after.json().error.code).toBe('EMAIL_CODE_EXPIRED');
+  });
+
+  it('keeps the 60-second wait after the tries run out or the change is cancelled', async () => {
+    for (const how of ['wrong codes', 'cancel'] as const) {
+      const user = await signIn(`ne-wait-${how.replace(' ', '-')}`);
+      const auth = headers({ authorization: `Session ${user.token}` });
+      const request = (email: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/me/notification-email',
+          headers: auth,
+          payload: { email },
+        });
+
+      expect((await request('first@example.com')).statusCode).toBe(200);
+      if (how === 'cancel') {
+        const cancelled = await app.inject({
+          method: 'DELETE',
+          url: '/v1/me/notification-email',
+          headers: auth,
+        });
+        expect(cancelled.statusCode).toBe(200);
+      } else {
+        const pending = (await pendingRowOf(user.userId))!;
+        const badCode = wrongCodeFor(app.get(EmailVerificationCodes).codeFor(pending.id));
+        for (let i = 0; i < 5; i++) {
+          await app.inject({
+            method: 'POST',
+            url: '/v1/me/notification-email/verify',
+            headers: auth,
+            payload: { code: badCode },
+          });
+        }
+      }
+      // The address itself is not kept just to enforce the wait.
+      expect(await pendingRowOf(user.userId)).toBeNull();
+
+      const again = await request('second@example.com');
+      expect(again.statusCode, how).toBe(429);
+      expect(again.json().error.code).toBe('RATE_LIMITED');
+      expect(Number(again.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+      expect(Number(again.headers['retry-after'])).toBeLessThanOrEqual(60);
+
+      await app.get<Limiters>(LIMITERS).emailCodeWait.delete(user.userId);
+      expect((await request('second@example.com')).statusCode, how).toBe(200);
+    }
+  });
+
+  it('refuses every code, even the right one, after the daily limit of wrong codes', async () => {
+    const user = await signIn('ne-daily-guesses');
+    const auth = headers({ authorization: `Session ${user.token}` });
+    const verify = (code: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/notification-email/verify',
+        headers: auth,
+        payload: { code },
+      });
+    const limiters = app.get<Limiters>(LIMITERS);
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email: 'guessed@example.com' },
+    });
+    const pending = (await pendingRowOf(user.userId))!;
+    const realCode = app.get(EmailVerificationCodes).codeFor(pending.id);
+
+    // One short of the limit: the next wrong code is still checked, and counted.
+    await limiters.emailCodeGuess.penalty(user.userId, RATE_LIMITS.emailCodeGuess.points - 1);
+    expect((await verify(wrongCodeFor(realCode))).statusCode).toBe(422);
+
+    const blocked = await verify(realCode);
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json().error.code).toBe('RATE_LIMITED');
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(60);
+
+    const me = await app.inject({ method: 'GET', url: '/v1/me', headers: auth });
+    expect(me.json().notificationEmail.address).toBeNull();
   });
 
   it('checks no more than 5 wrong codes when 10 guesses arrive in parallel', async () => {

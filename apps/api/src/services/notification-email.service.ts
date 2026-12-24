@@ -89,17 +89,18 @@ export class NotificationEmailService {
         throw new AppError('RATE_LIMITED', undefined, undefined, seconds);
       }
 
+      // The pending row is deleted when the user cancels or runs out of tries, so the wait is then
+      // read from the limiter instead.
       const existing = await this.notificationEmailsRepo.findVerification(tx, userId);
-      if (existing) {
-        const waitMs =
-          existing.createdAt.getTime() + LIMITS.emailCodeResendSeconds * 1000 - Date.now();
-        if (waitMs > 0) {
-          const seconds = Math.min(
-            LIMITS.emailCodeResendSeconds,
-            Math.max(1, Math.ceil(waitMs / 1000)),
-          );
-          throw new AppError('RATE_LIMITED', undefined, undefined, seconds);
-        }
+      const waitMs = existing
+        ? existing.createdAt.getTime() + LIMITS.emailCodeResendSeconds * 1000 - Date.now()
+        : ((await this.limiters.emailCodeWait.get(userId))?.msBeforeNext ?? 0);
+      if (waitMs > 0) {
+        const seconds = Math.min(
+          LIMITS.emailCodeResendSeconds,
+          Math.max(1, Math.ceil(waitMs / 1000)),
+        );
+        throw new AppError('RATE_LIMITED', undefined, undefined, seconds);
       }
 
       const verificationId = randomUUID();
@@ -110,6 +111,11 @@ export class NotificationEmailService {
         ttlMinutes: LIMITS.emailCodeTtlMinutes,
       });
       await this.outboxRepo.enqueue(tx, 'EMAIL_ADDRESS_CODE', { verificationId });
+      await this.limiters.emailCodeWait.set(
+        userId,
+        RATE_LIMITS.emailCodeWait.points,
+        RATE_LIMITS.emailCodeWait.duration,
+      );
 
       return toState(currentAddress, verification);
     });
@@ -137,7 +143,15 @@ export class NotificationEmailService {
         return { ok: false, expired: true };
       }
 
+      // Checked before the code itself, so that a right guess past the limit is refused too.
+      const guesses = await this.limiters.emailCodeGuess.get(userId);
+      if (guesses && guesses.consumedPoints >= RATE_LIMITS.emailCodeGuess.points) {
+        const seconds = Math.max(1, Math.ceil(guesses.msBeforeNext / 1000));
+        throw new AppError('RATE_LIMITED', undefined, undefined, seconds);
+      }
+
       if (!this.codes.matches(verification.id, body.code)) {
+        await this.limiters.emailCodeGuess.penalty(userId, 1);
         const attempts = await this.notificationEmailsRepo.countWrongAttempt(tx, verification.id);
         const attemptsLeft = LIMITS.emailCodeMaxAttempts - attempts;
         if (attemptsLeft <= 0) {
@@ -157,6 +171,8 @@ export class NotificationEmailService {
     });
 
     if (outcome.ok) {
+      // The address is theirs, so they may change it again straight away.
+      await this.limiters.emailCodeWait.delete(userId);
       return outcome.state;
     }
     if ('expired' in outcome) {

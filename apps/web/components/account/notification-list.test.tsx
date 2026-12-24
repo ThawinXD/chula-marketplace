@@ -119,6 +119,31 @@ describe("NotificationList", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("tries again after a failed mark-as-read when the list is refreshed", async () => {
+    const notice = item();
+    markNotificationsReadActionMock
+      .mockResolvedValueOnce({ ok: false })
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ ok: true, unread: 0 });
+
+    const { rerender } = render(<NotificationList notifications={[notice]} nowIso={NOW_ISO} />);
+    await act(async () => {});
+    rerender(<NotificationList notifications={[{ ...notice }]} nowIso={NOW_ISO} />);
+    await act(async () => {});
+    expect(setUnreadNotificationsMock).not.toHaveBeenCalled();
+
+    rerender(<NotificationList notifications={[{ ...notice }]} nowIso={NOW_ISO} />);
+    await act(async () => {});
+    expect(markNotificationsReadActionMock).toHaveBeenCalledTimes(3);
+    expect(markNotificationsReadActionMock).toHaveBeenLastCalledWith([notice.id]);
+    expect(setUnreadNotificationsMock).toHaveBeenCalledWith(0);
+
+    // Marked now, so another refresh sends nothing.
+    rerender(<NotificationList notifications={[{ ...notice }]} nowIso={NOW_ISO} />);
+    await act(async () => {});
+    expect(markNotificationsReadActionMock).toHaveBeenCalledTimes(3);
+  });
+
   it("shows and marks a new unread notice that arrives via updated props", async () => {
     const first = item({ id: "11111111-1111-4111-8111-111111111111", itemTitle: "รายการแรก", read: false });
     const second = item({

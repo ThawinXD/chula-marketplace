@@ -37,15 +37,20 @@ export function NotificationList({
 
     for (const id of unreadIds) markedRef.current.add(id);
 
+    // On failure nothing is shown, but the IDs are sent again the next time the list is refreshed.
+    const allowRetry = () => {
+      for (const id of unreadIds) markedRef.current.delete(id);
+    };
+
     void markNotificationsReadAction(unreadIds)
       .then((res) => {
         if (res.ok) {
           setUnreadNotifications(res.unread);
+        } else {
+          allowRetry();
         }
       })
-      .catch(() => {
-        // Quietly leave the mark as-is if the request fails.
-      });
+      .catch(allowRetry);
   }, [notifications]);
 
   if (notifications.length === 0) {

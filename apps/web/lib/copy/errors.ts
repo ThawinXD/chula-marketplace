@@ -449,7 +449,7 @@ export const NOTIFICATION_EMAIL_SEND_FAILED_COPY =
 /** Inline or toast copy for changing the notification email address. */
 export function notificationEmailErrorCopy(
   code: ErrorCode | "OFFLINE" | "UNKNOWN",
-  options?: { attemptsLeft?: number; retryAfterSec?: number },
+  options?: { attemptsLeft?: number; retryAfterSec?: number; verifying?: boolean },
 ): string {
   switch (code) {
     case "VALIDATION_FAILED":
@@ -476,6 +476,9 @@ export function notificationEmailErrorCopy(
         return `รอ ${Math.ceil(sec)} วินาทีแล้วลองใหม่`;
       }
       const hours = hoursFromRetryAfter(sec);
+      if (options?.verifying) {
+        return `ใส่รหัสผิดครบ ${RATE_LIMITS.emailCodeGuess.points} ครั้งต่อวันแล้ว ลองใหม่ได้ใน ${hours} ชั่วโมง`;
+      }
       return `ขอรหัสครบ ${RATE_LIMITS.emailCode.points} ครั้งต่อวันแล้ว ลองใหม่ได้ใน ${hours} ชั่วโมง`;
     }
     default:

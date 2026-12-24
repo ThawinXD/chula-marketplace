@@ -145,6 +145,8 @@ describe('notification email contract', () => {
     expect(LIMITS.emailCodeMaxAttempts).toBe(5);
     expect(LIMITS.emailCodeResendSeconds).toBe(60);
     expect(RATE_LIMITS.emailCode).toEqual({ points: 5, duration: 86_400, scope: 'user' });
+    expect(RATE_LIMITS.emailCodeWait).toEqual({ points: 1, duration: 60, scope: 'user' });
+    expect(RATE_LIMITS.emailCodeGuess).toEqual({ points: 25, duration: 86_400, scope: 'user' });
   });
 
   it('validates and normalizes notification email requests and 6-digit codes', () => {

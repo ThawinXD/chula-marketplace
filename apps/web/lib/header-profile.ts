@@ -132,15 +132,16 @@ function handleStorage(event: StorageEvent): void {
     return;
   }
   if (parsed?.kind === "in") {
+    // The old unread count stays until the reload below replaces it.
     cachedProfile = null;
-    resetUnreadState();
     hasFetchedForCurrentSession = false;
     clientForcedSignedOut = false;
     lastValidatedAt = 0;
     lastRequestedAt = 0;
     emitChange();
     if (hasRawSignedInCookie() && activeProfileMounts > 0) {
-      void fetchHeaderProfileOnce(true);
+      // Not broadcast back: the other tab would reload and answer in turn, without end.
+      void fetchHeaderProfileOnce(true, false);
     }
   }
 }
@@ -239,7 +240,7 @@ export function resetHeaderProfileTestState(): void {
   detachBrowserListeners();
 }
 
-async function fetchHeaderProfileOnce(revalidate = false): Promise<void> {
+async function fetchHeaderProfileOnce(revalidate = false, broadcast = true): Promise<void> {
   if (inFlightPromise) return inFlightPromise;
   const wasCached = cachedProfile !== null;
   const requestUnreadRevision = unreadRevision;
@@ -271,7 +272,7 @@ async function fetchHeaderProfileOnce(revalidate = false): Promise<void> {
         if (requestUnreadRevision === unreadRevision) {
           cachedUnreadNotifications = normalizeUnreadCount(data.unreadNotifications);
         }
-        if (!wasCached) {
+        if (!wasCached && broadcast) {
           broadcastAuthSync("in");
         }
         emitChange();

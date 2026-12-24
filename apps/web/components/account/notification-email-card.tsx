@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  LIMITS,
   NotificationEmailRequestSchema,
   type NotificationEmailState,
 } from "@chula-marketplace/shared";
@@ -76,7 +77,26 @@ export function NotificationEmailCard({
   const [codeInput, setCodeInput] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  // The countdown runs on the server's clock, because the device's clock can be minutes off.
   const [nowMs, setNowMs] = useState(() => initialNowMs ?? Date.now());
+  const serverOffsetRef = useRef(0);
+  const syncedNowRef = useRef<number | undefined>(undefined);
+
+  // Must stay above the countdown effect, which reads the offset.
+  useEffect(() => {
+    if (initialNowMs === undefined || syncedNowRef.current === initialNowMs) return;
+    syncedNowRef.current = initialNowMs;
+    serverOffsetRef.current = initialNowMs - Date.now();
+  }, [initialNowMs]);
+
+  /** A code was just requested, so the server's time is the start of the new wait. */
+  function syncClockFromRequest(next: NotificationEmailState) {
+    const resendAt = next.pending ? Date.parse(next.pending.resendAvailableAt) : Number.NaN;
+    if (!Number.isFinite(resendAt)) return;
+    const serverNow = resendAt - LIMITS.emailCodeResendSeconds * 1000;
+    serverOffsetRef.current = serverNow - Date.now();
+    setNowMs(serverNow);
+  }
 
   if (initial !== prevInitial) {
     setPrevInitial(initial);
@@ -145,14 +165,15 @@ export function NotificationEmailCard({
 
   useEffect(() => {
     if (!Number.isFinite(targetMs)) return;
-    if (targetMs <= Date.now()) {
+    const serverNow = () => Date.now() + serverOffsetRef.current;
+    if (targetMs <= serverNow()) {
       const timeoutId = window.setTimeout(() => {
-        setNowMs(Date.now());
+        setNowMs(serverNow());
       }, 0);
       return () => window.clearTimeout(timeoutId);
     }
     const id = window.setInterval(() => {
-      const now = Date.now();
+      const now = serverNow();
       setNowMs(now);
       if (now >= targetMs) {
         window.clearInterval(id);
@@ -207,7 +228,7 @@ export function NotificationEmailCard({
       const res = await requestNotificationEmailAction(parsed.data.email);
       if (res.ok) {
         setState(res.state);
-        setNowMs(Date.now());
+        syncClockFromRequest(res.state);
         setEmailInput(res.state.pending?.email ?? parsed.data.email);
         setCodeInput("");
         setCodeError(null);
@@ -267,6 +288,7 @@ export function NotificationEmailCard({
         notificationEmailErrorCopy(res.code, {
           attemptsLeft: res.attemptsLeft,
           retryAfterSec: res.retryAfterSec,
+          verifying: true,
         }),
       );
     } catch {
@@ -285,7 +307,7 @@ export function NotificationEmailCard({
       const res = await requestNotificationEmailAction(pendingEmail);
       if (res.ok) {
         setState(res.state);
-        setNowMs(Date.now());
+        syncClockFromRequest(res.state);
         setCodeInput("");
         setCodeError(null);
         return;

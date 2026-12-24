@@ -74,6 +74,12 @@ export const RATE_LIMITS = {
   // and generous; a wrong token is refused anyway.
   unsubscribe: { points: 30, duration: 600, scope: 'ip' },
   emailCode: { points: 5, duration: 86_400, scope: 'user' },
+  // The wait between two code requests. It outlives the pending change, so cancelling or using up
+  // the tries doesn't skip it.
+  emailCodeWait: { points: 1, duration: LIMITS.emailCodeResendSeconds, scope: 'user' },
+  // Wrong codes per day over all requests: 5 codes of 5 tries each. Without it, codes requested
+  // again and again could be guessed for an address the user doesn't own.
+  emailCodeGuess: { points: 25, duration: 86_400, scope: 'user' },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateBucketName = keyof typeof RATE_LIMITS;
