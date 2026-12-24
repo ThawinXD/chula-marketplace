@@ -526,7 +526,7 @@ export class ItemsRepository {
              i.status AS "itemStatus",
              i.expires_at AS "expiresAt",
              i.removal_reason AS "removalReason",
-             u.email AS "sellerEmail",
+             COALESCE(ne.email, u.email) AS "sellerEmail",
              COALESCE(u.custom_name, u.public_name) AS "sellerName",
              u.status AS "sellerStatus",
              u.id AS "sellerId",
@@ -534,6 +534,7 @@ export class ItemsRepository {
              u.email_moderation_notices AS "sellerEmailModerationNotices"
       FROM items i
       JOIN users u ON u.id = i.seller_id
+      LEFT JOIN notification_emails ne ON ne.user_id = u.id
       WHERE i.id = ${itemId}
     `.execute(db);
     return result.rows[0] ?? null;

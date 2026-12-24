@@ -1,21 +1,28 @@
 import 'reflect-metadata';
-import { startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
+import { Writable } from 'node:stream';
+import { insertItem, startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import type pg from 'pg';
+import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { configureApp, createFastifyAdapter } from '../src/app-factory.ts';
 import { AppModule } from '../src/app.module.ts';
 import { parseConfig, type Config } from '../src/common/config.ts';
 import type { Limiters } from '../src/common/limiters.ts';
-import { createPinoLogger, NestPinoLogger } from '../src/common/logger.ts';
-import { CONFIG, EMAIL_SENDER, LIMITERS } from '../src/common/tokens.ts';
+import { NestPinoLogger } from '../src/common/logger.ts';
+import { CONFIG, EMAIL_SENDER, LIMITERS, PINO_LOGGER } from '../src/common/tokens.ts';
 import { EmailVerificationCodes } from '../src/data/adapters/email-verification-code.ts';
-import type { EmailMessage, EmailSender } from '../src/data/adapters/email.adapter.ts';
+import {
+  PermanentEmailError,
+  type EmailMessage,
+  type EmailSender,
+} from '../src/data/adapters/email.adapter.ts';
 import {
   GoogleAuthAdapter,
   type VerifiedGoogleClaims,
 } from '../src/data/adapters/google-auth.adapter.ts';
+import { OutboxService } from '../src/services/outbox.service.ts';
 
 const INTERNAL_TOKEN = 'notification-email-test-token';
 const UNSUBSCRIBE_SECRET = 'notification-email-test-secret-0123456789abcdef';
@@ -28,7 +35,9 @@ class FakeGoogleAuthAdapter {
 
 class CapturingEmailSender implements EmailSender {
   readonly sent: EmailMessage[] = [];
+  onSend?: (message: EmailMessage) => Promise<void>;
   async send(message: EmailMessage): Promise<void> {
+    if (this.onSend) await this.onSend(message);
     this.sent.push(message);
   }
 }
@@ -62,6 +71,7 @@ let database: TestDatabase;
 let owner: pg.Client;
 let app: NestFastifyApplication;
 const sender = new CapturingEmailSender();
+const logLines: string[] = [];
 let ipCounter = 10;
 
 function nextIp(): string {
@@ -142,10 +152,18 @@ async function backdateCreated(userId: string, interval = '61 seconds') {
 beforeAll(async () => {
   database = await startDatabase();
   owner = await database.connect();
-  const logger = createPinoLogger('silent');
+  const stream = new Writable({
+    write(chunk, _enc, cb) {
+      logLines.push(String(chunk));
+      cb();
+    },
+  });
+  const logger = pino({ level: 'info' }, stream);
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CONFIG)
     .useValue(makeConfig(database))
+    .overrideProvider(PINO_LOGGER)
+    .useValue(logger)
     .overrideProvider(GoogleAuthAdapter)
     .useValue(new FakeGoogleAuthAdapter())
     .overrideProvider(EMAIL_SENDER)
@@ -163,6 +181,8 @@ beforeEach(async () => {
   const limiters = app.get<Limiters>(LIMITERS);
   await limiters.global.delete('all');
   sender.sent.length = 0;
+  sender.onSend = undefined;
+  logLines.length = 0;
 });
 
 afterAll(async () => {
@@ -657,5 +677,364 @@ describe('notification email API', () => {
     expect(blocked.json().error.code).toBe('RATE_LIMITED');
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(60);
     expect(await pendingRowOf(limitedUser.userId)).toBeNull();
+  });
+});
+
+describe('outbox delivery and routing', () => {
+  async function confirmEmail(auth: Record<string, string>, userId: string, email: string) {
+    const reqRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email },
+    });
+    expect(reqRes.statusCode).toBe(200);
+    const pending = (await pendingRowOf(userId))!;
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email/verify',
+      headers: auth,
+      payload: { code: app.get(EmailVerificationCodes).codeFor(pending.id) },
+    });
+    expect(verifyRes.statusCode).toBe(200);
+  }
+
+  async function clearOutbox() {
+    await owner.query(`DELETE FROM outbox`);
+    sender.sent.length = 0;
+    logLines.length = 0;
+  }
+
+  it('sends ADDRESS_CODE to the new address, counts it, and the code confirms the address', async () => {
+    await clearOutbox();
+    const user = await signIn('outbox-send-ok');
+    const auth = headers({ authorization: `Session ${user.token}` });
+    await owner.query(`DELETE FROM outbox`); // drop welcome email
+
+    const reqRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email: 'verify-me@example.com' },
+    });
+    expect(reqRes.statusCode).toBe(200);
+
+    await app.get(OutboxService).processBatch();
+
+    expect(sender.sent).toHaveLength(1);
+    const msg = sender.sent[0]!;
+    expect(msg.kind).toBe('ADDRESS_CODE');
+    if (msg.kind !== 'ADDRESS_CODE') throw new Error('expected ADDRESS_CODE');
+    expect(msg.to).toBe('verify-me@example.com');
+    expect(msg.userId).toBe(user.userId);
+
+    const daily = await app.get<Limiters>(LIMITERS).emailCode.get(user.userId);
+    expect(daily?.consumedPoints).toBe(1);
+
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email/verify',
+      headers: auth,
+      payload: { code: msg.code },
+    });
+    expect(verifyRes.statusCode).toBe(200);
+    expect(verifyRes.json()).toEqual({ address: 'verify-me@example.com', pending: null });
+  });
+
+  it('skips sending when replaced, expired, erased, or banned and marks outbox rows done', async () => {
+    await clearOutbox();
+    const limiters = app.get<Limiters>(LIMITERS);
+
+    // Replaced
+    const replaced = await signIn('outbox-replaced');
+    const replacedAuth = headers({ authorization: `Session ${replaced.token}` });
+    await owner.query(`DELETE FROM outbox`);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: replacedAuth,
+      payload: { email: 'old-addr@example.com' },
+    });
+    await backdateCreated(replaced.userId);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: replacedAuth,
+      payload: { email: 'new-addr@example.com' },
+    });
+    await app.get(OutboxService).processBatch();
+    expect(sender.sent.map((m) => m.to)).toEqual(['new-addr@example.com']);
+    expect((await limiters.emailCode.get(replaced.userId))?.consumedPoints).toBe(1);
+
+    // Expired
+    await clearOutbox();
+    const expired = await signIn('outbox-expired');
+    await owner.query(`DELETE FROM outbox`);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: headers({ authorization: `Session ${expired.token}` }),
+      payload: { email: 'exp@example.com' },
+    });
+    await owner.query(
+      `UPDATE notification_email_verifications SET expires_at = NOW() - INTERVAL '1 minute' WHERE user_id = $1`,
+      [expired.userId],
+    );
+    await app.get(OutboxService).processBatch();
+    expect(sender.sent).toHaveLength(0);
+    expect(await limiters.emailCode.get(expired.userId)).toBeNull();
+
+    // Erased
+    await clearOutbox();
+    const erased = await signIn('outbox-erased');
+    const erasedAuth = headers({ authorization: `Session ${erased.token}` });
+    await owner.query(`DELETE FROM outbox`);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: erasedAuth,
+      payload: { email: 'gone@example.com' },
+    });
+    await app.inject({
+      method: 'DELETE',
+      url: '/v1/me',
+      headers: erasedAuth,
+      payload: { confirm: 'DELETE MY ACCOUNT' },
+    });
+    await app.get(OutboxService).processBatch();
+    expect(sender.sent).toHaveLength(0);
+
+    // Banned
+    await clearOutbox();
+    const banned = await signIn('outbox-banned');
+    await owner.query(`DELETE FROM outbox`);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: headers({ authorization: `Session ${banned.token}` }),
+      payload: { email: 'ban@example.com' },
+    });
+    await owner.query(
+      `UPDATE users SET status = 'BANNED', banned_reason = 'SPAM' WHERE id = $1`,
+      [banned.userId],
+    );
+    await app.get(OutboxService).processBatch();
+    expect(sender.sent).toHaveLength(0);
+
+    const pendingOutbox = await owner.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM outbox WHERE done_at IS NULL`,
+    );
+    expect(pendingOutbox.rows[0]!.n).toBe(0);
+  });
+
+  it('records permanent rejections without counting them or logging PII, and clears sendFailed on retry request', async () => {
+    await clearOutbox();
+    const user = await signIn('outbox-perm-fail');
+    const auth = headers({ authorization: `Session ${user.token}` });
+    await owner.query(`DELETE FROM outbox`);
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email: 'refused@example.com' },
+    });
+    const pending = (await pendingRowOf(user.userId))!;
+    const code = app.get(EmailVerificationCodes).codeFor(pending.id);
+
+    sender.onSend = async () => {
+      throw new PermanentEmailError(422, 'validation_error');
+    };
+    await app.get(OutboxService).processBatch();
+
+    const undone = await owner.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM outbox WHERE done_at IS NULL`,
+    );
+    expect(undone.rows[0]!.n).toBe(0);
+
+    const me = await app.inject({ method: 'GET', url: '/v1/me', headers: auth });
+    expect(me.json().notificationEmail.pending).toMatchObject({
+      email: 'refused@example.com',
+      sendFailed: true,
+    });
+    expect(await app.get<Limiters>(LIMITERS).emailCode.get(user.userId)).toBeNull();
+
+    const logs = logLines.join('');
+    expect(logs).toContain('rejected permanently');
+    expect(logs).not.toContain('refused@example.com');
+    expect(logs).not.toContain(code);
+
+    await backdateCreated(user.userId);
+    const retryReq = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email: 'fixed@example.com' },
+    });
+    expect(retryReq.statusCode).toBe(200);
+    expect(retryReq.json().pending).toMatchObject({
+      email: 'fixed@example.com',
+      sendFailed: false,
+    });
+  });
+
+  it('retries transient failures without marking sendFailed or double-counting the daily limit', async () => {
+    await clearOutbox();
+    const user = await signIn('outbox-transient');
+    const auth = headers({ authorization: `Session ${user.token}` });
+    await owner.query(`DELETE FROM outbox`);
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email: 'flaky@example.com' },
+    });
+
+    let failOnce = true;
+    sender.onSend = async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('provider 503');
+      }
+    };
+
+    await app.get(OutboxService).processBatch();
+
+    const rowAfterFail = await owner.query<{ attempts: number; done_at: Date | null }>(
+      `SELECT attempts, done_at FROM outbox WHERE topic = 'EMAIL_ADDRESS_CODE'`,
+    );
+    expect(rowAfterFail.rows[0]!.attempts).toBe(1);
+    expect(rowAfterFail.rows[0]!.done_at).toBeNull();
+
+    const meMid = await app.inject({ method: 'GET', url: '/v1/me', headers: auth });
+    expect(meMid.json().notificationEmail.pending.sendFailed).toBe(false);
+    expect(await app.get<Limiters>(LIMITERS).emailCode.get(user.userId)).toBeNull();
+
+    await owner.query(`UPDATE outbox SET next_attempt_at = NOW() WHERE topic = 'EMAIL_ADDRESS_CODE'`);
+    await app.get(OutboxService).processBatch();
+
+    expect(sender.sent).toHaveLength(1);
+    expect((await app.get<Limiters>(LIMITERS).emailCode.get(user.userId))?.consumedPoints).toBe(1);
+    const undone = await owner.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM outbox WHERE done_at IS NULL`,
+    );
+    expect(undone.rows[0]!.n).toBe(0);
+  });
+
+  it('does not mark a newer verification as failed when a refusal arrives for the replaced one', async () => {
+    await clearOutbox();
+    const user = await signIn('outbox-late-refusal');
+    const auth = headers({ authorization: `Session ${user.token}` });
+    await owner.query(`DELETE FROM outbox`);
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email: 'first-bad@example.com' },
+    });
+
+    sender.onSend = async (msg) => {
+      if (msg.to === 'first-bad@example.com') {
+        await backdateCreated(user.userId);
+        const replaceRes = await app.inject({
+          method: 'POST',
+          url: '/v1/me/notification-email',
+          headers: auth,
+          payload: { email: 'second-good@example.com' },
+        });
+        expect(replaceRes.statusCode).toBe(200);
+        throw new PermanentEmailError(422, 'validation_error');
+      }
+    };
+
+    await app.get(OutboxService).processBatch();
+
+    const me = await app.inject({ method: 'GET', url: '/v1/me', headers: auth });
+    expect(me.json().notificationEmail.pending).toMatchObject({
+      email: 'second-good@example.com',
+      sendFailed: false,
+    });
+  });
+
+  it('routes listing emails to the confirmed address, keeps WELCOME on Google, respects pending and preferences, and reverts on DELETE', async () => {
+    await clearOutbox();
+    const user = await signIn('outbox-routing');
+    const auth = headers({ authorization: `Session ${user.token}` });
+    await confirmEmail(auth, user.userId, 'confirmed@example.com');
+
+    const expired = await insertItem(owner, user.userId, {
+      expires_at: new Date(Date.now() - 3_600_000),
+    });
+    const hidden = await insertItem(owner, user.userId, { status: 'UNDER_REVIEW' });
+    const removed = await insertItem(owner, user.userId, {
+      status: 'REMOVED_BY_ADMIN',
+      removal_reason: 'SPAM',
+      ended_at: new Date(),
+      contact_links: null,
+    });
+
+    await clearOutbox();
+    await owner.query(
+      `INSERT INTO outbox (topic, payload) VALUES
+         ('EMAIL_EXPIRY_REMINDER', $1),
+         ('EMAIL_LISTING_HIDDEN', $2),
+         ('EMAIL_LISTING_REMOVED', $3),
+         ('EMAIL_WELCOME', $4)`,
+      [{ itemId: expired }, { itemId: hidden }, { itemId: removed }, { userId: user.userId }],
+    );
+    await app.get(OutboxService).processBatch();
+
+    const byKind = new Map(sender.sent.map((m) => [m.kind, m.to]));
+    expect(byKind.get('EXPIRY_REMINDER')).toBe('confirmed@example.com');
+    expect(byKind.get('LISTING_HIDDEN')).toBe('confirmed@example.com');
+    expect(byKind.get('LISTING_REMOVED')).toBe('confirmed@example.com');
+    expect(byKind.get('WELCOME')).toBe(user.email);
+
+    // Pending change does not reroute listing notifications before verification.
+    await clearOutbox();
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/notification-email',
+      headers: auth,
+      payload: { email: 'pending-new@example.com' },
+    });
+    await owner.query(`DELETE FROM outbox`);
+    await owner.query(
+      `INSERT INTO outbox (topic, payload) VALUES ('EMAIL_LISTING_HIDDEN', $1)`,
+      [{ itemId: hidden }],
+    );
+    await app.get(OutboxService).processBatch();
+    expect(sender.sent.map((m) => ({ kind: m.kind, to: m.to }))).toEqual([
+      { kind: 'LISTING_HIDDEN', to: 'confirmed@example.com' },
+    ]);
+
+    // Email preferences still suppress notifications to the confirmed address.
+    await clearOutbox();
+    await app.inject({
+      method: 'PATCH',
+      url: '/v1/me/email-preferences',
+      headers: auth,
+      payload: { expiryReminders: false },
+    });
+    await owner.query(
+      `INSERT INTO outbox (topic, payload) VALUES ('EMAIL_EXPIRY_REMINDER', $1)`,
+      [{ itemId: expired }],
+    );
+    await app.get(OutboxService).processBatch();
+    expect(sender.sent).toHaveLength(0);
+
+    // DELETE switches listing notifications back to the Google address.
+    await clearOutbox();
+    await app.inject({ method: 'DELETE', url: '/v1/me/notification-email', headers: auth });
+    await owner.query(
+      `INSERT INTO outbox (topic, payload) VALUES ('EMAIL_LISTING_HIDDEN', $1)`,
+      [{ itemId: hidden }],
+    );
+    await app.get(OutboxService).processBatch();
+    expect(sender.sent.map((m) => ({ kind: m.kind, to: m.to }))).toEqual([
+      { kind: 'LISTING_HIDDEN', to: user.email },
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import type { Db, Tx } from '@chula-marketplace/db';
+import type { UserStatus } from '@chula-marketplace/shared';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 
@@ -12,6 +13,13 @@ export interface VerificationRow {
   createdAt: Date;
   expiresAt: Date;
   sendFailedAt: Date | null;
+}
+
+export interface VerificationSendContext {
+  userId: string;
+  email: string;
+  expiresAt: Date;
+  userStatus: UserStatus;
 }
 
 @Injectable()
@@ -104,5 +112,31 @@ export class NotificationEmailsRepository {
       .where('user_id', '=', userId)
       .executeTakeFirst();
     return Number(result.numDeletedRows) > 0;
+  }
+
+  async findForSending(
+    db: Executor,
+    verificationId: string,
+  ): Promise<VerificationSendContext | null> {
+    const row = await db
+      .selectFrom('notification_email_verifications as v')
+      .innerJoin('users as u', 'u.id', 'v.user_id')
+      .select([
+        'v.user_id as userId',
+        'v.email',
+        'v.expires_at as expiresAt',
+        'u.status as userStatus',
+      ])
+      .where('v.id', '=', verificationId)
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  async markSendFailed(db: Executor, verificationId: string): Promise<void> {
+    await db
+      .updateTable('notification_email_verifications')
+      .set({ send_failed_at: sql`NOW()` })
+      .where('id', '=', verificationId)
+      .execute();
   }
 }

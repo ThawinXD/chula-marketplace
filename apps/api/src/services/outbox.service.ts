@@ -3,10 +3,13 @@ import { LIMITS } from '@chula-marketplace/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Logger } from 'pino';
 import type { Config } from '../common/config.ts';
-import { CONFIG, DB, EMAIL_SENDER, PINO_LOGGER } from '../common/tokens.ts';
+import type { Limiters } from '../common/limiters.ts';
+import { CONFIG, DB, EMAIL_SENDER, LIMITERS, PINO_LOGGER } from '../common/tokens.ts';
+import { EmailVerificationCodes } from '../data/adapters/email-verification-code.ts';
 import { PermanentEmailError, type EmailMessage, type EmailSender } from '../data/adapters/email.adapter.ts';
 import { WebhookAlertAdapter } from '../data/adapters/webhook.adapter.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
+import { NotificationEmailsRepository } from '../data/repositories/notification-emails.repository.ts';
 import { OutboxRepository, type ClaimedOutboxRow } from '../data/repositories/outbox.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
 import { SearchService } from './search.service.ts';
@@ -23,6 +26,9 @@ export class OutboxService {
     private readonly searchService: SearchService,
     private readonly webhookAlert: WebhookAlertAdapter,
     private readonly usersRepo: UsersRepository,
+    private readonly notificationEmailsRepo: NotificationEmailsRepository,
+    private readonly emailVerificationCodes: EmailVerificationCodes,
+    @Inject(LIMITERS) private readonly limiters: Limiters,
   ) {}
 
   /**
@@ -180,6 +186,29 @@ export class OutboxService {
         return;
       }
 
+      case 'EMAIL_ADDRESS_CODE': {
+        const verificationId = row.payload['verificationId'];
+        if (typeof verificationId !== 'string') return;
+        const ctx = await this.notificationEmailsRepo.findForSending(this.db, verificationId);
+        if (!ctx || ctx.userStatus !== 'ACTIVE' || ctx.expiresAt <= new Date()) {
+          return;
+        }
+        const sent = await this.sendEmail(row, {
+          kind: 'ADDRESS_CODE',
+          to: ctx.email,
+          userId: ctx.userId,
+          code: this.emailVerificationCodes.codeFor(verificationId),
+          expiresAt: ctx.expiresAt,
+        });
+        if (sent) {
+          // Use penalty so reaching the daily cap never throws and triggers a retry of an email already sent.
+          await this.limiters.emailCode.penalty(ctx.userId, 1);
+        } else {
+          await this.notificationEmailsRepo.markSendFailed(this.db, verificationId);
+        }
+        return;
+      }
+
       case 'ADMIN_ALERT': {
         const kind = typeof row.payload['kind'] === 'string' ? row.payload['kind'] : 'ALERT';
         const itemId = typeof row.payload['itemId'] === 'string' ? row.payload['itemId'] : undefined;
@@ -201,10 +230,12 @@ export class OutboxService {
    * Sends with the outbox row's ID as the idempotency key, so a retry after a lost response is not
    * sent twice. A permanent rejection (such as an invalid recipient) completes the row: retrying
    * can't help. Other failures propagate, and the row is retried with backoff.
+   * Returns true when the provider accepted the email, false on permanent rejection.
    */
-  private async sendEmail(row: ClaimedOutboxRow, message: EmailMessage): Promise<void> {
+  private async sendEmail(row: ClaimedOutboxRow, message: EmailMessage): Promise<boolean> {
     try {
       await this.emailSender.send(message, { idempotencyKey: `outbox-${row.id}` });
+      return true;
     } catch (error) {
       if (!(error instanceof PermanentEmailError)) throw error;
       this.logger.warn(
@@ -217,6 +248,7 @@ export class OutboxService {
         },
         'Email rejected permanently by the provider; not retrying',
       );
+      return false;
     }
   }
 }

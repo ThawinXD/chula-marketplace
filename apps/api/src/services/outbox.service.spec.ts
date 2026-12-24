@@ -1,7 +1,9 @@
 import type { Db } from '@chula-marketplace/db';
 import { describe, expect, it } from 'vitest';
 import type { Config } from '../common/config.ts';
+import { createLimiters } from '../common/limiters.ts';
 import { createPinoLogger } from '../common/logger.ts';
+import type { EmailVerificationCodes } from '../data/adapters/email-verification-code.ts';
 import {
   PermanentEmailError,
   type EmailMessage,
@@ -10,6 +12,7 @@ import {
 } from '../data/adapters/email.adapter.ts';
 import type { WebhookAlertAdapter } from '../data/adapters/webhook.adapter.ts';
 import type { ItemEmailContextRow, ItemsRepository } from '../data/repositories/items.repository.ts';
+import type { NotificationEmailsRepository } from '../data/repositories/notification-emails.repository.ts';
 import type { ClaimedOutboxRow, OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import type { UserWelcomeEmailRow, UsersRepository } from '../data/repositories/users.repository.ts';
 import { OutboxService } from './outbox.service.ts';
@@ -85,6 +88,9 @@ describe('OutboxService', () => {
       searchService,
       webhookAlert,
       {} as UsersRepository,
+      {} as NotificationEmailsRepository,
+      {} as EmailVerificationCodes,
+      createLimiters(),
     );
 
     const processed = await service.processBatch();
@@ -175,6 +181,9 @@ describe('OutboxService', () => {
         {} as SearchService,
         {} as WebhookAlertAdapter,
         {} as UsersRepository,
+        {} as NotificationEmailsRepository,
+        {} as EmailVerificationCodes,
+        createLimiters(),
       );
       return { service, sent, doneIds, failed, logs };
     }
@@ -305,6 +314,9 @@ describe('OutboxService', () => {
         {} as SearchService,
         {} as WebhookAlertAdapter,
         usersRepo,
+        {} as NotificationEmailsRepository,
+        {} as EmailVerificationCodes,
+        createLimiters(),
       );
       return { service, sent, doneIds, logs };
     }
@@ -478,6 +490,9 @@ describe('OutboxService', () => {
             status: 'ACTIVE',
           }),
         } as unknown as UsersRepository,
+        {} as NotificationEmailsRepository,
+        {} as EmailVerificationCodes,
+        createLimiters(),
       );
       return { service, sent, doneIds, infos };
     }
