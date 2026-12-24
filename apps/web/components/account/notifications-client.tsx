@@ -21,9 +21,11 @@ import { NotificationEmailCard } from "./notification-email-card";
 export function NotificationsClient({
   me,
   meta,
+  nowMs,
 }: {
   me: MeResponse;
   meta: MetaResponse;
+  nowMs?: number;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -96,6 +98,7 @@ export function NotificationsClient({
               googleEmail={me.email}
               initial={me.notificationEmail}
               isOffline={isOffline}
+              initialNowMs={nowMs}
             />
             <div className="h-px w-full bg-border" aria-hidden="true" />
           </>

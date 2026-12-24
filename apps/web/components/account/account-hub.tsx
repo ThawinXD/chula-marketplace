@@ -15,11 +15,12 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { formatUnreadBadge } from "@/components/layout/notification-bell";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { dataExportStatus } from "@/lib/copy/data-export";
 import { maskEmail } from "@/lib/format";
-import { performLogout } from "@/lib/header-profile";
+import { performLogout, useHeaderProfile } from "@/lib/header-profile";
 
 export function AccountHub({
   me,
@@ -29,6 +30,7 @@ export function AccountHub({
   sessionCount: number | null;
 }) {
   const router = useRouter();
+  const { unreadNotifications } = useHeaderProfile();
   const [loggingOut, setLoggingOut] = useState(false);
 
   const displayName = me.profile.customName ?? me.profile.publicName ?? "สมาชิกตลาดหอ";
@@ -112,7 +114,20 @@ export function AccountHub({
             <Bell className="h-[22px] w-[22px] text-text" aria-hidden="true" />
             <span>การแจ้งเตือน</span>
           </span>
-          <ChevronRight className="h-5 w-5 text-text-subtle" aria-hidden="true" />
+          <span className="flex items-center gap-2">
+            {unreadNotifications > 0 ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary px-1.5 text-[12px] leading-[16px] font-medium text-on-primary md:text-[15px] md:leading-[20px]"
+                >
+                  {formatUnreadBadge(unreadNotifications)}
+                </span>
+                <span className="sr-only">{` ยังไม่ได้อ่าน ${unreadNotifications} รายการ`}</span>
+              </>
+            ) : null}
+            <ChevronRight className="h-5 w-5 text-text-subtle" aria-hidden="true" />
+          </span>
         </Link>
 
         <Link

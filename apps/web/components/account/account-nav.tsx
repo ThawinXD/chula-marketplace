@@ -15,7 +15,8 @@ import { Suspense, useState, type ReactNode } from "react";
 import { AppBar } from "@/components/layout/app-bar";
 import { MobileBannerSlot } from "@/components/layout/banner-placement";
 import { MarketplaceShell } from "@/components/layout/marketplace-shell";
-import { performLogout } from "@/lib/header-profile";
+import { formatUnreadBadge } from "@/components/layout/notification-bell";
+import { performLogout, useHeaderProfile } from "@/lib/header-profile";
 
 interface AccountNavItem {
   key: "profile" | "listings" | "notifications" | "sessions" | "privacy";
@@ -49,6 +50,7 @@ function pageTitleForPath(pathname: string): string | null {
 function AccountNavInner() {
   const pathname = usePathname();
   const router = useRouter();
+  const { unreadNotifications } = useHeaderProfile();
   const [loggingOut, setLoggingOut] = useState(false);
 
   async function handleLogout() {
@@ -81,6 +83,17 @@ function AccountNavInner() {
           >
             <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="truncate">{item.label}</span>
+            {item.key === "notifications" && unreadNotifications > 0 ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="ml-auto inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[15px] leading-[20px] font-medium text-on-primary"
+                >
+                  {formatUnreadBadge(unreadNotifications)}
+                </span>
+                <span className="sr-only">{` ยังไม่ได้อ่าน ${unreadNotifications} รายการ`}</span>
+              </>
+            ) : null}
           </Link>
         );
       })}

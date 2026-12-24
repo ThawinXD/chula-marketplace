@@ -238,6 +238,18 @@ export class E2EDbHarness {
     );
   }
 
+  async insertNotification(
+    itemId: string,
+    kind: "LISTING_EXPIRED" | "LISTING_HIDDEN" | "LISTING_RESTORED" | "LISTING_REMOVED",
+  ): Promise<string> {
+    const id = randomUUID();
+    await this.pool.query(
+      "INSERT INTO notifications (id, item_id, kind) VALUES ($1, $2, $3)",
+      [id, itemId, kind],
+    );
+    return id;
+  }
+
   async authenticateContext(
     context: BrowserContext,
     rawToken: string,

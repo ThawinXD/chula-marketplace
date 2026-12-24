@@ -45,7 +45,7 @@ describe("GET /api/me", () => {
     expect(cookiesHeader).toContain(SIGNED_IN_HINT_COOKIE_NAME);
   });
 
-  it("returns only non-PII displayName and avatarUrl with no-store", async () => {
+  it("returns only non-PII displayName, avatarUrl, and unreadNotifications with no-store", async () => {
     cookieMap.set(SESSION_COOKIE_NAME, "sess-1");
     globalThis.fetch = vi.fn(async () =>
       new Response(
@@ -64,6 +64,7 @@ describe("GET /api/me", () => {
           },
           quota: { live: 1, max: 5 },
           dataExport: { left: 3, max: 3, retryAfterSec: null },
+          unreadNotifications: 3,
           needsPolicyAck: false,
           ackedPolicyVersions: { tos: "1", privacy: "1" },
         }),
@@ -79,8 +80,45 @@ describe("GET /api/me", () => {
     expect(json).toEqual({
       displayName: "พี่นัท",
       avatarUrl: "http://img.localhost:3902/avatars/u/1",
+      unreadNotifications: 3,
     });
     expect(JSON.stringify(json)).not.toContain("student.chula.ac.th");
+  });
+
+  it("defaults unreadNotifications to 0 when upstream /v1/me omits it", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "sess-1");
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: "user-1",
+          role: "USER",
+          email: "nat.s@student.chula.ac.th",
+          displayName: "ณัฐ สมใจ",
+          profile: {
+            publicName: "ณัฐ ส.",
+            customName: null,
+            avatarUrl: null,
+            defaultDormBuildingId: 1,
+            defaultContactLinks: null,
+            isChulaVerified: true,
+          },
+          quota: { live: 0, max: 5 },
+          dataExport: { left: 3, max: 3, retryAfterSec: null },
+          needsPolicyAck: false,
+          ackedPolicyVersions: { tos: "1", privacy: "1" },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    ) as unknown as typeof fetch;
+
+    const req = new NextRequest("http://localhost:3000/api/me");
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      displayName: "ณัฐ ส.",
+      avatarUrl: null,
+      unreadNotifications: 0,
+    });
   });
 
   it("clears cookies when upstream API returns 401", async () => {

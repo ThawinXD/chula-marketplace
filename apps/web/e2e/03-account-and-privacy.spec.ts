@@ -227,6 +227,8 @@ test.describe("03 — Profile edit + avatar crop, PDPA export, re-auth & account
       .click();
     await expect(page).toHaveURL(/\/me\/notifications$/);
     await expect(page.getByRole("heading", { level: 1, name: "การแจ้งเตือน" })).toBeVisible();
+    await page.getByRole("tab", { name: "ตั้งค่าอีเมล" }).click();
+    await expect(page).toHaveURL(/\/me\/notifications\?tab=email$/);
     await expect(
       page.getByText("เลือกอีเมลที่ใช้รับการแจ้งเตือน และเรื่องที่อยากให้ส่ง"),
     ).toBeVisible();
@@ -330,5 +332,43 @@ test.describe("03 — Profile edit + avatar crop, PDPA export, re-auth & account
     await expect(
       page.getByText("ส่งไปที่อีเมลนี้ไม่ได้ ตรวจสอบอีเมลหรือใช้อีเมลอื่น"),
     ).toBeVisible();
+  });
+
+  test("shows unread count on the bell, lists the notice, and clears the badge", async ({
+    context,
+    page,
+  }) => {
+    const seller = await harness.createUser({
+      publicName: "กระดิ่ง ทด.",
+      displayName: "ผู้ใช้ทดสอบกระดิ่ง",
+    });
+    const listing = await harness.seedListing({
+      sellerId: seller.id,
+      title: "หนังสือทดสอบกระดิ่งแจ้งเตือน",
+      priceThb: 150,
+      expiresInDays: -1,
+      indexInSearch: false,
+    });
+    await harness.insertNotification(listing.id, "LISTING_EXPIRED");
+    const { rawToken } = await harness.createSession(seller.id);
+    await harness.authenticateContext(context, rawToken);
+
+    await page.goto("/");
+    const unreadBell = page
+      .locator("header")
+      .getByRole("link", { name: "การแจ้งเตือน ยังไม่ได้อ่าน 1 รายการ" });
+    await expect(unreadBell).toBeVisible();
+    await expect(unreadBell).toContainText("1");
+
+    await unreadBell.click();
+    await expect(page).toHaveURL(/\/me\/notifications$/);
+    await expect(page.getByText("ประกาศหมดอายุแล้ว")).toBeVisible();
+    await expect(page.getByText(listing.title)).toBeVisible();
+
+    await page.locator("header").getByRole("link", { name: /ตลาดหอ/ }).click();
+    await expect(page).toHaveURL(/\/$/);
+    const clearedBell = page.locator("header").getByRole("link", { name: "การแจ้งเตือน", exact: true });
+    await expect(clearedBell).toBeVisible();
+    await expect(clearedBell).not.toContainText("1");
   });
 });

@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetHeaderProfileTestState } from "@/lib/header-profile";
+import { resetHeaderProfileTestState, setHeaderProfile, setUnreadNotifications } from "@/lib/header-profile";
 import { StatusProvider } from "./status-provider";
 
 const navState = vi.hoisted(() => ({
@@ -59,6 +59,7 @@ describe("SiteHeader", () => {
 
     render(<SiteHeader />);
     expect(screen.getByRole("link", { name: "เข้าสู่ระบบ" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^การแจ้งเตือน/ })).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -100,6 +101,11 @@ describe("SiteHeader", () => {
       const accountLink = screen.getByRole("link", { name: "บัญชีของฉัน (ณัฐ ส.)" });
       expect(accountLink.textContent).toContain("ณ");
     });
+
+    const bell = screen.getByRole("link", { name: "การแจ้งเตือน" });
+    const accountLink = screen.getByRole("link", { name: "บัญชีของฉัน (ณัฐ ส.)" });
+    expect(bell.getAttribute("href")).toBe("/me/notifications");
+    expect(bell.compareDocumentPosition(accountLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("keeps desktop-only header buttons hidden on mobile without conflicting inline-flex base class", () => {
@@ -187,5 +193,44 @@ describe("SiteHeader route sync and search-disabled display", () => {
     navState.search = "";
     rerender(<SiteHeader initialQuery="พัดลม" />);
     expect((screen.getByLabelText("ค้นหาประกาศ") as HTMLInputElement).value).toBe("");
+  });
+
+  it("revalidates header profile on pathname change only, not on query-only changes", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-24T12:00:00.000Z"));
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+    setHeaderProfile({ displayName: "ณัฐ", avatarUrl: null });
+    setUnreadNotifications(2);
+    const fetchSpy = vi.fn().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ displayName: "ณัฐ", avatarUrl: null, unreadNotifications: 0 }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const { rerender } = render(<SiteHeader />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    vi.advanceTimersByTime(60_000);
+    fetchSpy.mockClear();
+
+    // Query-only change does NOT trigger revalidation
+    navState.search = "q=พัดลม";
+    rerender(<SiteHeader />);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Pathname change triggers revalidation
+    navState.pathname = "/c/books";
+    rerender(<SiteHeader />);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    vi.useRealTimers();
   });
 });

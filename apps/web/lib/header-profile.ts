@@ -10,16 +10,29 @@ export interface HeaderProfileSummary {
 
 const AUTH_SYNC_STORAGE_KEY = "chula-mp:auth-sync";
 const REVALIDATE_MIN_INTERVAL_MS = 5_000;
+export const NAVIGATION_CHECK_INTERVAL_MS = 60_000;
 
 let cachedProfile: HeaderProfileSummary | null = null;
+let cachedUnreadNotifications = 0;
+let unreadRevision = 0;
 let hasFetchedForCurrentSession = false;
 let inFlightPromise: Promise<void> | null = null;
 let clientForcedSignedOut = false;
 let lastValidatedAt = 0;
+let lastRequestedAt = 0;
 let activeProfileMounts = 0;
 let browserListenersAttached = false;
 
 const listeners = new Set<() => void>();
+
+function normalizeUnreadCount(raw: unknown): number {
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+function resetUnreadState(): void {
+  cachedUnreadNotifications = 0;
+  unreadRevision += 1;
+}
 
 function emitChange() {
   for (const listener of listeners) {
@@ -47,11 +60,18 @@ function broadcastAuthSync(kind: "in" | "out"): void {
 function syncFromBrowserState(forceRevalidate: boolean): void {
   const rawSignedIn = hasRawSignedInCookie();
   if (!rawSignedIn) {
-    if (cachedProfile !== null || hasFetchedForCurrentSession || clientForcedSignedOut) {
+    if (
+      cachedProfile !== null ||
+      cachedUnreadNotifications !== 0 ||
+      hasFetchedForCurrentSession ||
+      clientForcedSignedOut
+    ) {
       cachedProfile = null;
+      resetUnreadState();
       hasFetchedForCurrentSession = false;
       clientForcedSignedOut = false;
       lastValidatedAt = 0;
+      lastRequestedAt = 0;
       emitChange();
     }
     return;
@@ -103,17 +123,21 @@ function handleStorage(event: StorageEvent): void {
   }
   if (parsed?.kind === "out") {
     cachedProfile = null;
+    resetUnreadState();
     hasFetchedForCurrentSession = false;
     clientForcedSignedOut = hasRawSignedInCookie();
     lastValidatedAt = 0;
+    lastRequestedAt = 0;
     emitChange();
     return;
   }
   if (parsed?.kind === "in") {
     cachedProfile = null;
+    resetUnreadState();
     hasFetchedForCurrentSession = false;
     clientForcedSignedOut = false;
     lastValidatedAt = 0;
+    lastRequestedAt = 0;
     emitChange();
     if (hasRawSignedInCookie() && activeProfileMounts > 0) {
       void fetchHeaderProfileOnce(true);
@@ -161,6 +185,10 @@ function getProfileSnapshot(): HeaderProfileSummary | null {
   return cachedProfile;
 }
 
+function getUnreadSnapshot(): number {
+  return cachedUnreadNotifications;
+}
+
 export function setHeaderProfile(summary: HeaderProfileSummary): void {
   cachedProfile = summary;
   hasFetchedForCurrentSession = true;
@@ -170,11 +198,21 @@ export function setHeaderProfile(summary: HeaderProfileSummary): void {
   emitChange();
 }
 
+export function setUnreadNotifications(count: number): void {
+  const next = normalizeUnreadCount(count);
+  unreadRevision += 1;
+  if (cachedUnreadNotifications === next) return;
+  cachedUnreadNotifications = next;
+  emitChange();
+}
+
 export function clearHeaderProfile(): void {
   cachedProfile = null;
+  resetUnreadState();
   hasFetchedForCurrentSession = false;
   clientForcedSignedOut = hasRawSignedInCookie();
   lastValidatedAt = 0;
+  lastRequestedAt = 0;
   broadcastAuthSync("out");
   emitChange();
 }
@@ -190,10 +228,12 @@ export async function performLogout(): Promise<void> {
 
 export function resetHeaderProfileTestState(): void {
   cachedProfile = null;
+  resetUnreadState();
   hasFetchedForCurrentSession = false;
   inFlightPromise = null;
   clientForcedSignedOut = false;
   lastValidatedAt = 0;
+  lastRequestedAt = 0;
   activeProfileMounts = 0;
   listeners.clear();
   detachBrowserListeners();
@@ -202,7 +242,9 @@ export function resetHeaderProfileTestState(): void {
 async function fetchHeaderProfileOnce(revalidate = false): Promise<void> {
   if (inFlightPromise) return inFlightPromise;
   const wasCached = cachedProfile !== null;
+  const requestUnreadRevision = unreadRevision;
   hasFetchedForCurrentSession = true;
+  lastRequestedAt = Date.now();
 
   inFlightPromise = fetch("/api/me", { cache: "no-store" })
     .then(async (res) => {
@@ -217,13 +259,18 @@ async function fetchHeaderProfileOnce(revalidate = false): Promise<void> {
         }
         return;
       }
-      const data = (await res.json().catch(() => null)) as HeaderProfileSummary | null;
+      const data = (await res.json().catch(() => null)) as
+        | (HeaderProfileSummary & { unreadNotifications?: unknown })
+        | null;
       if (data && typeof data === "object" && "avatarUrl" in data) {
         lastValidatedAt = Date.now();
         cachedProfile = {
           displayName: typeof data.displayName === "string" ? data.displayName : null,
           avatarUrl: typeof data.avatarUrl === "string" ? data.avatarUrl : null,
         };
+        if (requestUnreadRevision === unreadRevision) {
+          cachedUnreadNotifications = normalizeUnreadCount(data.unreadNotifications);
+        }
         if (!wasCached) {
           broadcastAuthSync("in");
         }
@@ -242,6 +289,12 @@ async function fetchHeaderProfileOnce(revalidate = false): Promise<void> {
   return inFlightPromise;
 }
 
+export function revalidateAfterNavigation(): void {
+  if (!readSignedInHint() || !hasFetchedForCurrentSession) return;
+  if (Date.now() - lastRequestedAt < NAVIGATION_CHECK_INTERVAL_MS) return;
+  void fetchHeaderProfileOnce(true);
+}
+
 /**
  * Reads `__Host-signed-in=1` without fetching `/api/me`, updating immediately
  * when `clearHeaderProfile()`, `setHeaderProfile()`, or cross-tab auth changes run.
@@ -252,15 +305,17 @@ export function useSignedInHint(): boolean {
 
 /**
  * Provides the signed-in state from `__Host-signed-in=1` and fetches the user's
- * non-PII `{ displayName, avatarUrl }` summary from `/api/me` on the client
+ * non-PII `{ displayName, avatarUrl, unreadNotifications }` summary from `/api/me` on the client
  * without marking cached public pages dynamic.
  */
 export function useHeaderProfile(): {
   signedIn: boolean;
   headerProfile: HeaderProfileSummary | null;
+  unreadNotifications: number;
 } {
   const signedIn = useSignedInHint();
   const headerProfile = useSyncExternalStore(subscribe, getProfileSnapshot, () => null);
+  const unreadNotifications = useSyncExternalStore(subscribe, getUnreadSnapshot, () => 0);
 
   useEffect(() => {
     activeProfileMounts += 1;
@@ -270,11 +325,17 @@ export function useHeaderProfile(): {
   }, []);
 
   useEffect(() => {
-    if (!signedIn) {
-      if (cachedProfile !== null || hasFetchedForCurrentSession) {
+    if (!readSignedInHint()) {
+      if (
+        cachedProfile !== null ||
+        cachedUnreadNotifications !== 0 ||
+        hasFetchedForCurrentSession
+      ) {
         cachedProfile = null;
+        resetUnreadState();
         hasFetchedForCurrentSession = false;
         lastValidatedAt = 0;
+        lastRequestedAt = 0;
         emitChange();
       }
       return;
@@ -284,5 +345,5 @@ export function useHeaderProfile(): {
     }
   }, [signedIn]);
 
-  return { signedIn, headerProfile };
+  return { signedIn, headerProfile, unreadNotifications };
 }

@@ -33,6 +33,7 @@ async function NotificationsContent({
       getSafeMeta(),
     ]);
     await io();
+    const nowMs = new Date().getTime();
 
     return (
       <div className="flex w-full flex-col gap-4 md:gap-5">
@@ -40,7 +41,7 @@ async function NotificationsContent({
           การแจ้งเตือน
         </h1>
         <NotificationsTabs activeTab="email" />
-        <NotificationsClient me={me} meta={meta} />
+        <NotificationsClient me={me} meta={meta} nowMs={nowMs} />
       </div>
     );
   }

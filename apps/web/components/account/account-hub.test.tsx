@@ -1,5 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  resetHeaderProfileTestState,
+  setHeaderProfile,
+  setUnreadNotifications,
+} from "@/lib/header-profile";
 import { AccountHub } from "./account-hub";
 import { meFixture } from "./account-test-fixtures";
 
@@ -8,7 +13,16 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("AccountHub", () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    resetHeaderProfileTestState();
+    vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-signed-in=1");
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetHeaderProfileTestState();
+    vi.restoreAllMocks();
+  });
 
   it("shows the verified status as a badge and the edit link outlined in pink", () => {
     render(<AccountHub me={meFixture()} sessionCount={3} />);
@@ -45,5 +59,20 @@ describe("AccountHub", () => {
     expect(links[notificationsIndex]?.textContent).toContain("การแจ้งเตือน");
     expect(notificationsIndex).toBeGreaterThan(listingsIndex);
     expect(notificationsIndex).toBeLessThan(sessionsIndex);
+  });
+
+  it("reads the unread notification count from the header store rather than me", () => {
+    setHeaderProfile({ displayName: "ณัฐ", avatarUrl: null });
+    setUnreadNotifications(3);
+
+    render(<AccountHub me={meFixture({ unreadNotifications: 9 })} sessionCount={3} />);
+    const notifLink = screen.getByRole("link", { name: /การแจ้งเตือน/ });
+    expect(notifLink.textContent).toContain("3");
+    expect(notifLink.textContent).not.toContain("9");
+
+    act(() => {
+      setUnreadNotifications(0);
+    });
+    expect(notifLink.textContent).toBe("การแจ้งเตือน");
   });
 });

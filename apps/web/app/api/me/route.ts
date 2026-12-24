@@ -6,6 +6,7 @@ import { clearSessionCookies, SESSION_COOKIE_NAME } from "@/lib/cookies";
 export interface HeaderMeSummary {
   displayName: string | null;
   avatarUrl: string | null;
+  unreadNotifications: number;
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -27,6 +28,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const summary: HeaderMeSummary = {
       displayName: me.profile.customName ?? me.profile.publicName ?? null,
       avatarUrl: me.profile.avatarUrl,
+      unreadNotifications:
+        typeof me.unreadNotifications === "number" &&
+        Number.isFinite(me.unreadNotifications) &&
+        me.unreadNotifications > 0
+          ? Math.floor(me.unreadNotifications)
+          : 0,
     };
     return NextResponse.json(summary, {
       status: 200,

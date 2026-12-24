@@ -3,9 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationList, NotificationListError } from "./notification-list";
 
-const { refreshMock, markNotificationsReadActionMock } = vi.hoisted(() => ({
+const { refreshMock, markNotificationsReadActionMock, setUnreadNotificationsMock } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
   markNotificationsReadActionMock: vi.fn(),
+  setUnreadNotificationsMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -13,6 +14,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/app/me/notifications/actions", () => ({
   markNotificationsReadAction: markNotificationsReadActionMock,
+}));
+vi.mock("@/lib/header-profile", () => ({
+  setUnreadNotifications: setUnreadNotificationsMock,
 }));
 
 const NOW_ISO = "2026-12-24T12:00:00.000Z";
@@ -36,6 +40,7 @@ describe("NotificationList", () => {
   beforeEach(() => {
     refreshMock.mockReset();
     markNotificationsReadActionMock.mockReset();
+    setUnreadNotificationsMock.mockReset();
     markNotificationsReadActionMock.mockResolvedValue({ ok: true, unread: 0 });
   });
 
@@ -74,6 +79,7 @@ describe("NotificationList", () => {
 
     expect(markNotificationsReadActionMock).toHaveBeenCalledTimes(1);
     expect(markNotificationsReadActionMock).toHaveBeenCalledWith([unread.id]);
+    expect(setUnreadNotificationsMock).toHaveBeenCalledWith(0);
 
     const links = screen.getAllByRole("link");
     expect(links).toHaveLength(2);
@@ -104,6 +110,7 @@ describe("NotificationList", () => {
     const { unmount } = render(<NotificationList notifications={[item()]} nowIso={NOW_ISO} />);
     await act(async () => {});
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(setUnreadNotificationsMock).not.toHaveBeenCalled();
     unmount();
 
     markNotificationsReadActionMock.mockRejectedValueOnce(new Error("network down"));

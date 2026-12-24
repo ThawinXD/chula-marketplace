@@ -8,7 +8,8 @@ import { Avatar } from "@/components/ui/avatar";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
 import { buildFilterHref, parseFiltersFromLocation } from "@/lib/browse-query";
-import { useHeaderProfile } from "@/lib/header-profile";
+import { revalidateAfterNavigation, useHeaderProfile } from "@/lib/header-profile";
+import { NotificationBell } from "./notification-bell";
 import { SearchSuggestionsList, useSearchSuggestions } from "./search-suggestions";
 import { useSiteStatus } from "./status-provider";
 
@@ -43,6 +44,10 @@ function SiteHeaderRouteSync({
       deactivatedRef.current = true;
     };
   }, [routeKey, urlQuery, onSyncQuery]);
+
+  useEffect(() => {
+    revalidateAfterNavigation();
+  }, [pathname]);
 
   return null;
 }
@@ -194,7 +199,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
           )}
 
           {signedIn ? (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               <Link
                 href="/me/listings"
                 className={buttonClasses({
@@ -205,6 +210,7 @@ export function SiteHeader({ initialQuery = "" }: SiteHeaderProps) {
               >
                 ประกาศของฉัน
               </Link>
+              <NotificationBell />
               <Link
                 href="/me"
                 aria-label={

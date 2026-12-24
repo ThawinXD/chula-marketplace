@@ -51,10 +51,12 @@ export function NotificationEmailCard({
   googleEmail,
   initial,
   isOffline,
+  initialNowMs,
 }: {
   googleEmail: string | null;
   initial: NotificationEmailState;
   isOffline: boolean;
+  initialNowMs?: number;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -74,7 +76,7 @@ export function NotificationEmailCard({
   const [codeInput, setCodeInput] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => initialNowMs ?? Date.now());
 
   if (initial !== prevInitial) {
     setPrevInitial(initial);
@@ -142,7 +144,13 @@ export function NotificationEmailCard({
       : 0;
 
   useEffect(() => {
-    if (!Number.isFinite(targetMs) || targetMs <= Date.now()) return;
+    if (!Number.isFinite(targetMs)) return;
+    if (targetMs <= Date.now()) {
+      const timeoutId = window.setTimeout(() => {
+        setNowMs(Date.now());
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
+    }
     const id = window.setInterval(() => {
       const now = Date.now();
       setNowMs(now);

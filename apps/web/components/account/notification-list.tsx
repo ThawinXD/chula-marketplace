@@ -9,6 +9,7 @@ import { markNotificationsReadAction } from "@/app/me/notifications/actions";
 import { Button } from "@/components/ui/button";
 import { notificationCopy } from "@/lib/copy/notifications";
 import { formatRelativeThaiTime } from "@/lib/format";
+import { setUnreadNotifications } from "@/lib/header-profile";
 
 const ICON_STYLE: Readonly<
   Record<NotificationKind, { className: string; Icon: typeof Clock }>
@@ -36,9 +37,15 @@ export function NotificationList({
 
     for (const id of unreadIds) markedRef.current.add(id);
 
-    void markNotificationsReadAction(unreadIds).catch(() => {
-      // Quietly leave the mark as-is if the request fails.
-    });
+    void markNotificationsReadAction(unreadIds)
+      .then((res) => {
+        if (res.ok) {
+          setUnreadNotifications(res.unread);
+        }
+      })
+      .catch(() => {
+        // Quietly leave the mark as-is if the request fails.
+      });
   }, [notifications]);
 
   if (notifications.length === 0) {

@@ -4,6 +4,7 @@ import { CirclePlus, Home, LayoutGrid, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
+import { useHeaderProfile } from "@/lib/header-profile";
 import { useSiteStatus } from "./status-provider";
 
 type NavKey = "home" | "sell" | "listings" | "account";
@@ -30,6 +31,7 @@ const NAV_ITEMS: Array<{
 
 function BottomNavItems({ active }: { active: NavKey | null }) {
   const { isOffline } = useSiteStatus();
+  const { signedIn, unreadNotifications } = useHeaderProfile();
 
   return (
     <div className="mx-auto grid h-16 max-w-[480px] grid-cols-4 items-center px-1">
@@ -52,6 +54,8 @@ function BottomNavItems({ active }: { active: NavKey | null }) {
           );
         }
 
+        const showUnreadDot = item.key === "account" && signedIn && unreadNotifications > 0;
+
         return (
           <Link
             key={item.key}
@@ -62,8 +66,23 @@ function BottomNavItems({ active }: { active: NavKey | null }) {
               colorClass,
             ].join(" ")}
           >
-            <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
-            <span className="max-w-full truncate px-0.5 text-[11px] leading-[16px] font-medium">{item.label}</span>
+            {showUnreadDot ? (
+              <span className="relative inline-flex">
+                <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-surface"
+                />
+              </span>
+            ) : (
+              <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+            )}
+            <span className="max-w-full truncate px-0.5 text-[11px] leading-[16px] font-medium">
+              {item.label}
+              {showUnreadDot ? (
+                <span className="sr-only">{` ยังไม่ได้อ่าน ${unreadNotifications} รายการ`}</span>
+              ) : null}
+            </span>
           </Link>
         );
       })}
