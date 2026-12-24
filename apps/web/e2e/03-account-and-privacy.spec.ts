@@ -208,4 +208,127 @@ test.describe("03 — Profile edit + avatar crop, PDPA export, re-auth & account
     expect(sessionCookie).toBeUndefined();
     expect(hintCookie).toBeUndefined();
   });
+
+  test("manages email preferences and changes notification email on /me/notifications", async ({
+    context,
+    page,
+  }) => {
+    const notifUser = await harness.createUser({
+      publicName: "แจ้งเตือน ทด.",
+      displayName: "ผู้ใช้ทดสอบการแจ้งเตือน",
+    });
+    const { rawToken } = await harness.createSession(notifUser.id);
+    await harness.authenticateContext(context, rawToken);
+
+    await page.goto("/me/profile");
+    await page
+      .getByRole("navigation", { name: "เมนูบัญชี" })
+      .getByRole("link", { name: "การแจ้งเตือน" })
+      .click();
+    await expect(page).toHaveURL(/\/me\/notifications$/);
+    await expect(page.getByRole("heading", { level: 1, name: "การแจ้งเตือน" })).toBeVisible();
+    await expect(
+      page.getByText("เลือกอีเมลที่ใช้รับการแจ้งเตือน และเรื่องที่อยากให้ส่ง"),
+    ).toBeVisible();
+    await expect(page.getByText(notifUser.email)).toBeVisible();
+    await expect(page.getByText("(อีเมลบัญชี Google)")).toBeVisible();
+
+    // 1. Toggle moderation email switch off, reload to confirm persistence, then toggle back on
+    const expirySwitch = page.getByRole("switch", { name: "อีเมลเตือนประกาศหมดอายุ" });
+    const moderationSwitch = page.getByRole("switch", { name: "อีเมลแจ้งผลการตรวจสอบประกาศ" });
+    await expect(expirySwitch).toHaveAttribute("aria-checked", "true");
+    await expect(moderationSwitch).toHaveAttribute("aria-checked", "true");
+
+    await moderationSwitch.click();
+    await expect(moderationSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByText(/ถ้าปิดไว้ คุณจะไม่รู้ทางอีเมล/)).toBeVisible();
+
+    await page.reload();
+    await expect(moderationSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByText(/ถ้าปิดไว้ คุณจะไม่รู้ทางอีเมล/)).toBeVisible();
+
+    await moderationSwitch.click();
+    await expect(moderationSwitch).toHaveAttribute("aria-checked", "true");
+
+    // 2. Validate bad address, then request a verification code for a new address
+    const shortId = notifUser.id.slice(0, 8);
+    const newEmail = `e2e.alt.${shortId}@example.com`;
+    await page.getByRole("button", { name: "เปลี่ยนอีเมล" }).click();
+    const emailInput = page.getByLabel("อีเมลที่ต้องการรับการแจ้งเตือน");
+    await emailInput.fill("bad-email@nodot");
+    await page.getByRole("button", { name: "ส่งรหัสยืนยัน" }).click();
+    await expect(page.getByText("รูปแบบอีเมลไม่ถูกต้อง")).toBeVisible();
+
+    await emailInput.fill(newEmail);
+    await page.getByRole("button", { name: "ส่งรหัสยืนยัน" }).click();
+    await expect(
+      page.getByText(`กำลังส่งรหัสไปที่ ${newEmail} ระหว่างนี้ยังส่งการแจ้งเตือนไปที่อีเมลเดิม`),
+    ).toBeVisible();
+    const verifyButton = page.getByRole("button", { name: "ยืนยัน" });
+    await expect(verifyButton).toBeDisabled();
+    await expect(page.getByRole("button", { name: /ส่งอีกครั้งได้ใน \d+ วินาที/ })).toBeDisabled();
+
+    // 3. Submit wrong code, verify tries left, then reload mid-way
+    const pending = await harness.getPendingNotificationEmailCode(notifUser.id);
+    expect(pending).not.toBeNull();
+    expect(pending!.email).toBe(newEmail);
+    const wrongCode = pending!.code === "123465" ? "654321" : "123465";
+
+    const codeInput = page.getByLabel("รหัสยืนยัน");
+    await codeInput.fill(wrongCode);
+    await expect(verifyButton).toBeEnabled();
+    await verifyButton.click();
+    await expect(
+      page.getByText("รหัสไม่ถูกต้อง ใช้รหัสจากอีเมลล่าสุด เหลืออีก 4 ครั้ง"),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(`กำลังส่งรหัสไปที่ ${newEmail} ระหว่างนี้ยังส่งการแจ้งเตือนไปที่อีเมลเดิม`),
+    ).toBeVisible();
+
+    // 4. Submit right code with space normalization and verify persistence across reload
+    const spacedCode = `${pending!.code.slice(0, 3)} ${pending!.code.slice(3)}`;
+    await page.getByLabel("รหัสยืนยัน").fill(spacedCode);
+    await expect(page.getByLabel("รหัสยืนยัน")).toHaveValue(pending!.code);
+    await page.getByRole("button", { name: "ยืนยัน" }).click();
+
+    await expect(page.getByText("เปลี่ยนอีเมลรับการแจ้งเตือนแล้ว")).toBeVisible();
+    await expect(page.getByText(newEmail)).toBeVisible();
+    await expect(page.getByText("(อีเมลบัญชี Google)")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "กลับไปใช้อีเมล Google" })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText(newEmail)).toBeVisible();
+    await expect(page.getByRole("button", { name: "กลับไปใช้อีเมล Google" })).toBeVisible();
+
+    // 5. Revert back to Google email and verify persistence across reload
+    await page.getByRole("button", { name: "กลับไปใช้อีเมล Google" }).click();
+    await expect(page.getByText("กลับไปใช้อีเมล Google แล้ว")).toBeVisible();
+    await expect(page.getByText(notifUser.email)).toBeVisible();
+    await expect(page.getByText("(อีเมลบัญชี Google)")).toBeVisible();
+    await expect(page.getByRole("button", { name: "กลับไปใช้อีเมล Google" })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText(notifUser.email)).toBeVisible();
+    await expect(page.getByText("(อีเมลบัญชี Google)")).toBeVisible();
+
+    // 6. Refused address (send_failed_at) returns to address view with error after reload
+    const refusedEmail = `e2e.refused.${shortId}@example.com`;
+    await page.getByRole("button", { name: "เปลี่ยนอีเมล" }).click();
+    await page.getByLabel("อีเมลที่ต้องการรับการแจ้งเตือน").fill(refusedEmail);
+    await page.getByRole("button", { name: "ส่งรหัสยืนยัน" }).click();
+    await expect(
+      page.getByText(
+        `กำลังส่งรหัสไปที่ ${refusedEmail} ระหว่างนี้ยังส่งการแจ้งเตือนไปที่อีเมลเดิม`,
+      ),
+    ).toBeVisible();
+
+    await harness.markPendingNotificationEmailSendFailed(notifUser.id);
+    await page.reload();
+    await expect(page.getByLabel("อีเมลที่ต้องการรับการแจ้งเตือน")).toHaveValue(refusedEmail);
+    await expect(
+      page.getByText("ส่งไปที่อีเมลนี้ไม่ได้ ตรวจสอบอีเมลหรือใช้อีเมลอื่น"),
+    ).toBeVisible();
+  });
 });

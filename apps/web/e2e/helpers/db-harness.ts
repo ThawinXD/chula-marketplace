@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { BrowserContext } from "@playwright/test";
@@ -13,6 +13,7 @@ export interface LocalEnvConfig {
   policyPrivacyVersion: string;
   apiBaseUrl: string;
   internalApiToken: string;
+  emailUnsubscribeSecret: string;
 }
 
 function parseEnvFile(filePath: string): Record<string, string> {
@@ -62,6 +63,7 @@ export function loadLocalEnv(): LocalEnvConfig {
     policyPrivacyVersion: get("POLICY_PRIVACY_VERSION", "2026-12-24"),
     apiBaseUrl: get("API_BASE_URL", "http://127.0.0.1:8080/v1"),
     internalApiToken,
+    emailUnsubscribeSecret: get("EMAIL_UNSUBSCRIBE_SECRET"),
   };
 }
 
@@ -96,6 +98,7 @@ export class E2EDbHarness {
   private readonly createdItemIds = new Set<string>();
   private readonly createdAnnouncementIds = new Set<string>();
   private readonly createdTakedownIds = new Set<string>();
+  private readonly createdVerificationIds = new Set<string>();
   private readonly displacedAnnouncements: Array<{
     id: string;
     ends_at: Date;
@@ -190,6 +193,42 @@ export class E2EDbHarness {
       [userId, tokenHash, createdAt, new Date(), expiresAt],
     );
     return { rawToken, sessionId: res.rows[0]!.id };
+  }
+
+  async getPendingNotificationEmailCode(
+    userId: string,
+  ): Promise<{ verificationId: string; email: string; code: string } | null> {
+    if (!this.env.emailUnsubscribeSecret) {
+      throw new Error(
+        "EMAIL_UNSUBSCRIBE_SECRET must be set in .env to derive verification codes in E2E tests",
+      );
+    }
+    const res = await this.pool.query<{ id: string; email: string }>(
+      "SELECT id, email FROM notification_email_verifications WHERE user_id = $1",
+      [userId],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    this.createdVerificationIds.add(row.id);
+    const digest = createHmac("sha256", this.env.emailUnsubscribeSecret)
+      .update(`email-code:${row.id}`)
+      .digest();
+    const code = String(digest.readUIntBE(0, 6) % 1_000_000).padStart(6, "0");
+    return { verificationId: row.id, email: row.email, code };
+  }
+
+  async markPendingNotificationEmailSendFailed(userId: string): Promise<void> {
+    const res = await this.pool.query<{ id: string }>(
+      "SELECT id FROM notification_email_verifications WHERE user_id = $1",
+      [userId],
+    );
+    for (const row of res.rows) {
+      this.createdVerificationIds.add(row.id);
+    }
+    await this.pool.query(
+      "UPDATE notification_email_verifications SET send_failed_at = NOW() WHERE user_id = $1",
+      [userId],
+    );
   }
 
   async revokeUserSessions(userId: string): Promise<void> {
@@ -445,9 +484,18 @@ export class E2EDbHarness {
     const itemIds = Array.from(this.createdItemIds);
     const announcementIds = Array.from(this.createdAnnouncementIds);
     const takedownIds = Array.from(this.createdTakedownIds);
+    const verificationIds = Array.from(this.createdVerificationIds);
 
     // Also include any items created via UI by our test users
     if (userIds.length > 0) {
+      const userVerifications = await this.pool.query<{ id: string }>(
+        "SELECT id FROM notification_email_verifications WHERE user_id = ANY($1::uuid[])",
+        [userIds],
+      );
+      for (const row of userVerifications.rows) {
+        verificationIds.push(row.id);
+      }
+
       const userItems = await this.pool.query<{ id: string }>(
         "SELECT id FROM items WHERE seller_id = ANY($1::uuid[])",
         [userIds],
@@ -476,8 +524,16 @@ export class E2EDbHarness {
     const uniqueItemIds = Array.from(new Set(itemIds));
     const uniqueAnnouncementIds = Array.from(new Set(announcementIds));
     const uniqueTakedownIds = Array.from(new Set(takedownIds));
+    const uniqueVerificationIds = Array.from(new Set(verificationIds));
 
     await this.deleteMeiliDocuments(uniqueItemIds);
+
+    if (uniqueVerificationIds.length > 0) {
+      await this.pool.query(
+        "DELETE FROM outbox WHERE topic = 'EMAIL_ADDRESS_CODE' AND payload->>'verificationId' = ANY($1::text[])",
+        [uniqueVerificationIds],
+      );
+    }
 
     if (uniqueTakedownIds.length > 0) {
       await this.pool.query("DELETE FROM takedown_requests WHERE id = ANY($1::uuid[])", [
@@ -506,6 +562,13 @@ export class E2EDbHarness {
       await this.pool.query("DELETE FROM items WHERE id = ANY($1::uuid[])", [uniqueItemIds]);
     }
     if (userIds.length > 0) {
+      await this.pool.query(
+        "DELETE FROM notification_email_verifications WHERE user_id = ANY($1::uuid[])",
+        [userIds],
+      );
+      await this.pool.query("DELETE FROM notification_emails WHERE user_id = ANY($1::uuid[])", [
+        userIds,
+      ]);
       await this.pool.query("DELETE FROM reports WHERE reporter_id = ANY($1::uuid[])", [userIds]);
       await this.pool.query("DELETE FROM sessions WHERE user_id = ANY($1::uuid[])", [userIds]);
       await this.pool.query("DELETE FROM user_avatars WHERE user_id = ANY($1::uuid[])", [userIds]);
