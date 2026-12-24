@@ -193,6 +193,28 @@ export const EmailUnsubscribeRequestSchema = z.object({
 });
 export type EmailUnsubscribeRequest = z.infer<typeof EmailUnsubscribeRequestSchema>;
 
+export interface NotificationEmailState {
+  address: string | null;
+  pending: {
+    email: string;
+    expiresAt: string;
+    resendAvailableAt: string;
+    sendFailed: boolean;
+  } | null;
+}
+
+/** POST /me/notification-email (signed-in). */
+export const NotificationEmailRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().max(LIMITS.emailMaxChars).pipe(z.email()),
+});
+export type NotificationEmailRequest = z.infer<typeof NotificationEmailRequestSchema>;
+
+/** POST /me/notification-email/verify (signed-in). */
+export const NotificationEmailVerifySchema = z.object({
+  code: z.string().regex(/^[0-9]{6}$/),
+});
+export type NotificationEmailVerify = z.infer<typeof NotificationEmailVerifySchema>;
+
 export interface PolicyAckResponse {
   ackedPolicyVersions: { tos: string; privacy: string };
 }

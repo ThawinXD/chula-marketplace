@@ -146,6 +146,22 @@ export interface ItemTags {
   tag_id: number;
 }
 
+export interface NotificationEmails {
+  email: string;
+  user_id: string;
+  verified_at: Generated<Timestamp>;
+}
+
+export interface NotificationEmailVerifications {
+  attempts: Generated<number>;
+  created_at: Generated<Timestamp>;
+  email: string;
+  expires_at: Timestamp;
+  id: string;
+  send_failed_at: Timestamp | null;
+  user_id: string;
+}
+
 export interface Outbox {
   attempts: Generated<number>;
   created_at: Generated<Timestamp>;
@@ -274,6 +290,8 @@ export interface DB {
   item_phases: ItemPhases;
   item_tags: ItemTags;
   items: Items;
+  notification_email_verifications: NotificationEmailVerifications;
+  notification_emails: NotificationEmails;
   outbox: Outbox;
   reports: Reports;
   sales_history: SalesHistory;

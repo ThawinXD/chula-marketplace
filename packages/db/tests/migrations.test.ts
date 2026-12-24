@@ -49,7 +49,8 @@ describe('dbmate', () => {
     expect(await userTables()).toEqual(
       [
         'access_logs', 'analytics_events', 'announcements', 'categories', 'dorm_buildings', 'erasures',
-        'item_daily_views', 'item_images', 'item_tags', 'items', 'outbox', 'reports', 'sales_history', 'sessions',
+        'item_daily_views', 'item_images', 'item_tags', 'items', 'notification_email_verifications',
+        'notification_emails', 'outbox', 'reports', 'sales_history', 'sessions',
         'tags', 'takedown_requests', 'user_avatars', 'user_consents', 'users',
       ].sort(),
     );
@@ -142,6 +143,32 @@ describe('email preferences migration', () => {
       [existing],
     );
     expect(rows).toEqual([{ email_expiry_reminders: true, email_moderation_notices: true }]);
+  });
+});
+
+describe('notification email migration', () => {
+  const file = migrationFiles.find((f) => f.endsWith('_notification_email.sql'))!;
+
+  it('drops queued EMAIL_ADDRESS_CODE rows when rolled back, keeping EMAIL_WELCOME ones', async () => {
+    expect(file).toBeDefined();
+    const laterMigrations = migrationFiles.length - 1 - migrationFiles.indexOf(file);
+    await c.query(`DELETE FROM outbox`);
+    await c.query(
+      `INSERT INTO outbox (topic, payload) VALUES
+         ('EMAIL_ADDRESS_CODE', '{"verificationId": "v"}'),
+         ('EMAIL_WELCOME', '{"userId": "u"}')`,
+    );
+
+    for (let i = 0; i <= laterMigrations; i++) db.dbmate('rollback');
+    const { rows } = await c.query<{ topic: string }>(`SELECT topic FROM outbox`);
+    expect(rows.map((r) => r.topic)).toEqual(['EMAIL_WELCOME']);
+    await expect(
+      c.query(`INSERT INTO outbox (topic, payload) VALUES ('EMAIL_ADDRESS_CODE', '{}')`),
+    ).rejects.toMatchObject({ constraint: 'outbox_topic_check' });
+
+    db.dbmate('up');
+    await c.query(`INSERT INTO outbox (topic, payload) VALUES ('EMAIL_ADDRESS_CODE', '{}')`);
+    await c.query(`DELETE FROM outbox`);
   });
 });
 

@@ -63,6 +63,7 @@ export const OUTBOX_TOPICS = [
   'EMAIL_LISTING_HIDDEN',
   'EMAIL_LISTING_REMOVED',
   'EMAIL_WELCOME',
+  'EMAIL_ADDRESS_CODE',
   'ADMIN_ALERT',
 ] as const;
 export type OutboxTopic = (typeof OUTBOX_TOPICS)[number];

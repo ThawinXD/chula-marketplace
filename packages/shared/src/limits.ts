@@ -40,6 +40,10 @@ export const LIMITS = {
   searchSuggestionWordChars: { min: 2, max: 30 },
   accessLogMaxRangeDays: 31,
   viewDedupCacheMaxEntries: 100_000,
+  emailMaxChars: 254,
+  emailCodeTtlMinutes: 10,
+  emailCodeMaxAttempts: 5,
+  emailCodeResendSeconds: 60,
 } as const;
 
 export type RateLimitScope = 'global' | 'ip' | 'user' | 'ip_item';
@@ -67,6 +71,7 @@ export const RATE_LIMITS = {
   // One-click unsubscribes are posted by mail providers' servers as well as browsers, so it is per IP
   // and generous; a wrong token is refused anyway.
   unsubscribe: { points: 30, duration: 600, scope: 'ip' },
+  emailCode: { points: 5, duration: 86_400, scope: 'user' },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateBucketName = keyof typeof RATE_LIMITS;

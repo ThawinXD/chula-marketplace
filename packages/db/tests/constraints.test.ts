@@ -471,11 +471,95 @@ describe('outbox', () => {
     await enqueue('EMAIL_LISTING_HIDDEN', { itemId });
     await enqueue('EMAIL_LISTING_REMOVED', { itemId });
     await enqueue('EMAIL_WELCOME', { userId });
+    await enqueue('EMAIL_ADDRESS_CODE', { verificationId: randomUUID() });
     await enqueue('ADMIN_ALERT', { kind: 'TEST', itemId, message: 'ok' });
   });
 
   it('rejects an unknown topic (outbox_topic_check)', async () => {
     await expectPgError(enqueue('EMAIL_NEWSLETTER', { userId: randomUUID() }), CHECK_VIOLATION, 'outbox_topic_check');
     await expectPgError(enqueue('email_welcome', { userId: randomUUID() }), CHECK_VIOLATION, 'outbox_topic_check');
+  });
+});
+
+describe('notification emails', () => {
+  const addVerified = (userId: string, email = 'notify@example.com') =>
+    c.query(`INSERT INTO notification_emails (user_id, email) VALUES ($1, $2)`, [userId, email]);
+
+  const addVerification = (userId: string, email = 'pending@example.com') =>
+    insertRow(c, 'notification_email_verifications', {
+      id: randomUUID(),
+      user_id: userId,
+      email,
+      expires_at: inDays(1),
+    });
+
+  it('allows at most one pending verification per user', async () => {
+    const user = await insertUser(c);
+    await addVerification(user, 'first@example.com');
+    await expectPgError(
+      addVerification(user, 'second@example.com'),
+      UNIQUE_VIOLATION,
+      'notification_email_verifications_user_id_key',
+    );
+  });
+
+  it('enforces address length between 3 and 254 characters on both tables', async () => {
+    const user = await insertUser(c);
+    const tooLong = `${'a'.repeat(249)}@x.com`; // 255 chars
+    await expectPgError(
+      addVerified(user, tooLong),
+      CHECK_VIOLATION,
+      'notification_emails_email_check',
+    );
+    await expectPgError(
+      addVerified(user, 'ab'),
+      CHECK_VIOLATION,
+      'notification_emails_email_check',
+    );
+    await expectPgError(
+      addVerification(user, tooLong),
+      CHECK_VIOLATION,
+      'notification_email_verifications_email_check',
+    );
+    await expectPgError(
+      addVerification(user, 'ab'),
+      CHECK_VIOLATION,
+      'notification_email_verifications_email_check',
+    );
+  });
+
+  it('clears both tables for an erased user and leaves other users alone', async () => {
+    const erased = await insertUser(c);
+    const other = await insertUser(c);
+    await addVerified(erased, 'erased@example.com');
+    await addVerification(erased, 'erased-pending@example.com');
+    await addVerified(other, 'other@example.com');
+    await addVerification(other, 'other-pending@example.com');
+
+    await c.query(
+      `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+         custom_name = NULL, default_dorm_building_id = NULL, default_contact_links = NULL,
+         avatar_url = NULL, status = 'DELETED', deleted_at = NOW()
+       WHERE id = $1`,
+      [erased],
+    );
+
+    const count = async (table: string, id: string) =>
+      (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`, [id])).rows[0]!.n;
+
+    expect(await count('notification_emails', erased)).toBe(0);
+    expect(await count('notification_email_verifications', erased)).toBe(0);
+    expect(await count('notification_emails', other)).toBe(1);
+    expect(await count('notification_email_verifications', other)).toBe(1);
+  });
+
+  it('cascades both tables when the user row is deleted', async () => {
+    const user = await insertUser(c);
+    await addVerified(user);
+    await addVerification(user);
+    await c.query(`DELETE FROM users WHERE id = $1`, [user]);
+
+    expect((await c.query(`SELECT 1 FROM notification_emails WHERE user_id = $1`, [user])).rows).toEqual([]);
+    expect((await c.query(`SELECT 1 FROM notification_email_verifications WHERE user_id = $1`, [user])).rows).toEqual([]);
   });
 });

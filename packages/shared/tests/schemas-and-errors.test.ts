@@ -6,7 +6,12 @@ import {
   ERROR_CODES,
   ERROR_DEFAULT_MESSAGE,
   ERROR_HTTP_STATUS,
+  LIMITS,
+  NotificationEmailRequestSchema,
+  NotificationEmailVerifySchema,
+  OUTBOX_TOPICS,
   PublishRequestSchema,
+  RATE_LIMITS,
   TakedownCreateRequestSchema,
 } from '../src/index.ts';
 
@@ -121,5 +126,42 @@ describe('TakedownCreateRequestSchema and AdminAccessLogsQuerySchema', () => {
         to: '2026-12-01T00:00:00Z',
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('notification email contract', () => {
+  it('defines the topic, error codes, limits, and rate limit', () => {
+    expect(OUTBOX_TOPICS).toContain('EMAIL_ADDRESS_CODE');
+    expect(ERROR_HTTP_STATUS.EMAIL_CODE_INVALID).toBe(422);
+    expect(ERROR_DEFAULT_MESSAGE.EMAIL_CODE_INVALID).toBe('Verification code is incorrect');
+    expect(ERROR_HTTP_STATUS.EMAIL_CODE_EXPIRED).toBe(409);
+    expect(ERROR_DEFAULT_MESSAGE.EMAIL_CODE_EXPIRED).toBe(
+      'Verification code has expired; request a new one',
+    );
+    expect(LIMITS.emailMaxChars).toBe(254);
+    expect(LIMITS.emailCodeTtlMinutes).toBe(10);
+    expect(LIMITS.emailCodeMaxAttempts).toBe(5);
+    expect(LIMITS.emailCodeResendSeconds).toBe(60);
+    expect(RATE_LIMITS.emailCode).toEqual({ points: 5, duration: 86_400, scope: 'user' });
+  });
+
+  it('validates and normalizes notification email requests and 6-digit codes', () => {
+    expect(NotificationEmailRequestSchema.parse({ email: '  Nat.S@Gmail.COM ' })).toEqual({
+      email: 'nat.s@gmail.com',
+    });
+    for (const email of [
+      '',
+      'nat',
+      'nat@',
+      'a@b.com, c@d.com',
+      'nat@x.com\nBcc: a@b.com',
+      `${'a'.repeat(250)}@x.com`,
+    ]) {
+      expect(NotificationEmailRequestSchema.safeParse({ email }).success).toBe(false);
+    }
+    expect(NotificationEmailVerifySchema.parse({ code: '012345' })).toEqual({ code: '012345' });
+    for (const code of ['12345', '1234567', '12345a', '']) {
+      expect(NotificationEmailVerifySchema.safeParse({ code }).success).toBe(false);
+    }
   });
 });

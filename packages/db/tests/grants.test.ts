@@ -166,3 +166,32 @@ describe('sales history', () => {
     await api.query(`DELETE FROM sales_history WHERE id = $1`, [id]);
   });
 });
+
+describe('notification emails', () => {
+  it('may read, insert, update and delete in both tables', async () => {
+    const verificationId = randomUUID();
+    await api.query(
+      `INSERT INTO notification_emails (user_id, email) VALUES ($1, 'first@example.com')`,
+      [userId],
+    );
+    expect(
+      (await api.query(`SELECT email FROM notification_emails WHERE user_id = $1`, [userId])).rows,
+    ).toEqual([{ email: 'first@example.com' }]);
+    await api.query(`UPDATE notification_emails SET email = 'second@example.com' WHERE user_id = $1`, [userId]);
+    await api.query(`DELETE FROM notification_emails WHERE user_id = $1`, [userId]);
+
+    await api.query(
+      `INSERT INTO notification_email_verifications (id, user_id, email, expires_at)
+       VALUES ($1, $2, 'pending@example.com', NOW() + INTERVAL '10 minutes')`,
+      [verificationId, userId],
+    );
+    expect(
+      (await api.query(`SELECT email FROM notification_email_verifications WHERE id = $1`, [verificationId])).rows,
+    ).toEqual([{ email: 'pending@example.com' }]);
+    await api.query(
+      `UPDATE notification_email_verifications SET attempts = 1 WHERE id = $1`,
+      [verificationId],
+    );
+    await api.query(`DELETE FROM notification_email_verifications WHERE id = $1`, [verificationId]);
+  });
+});
