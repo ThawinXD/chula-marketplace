@@ -175,4 +175,47 @@ describe("NotificationList", () => {
     fireEvent.click(screen.getByRole("button", { name: "ลองใหม่" }));
     expect(refreshMock).toHaveBeenCalledTimes(1);
   });
+
+  it("drops the frame when framed is false", async () => {
+    const { rerender } = render(
+      <NotificationList notifications={[item({ read: true })]} nowIso={NOW_ISO} />,
+    );
+    const framedClass = screen.getByRole("list").className;
+    expect(framedClass).toContain("rounded-[16px]");
+    expect(framedClass).toContain("border-border bg-surface");
+
+    rerender(
+      <NotificationList
+        notifications={[item({ read: true })]}
+        nowIso={NOW_ISO}
+        framed={false}
+      />,
+    );
+    const unframedClass = screen.getByRole("list").className;
+    expect(unframedClass).not.toContain("rounded-[16px]");
+    expect(unframedClass).not.toContain("border-border bg-surface");
+  });
+
+  it("calls onNavigate when a notice is clicked", () => {
+    const onNavigate = vi.fn();
+    render(
+      <NotificationList
+        notifications={[item({ read: true })]}
+        nowIso={NOW_ISO}
+        onNavigate={onNavigate}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("link"));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onRetry instead of refreshing when given", () => {
+    const onRetry = vi.fn();
+    render(<NotificationListError onRetry={onRetry} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "ลองใหม่" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
 });

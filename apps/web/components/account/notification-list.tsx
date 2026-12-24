@@ -23,9 +23,13 @@ const ICON_STYLE: Readonly<
 export function NotificationList({
   notifications,
   nowIso,
+  framed = true,
+  onNavigate,
 }: {
   notifications: NotificationItem[];
   nowIso: string;
+  framed?: boolean;
+  onNavigate?: () => void;
 }) {
   const markedRef = useRef<Set<string>>(new Set());
 
@@ -55,7 +59,12 @@ export function NotificationList({
 
   if (notifications.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2.5 pt-10 pb-6 text-center">
+      <div
+        className={[
+          "flex flex-col items-center gap-2.5 text-center",
+          framed ? "pt-10 pb-6" : "px-5 py-8",
+        ].join(" ")}
+      >
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-soft text-primary">
           <Bell className="h-[30px] w-[30px]" aria-hidden="true" />
         </div>
@@ -72,7 +81,13 @@ export function NotificationList({
   const now = new Date(nowIso);
 
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-[16px] border border-border bg-surface">
+    <ul
+      className={
+        framed
+          ? "divide-y divide-border overflow-hidden rounded-[16px] border border-border bg-surface"
+          : "divide-y divide-border"
+      }
+    >
       {notifications.map((n) => {
         const copy = notificationCopy(n);
         const { className, Icon } = ICON_STYLE[n.kind];
@@ -80,6 +95,7 @@ export function NotificationList({
           <li key={n.id}>
             <Link
               href={copy.href}
+              onClick={onNavigate}
               className="flex items-start gap-3 bg-surface px-4 py-3.5 transition-colors hover:bg-surface-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-5 md:py-4"
             >
               <div
@@ -133,11 +149,16 @@ export function NotificationList({
   );
 }
 
-export function NotificationListError() {
+export function NotificationListError({ onRetry }: { onRetry?: () => void } = {}) {
   const router = useRouter();
 
   return (
-    <div className="flex flex-col items-center gap-2.5 pt-10 pb-6 text-center">
+    <div
+      className={[
+        "flex flex-col items-center gap-2.5 text-center",
+        onRetry ? "px-5 py-8" : "pt-10 pb-6",
+      ].join(" ")}
+    >
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-warning-soft text-warning">
         <AlertTriangle className="h-[30px] w-[30px]" aria-hidden="true" />
       </div>
@@ -149,7 +170,7 @@ export function NotificationListError() {
         type="button"
         variant="secondary"
         size="sm"
-        onClick={() => router.refresh()}
+        onClick={() => (onRetry ? onRetry() : router.refresh())}
         className="mt-1"
       >
         ลองใหม่
