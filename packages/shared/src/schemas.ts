@@ -147,6 +147,7 @@ export interface MeResponse {
   dataExport: DataExportAllowance;
   emailPreferences: EmailPreferences;
   notificationEmail: NotificationEmailState;
+  unreadNotifications: number;
   needsPolicyAck: boolean;
   ackedPolicyVersions: AckedPolicyVersions;
 }

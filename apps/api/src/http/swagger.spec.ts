@@ -20,6 +20,7 @@ import { ItemsService } from '../services/items.service.ts';
 import { MetaService } from '../services/meta.service.ts';
 import { ModerationService } from '../services/moderation.service.ts';
 import { NotificationEmailService } from '../services/notification-email.service.ts';
+import { NotificationsService } from '../services/notifications.service.ts';
 import { ProfileService } from '../services/profile.service.ts';
 import { ReportsService } from '../services/reports.service.ts';
 import { SearchService } from '../services/search.service.ts';
@@ -37,6 +38,7 @@ async function createMinimalApp(enableSwagger: boolean): Promise<NestFastifyAppl
       MetaService,
       ModerationService,
       NotificationEmailService,
+      NotificationsService,
       AnnouncementsService,
       AuthService,
       ContactService,
@@ -141,6 +143,10 @@ describe('Swagger / OpenAPI', () => {
       expect(spec.paths['/v1/me/notification-email']?.delete).toBeDefined();
       expect(
         spec.paths['/v1/me/notification-email/verify']?.post?.requestBody?.content?.['application/json']?.schema,
+      ).toBeDefined();
+      expect(spec.paths['/v1/me/notifications']?.get).toBeDefined();
+      expect(
+        spec.paths['/v1/me/notifications/read']?.post?.requestBody?.content?.['application/json']?.schema,
       ).toBeDefined();
       expect(
         spec.paths['/v1/email/unsubscribe']?.post?.requestBody?.content?.['application/json']?.schema,

@@ -13,6 +13,7 @@ import { JobsService } from './jobs.service.ts';
 import { MetaService } from './meta.service.ts';
 import { ModerationService } from './moderation.service.ts';
 import { NotificationEmailService } from './notification-email.service.ts';
+import { NotificationsService } from './notifications.service.ts';
 import { OutboxService } from './outbox.service.ts';
 import { ProfileService } from './profile.service.ts';
 import { PurgeService } from './purge.service.ts';
@@ -36,6 +37,7 @@ const SERVICES = [
   MetaService,
   ModerationService,
   NotificationEmailService,
+  NotificationsService,
   OutboxService,
   ProfileService,
   PurgeService,

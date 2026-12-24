@@ -8,6 +8,7 @@ import type { GoogleAuthAdapter } from '../data/adapters/google-auth.adapter.ts'
 import type { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import type { ConsentsRepository } from '../data/repositories/consents.repository.ts';
 import type { ItemsRepository } from '../data/repositories/items.repository.ts';
+import type { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import type { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import type { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import type { UsersRepository } from '../data/repositories/users.repository.ts';
@@ -21,6 +22,7 @@ function makeAuthHarness(opts: {
   /** Whether the upsert inserted the row; defaults to "no row existed before". */
   created?: boolean;
   status?: 'ACTIVE' | 'BANNED';
+  unreadNotifications?: number;
 }) {
   const tx = { kind: 'tx' };
   const db = {
@@ -111,6 +113,7 @@ function makeAuthHarness(opts: {
     outboxRepo,
     limiters,
     { getState: vi.fn(async () => ({ address: null, pending: null })) } as unknown as NotificationEmailService,
+    { countUnreadForSeller: vi.fn(async () => opts.unreadNotifications ?? 0) } as unknown as NotificationsRepository,
   );
 
   const ctx: RequestContext = {
@@ -243,6 +246,7 @@ describe('AuthService.getMe', () => {
       isChulaVerified: true,
     });
     expect(me.quota).toEqual({ live: 2, max: 5 });
+    expect(me.unreadNotifications).toBe(0);
     expect(me.needsPolicyAck).toBe(false);
   });
 

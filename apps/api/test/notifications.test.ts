@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { insertItem, startDatabase, type TestDatabase } from '@chula-marketplace/db/testing';
-import type { NotificationKind } from '@chula-marketplace/shared';
+import { LIMITS, type NotificationItem, type NotificationKind } from '@chula-marketplace/shared';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import type pg from 'pg';
@@ -67,7 +67,7 @@ const headers = (extra: Record<string, string> = {}) => ({
 
 async function signIn(
   sub: string,
-  opts: { role?: 'USER' | 'ADMIN' } = {},
+  opts: { role?: 'USER' | 'ADMIN'; ack?: boolean } = {},
 ): Promise<{ userId: string; token: string }> {
   const ip = nextIp();
   const login = await app.inject({
@@ -95,12 +95,14 @@ async function signIn(
     await owner.query(`UPDATE users SET role = 'ADMIN' WHERE id = $1`, [user.id]);
   }
 
-  const ack = await app.inject({
-    method: 'POST',
-    url: '/v1/me/policy-acks',
-    headers: headers({ authorization: `Session ${sessionToken}`, 'x-client-ip': ip }),
-  });
-  expect(ack.statusCode).toBe(200);
+  if (opts.ack !== false) {
+    const ack = await app.inject({
+      method: 'POST',
+      url: '/v1/me/policy-acks',
+      headers: headers({ authorization: `Session ${sessionToken}`, 'x-client-ip': ip }),
+    });
+    expect(ack.statusCode).toBe(200);
+  }
   return { userId: user.id, token: sessionToken };
 }
 
@@ -482,5 +484,322 @@ describe('recording listing notifications', () => {
         readAt: olderRead.toISOString(),
       },
     ]);
+  });
+});
+
+describe('reading and marking notifications', () => {
+  async function insertManyNotices(
+    itemId: string,
+    count: number,
+    options: { startMs?: number; kind?: NotificationKind } = {},
+  ): Promise<string[]> {
+    const startMs = options.startMs ?? Date.parse('2026-12-01T00:00:00.000Z');
+    const kind = options.kind ?? 'LISTING_EXPIRED';
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const id = randomUUID();
+      ids.push(id);
+      await owner.query(
+        `INSERT INTO notifications (id, item_id, kind, created_at) VALUES ($1, $2, $3, $4)`,
+        [id, itemId, kind, new Date(startMs + i * 1000)],
+      );
+    }
+    return ids;
+  }
+
+  it('lists the newest 50 of the seller’s own notices, newest first', async () => {
+    const seller = await signIn('read-list-seller');
+    const other = await signIn('read-list-other');
+    const sellerItem = await insertItem(owner, seller.userId, { title: 'โคมไฟตั้งโต๊ะ' });
+    const otherItem = await insertItem(owner, other.userId, { title: 'ของคนอื่น' });
+
+    const createdIds = await insertManyNotices(sellerItem, 55);
+    const otherNoticeId = randomUUID();
+    await owner.query(
+      `INSERT INTO notifications (id, item_id, kind, created_at)
+       VALUES ($1, $2, 'LISTING_HIDDEN', NOW() + INTERVAL '1 hour')`,
+      [otherNoticeId, otherItem],
+    );
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { notifications: NotificationItem[]; unread: number };
+    expect(body.unread).toBe(50);
+    expect(body.notifications.map((n) => n.id)).toEqual(createdIds.slice(5).reverse());
+    expect(body.notifications.some((n) => n.id === otherNoticeId)).toBe(false);
+    expect(body.notifications[0]).toMatchObject({
+      kind: 'LISTING_EXPIRED',
+      itemId: sellerItem,
+      itemTitle: 'โคมไฟตั้งโต๊ะ',
+      read: false,
+    });
+  });
+
+  it('marks only the IDs sent, so a notice that arrived later stays unread', async () => {
+    const seller = await signIn('read-partial-seller');
+    const itemId = await insertItem(owner, seller.userId);
+    const [firstId, secondId] = await insertManyNotices(itemId, 2);
+
+    const initial = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(initial.statusCode).toBe(200);
+    const shownIds = (initial.json().notifications as NotificationItem[]).map((n) => n.id);
+    expect(shownIds).toEqual([secondId, firstId]);
+
+    const lateId = randomUUID();
+    await owner.query(
+      `INSERT INTO notifications (id, item_id, kind, created_at)
+       VALUES ($1, $2, 'LISTING_RESTORED', NOW() + INTERVAL '1 minute')`,
+      [lateId, itemId],
+    );
+
+    const markRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { ids: shownIds },
+    });
+    expect(markRes.statusCode).toBe(200);
+    expect(markRes.json()).toEqual({ unread: 1 });
+
+    const after = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    const byId = new Map(
+      (after.json().notifications as NotificationItem[]).map((n) => [n.id, n.read]),
+    );
+    expect(byId.get(firstId!)).toBe(true);
+    expect(byId.get(secondId!)).toBe(true);
+    expect(byId.get(lateId)).toBe(false);
+  });
+
+  it('ignores IDs that belong to another seller, and answers 200', async () => {
+    const seller = await signIn('read-foreign-seller');
+    const other = await signIn('read-foreign-other');
+    const otherItem = await insertItem(owner, other.userId);
+    const otherNoticeId = randomUUID();
+    await owner.query(
+      `INSERT INTO notifications (id, item_id, kind) VALUES ($1, $2, 'LISTING_HIDDEN')`,
+      [otherNoticeId, otherItem],
+    );
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { ids: [otherNoticeId] },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ unread: 0 });
+
+    const row = await owner.query<{ read_at: Date | null }>(
+      `SELECT read_at FROM notifications WHERE id = $1`,
+      [otherNoticeId],
+    );
+    expect(row.rows[0]!.read_at).toBeNull();
+  });
+
+  it('keeps the first read time when a notice is marked twice', async () => {
+    const seller = await signIn('read-twice-seller');
+    const itemId = await insertItem(owner, seller.userId);
+    const [noticeId] = await insertManyNotices(itemId, 1);
+    const firstRead = new Date('2026-12-01T00:00:00.000Z');
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { ids: [noticeId] },
+    });
+    expect(first.statusCode).toBe(200);
+
+    await owner.query(`UPDATE notifications SET read_at = $2 WHERE id = $1`, [noticeId, firstRead]);
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { ids: [noticeId] },
+    });
+    expect(second.statusCode).toBe(200);
+
+    const row = await owner.query<{ read_at: Date }>(
+      `SELECT read_at FROM notifications WHERE id = $1`,
+      [noticeId],
+    );
+    expect(row.rows[0]!.read_at.toISOString()).toBe(firstRead.toISOString());
+  });
+
+  it('counts unread among the newest 50 only', async () => {
+    const seller = await signIn('read-cap-seller');
+    const itemId = await insertItem(owner, seller.userId);
+    await insertManyNotices(itemId, 60);
+
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(listRes.statusCode).toBe(200);
+    const listedIds = (listRes.json().notifications as NotificationItem[]).map((n) => n.id);
+    expect(listedIds).toHaveLength(50);
+
+    const markRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { ids: listedIds },
+    });
+    expect(markRes.statusCode).toBe(200);
+    expect(markRes.json()).toEqual({ unread: 0 });
+
+    const meRes = await app.inject({
+      method: 'GET',
+      url: '/v1/me',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json().unreadNotifications).toBe(0);
+  });
+
+  it('returns renewUntil only while the listing can still be renewed', async () => {
+    const seller = await signIn('read-renew-seller');
+    const expiresAt = new Date(Date.now() - 12 * 3_600_000);
+    const itemId = await insertItem(owner, seller.userId, { expires_at: expiresAt });
+    await insertManyNotices(itemId, 1, { kind: 'LISTING_EXPIRED' });
+
+    const graceRes = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(graceRes.statusCode).toBe(200);
+    const graceNotice = graceRes.json().notifications[0] as NotificationItem;
+    expect(graceNotice.itemPhase).toBe('GRACE');
+    expect(graceNotice.renewUntil).toBe(
+      new Date(expiresAt.getTime() + LIMITS.graceHours * 3_600_000).toISOString(),
+    );
+
+    await owner.query(`UPDATE items SET expires_at = NOW() + INTERVAL '14 days' WHERE id = $1`, [
+      itemId,
+    ]);
+
+    const liveRes = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(liveRes.statusCode).toBe(200);
+    const liveNotice = liveRes.json().notifications[0] as NotificationItem;
+    expect(liveNotice.itemPhase).toBe('LIVE');
+    expect(liveNotice.renewUntil).toBeNull();
+  });
+
+  it('returns removalReason only for LISTING_REMOVED', async () => {
+    const seller = await signIn('read-reason-seller');
+    const itemId = await insertItem(owner, seller.userId, {
+      status: 'REMOVED_BY_ADMIN',
+      removal_reason: 'SPAM',
+      ended_at: new Date(),
+      contact_links: null,
+    });
+    await owner.query(
+      `INSERT INTO notifications (item_id, kind, created_at)
+       VALUES ($1, 'LISTING_HIDDEN', NOW() - INTERVAL '1 hour'),
+              ($1, 'LISTING_REMOVED', NOW())`,
+      [itemId],
+    );
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(res.statusCode).toBe(200);
+    const notices = res.json().notifications as NotificationItem[];
+    expect(notices.find((n) => n.kind === 'LISTING_REMOVED')?.removalReason).toBe('SPAM');
+    expect(notices.find((n) => n.kind === 'LISTING_HIDDEN')?.removalReason).toBeNull();
+  });
+
+  it('works before the user acknowledges a new policy version', async () => {
+    const seller = await signIn('read-unacked-seller', { ack: false });
+    const itemId = await insertItem(owner, seller.userId);
+    const [noticeId] = await insertManyNotices(itemId, 1);
+
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().unread).toBe(1);
+
+    const markRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { ids: [noticeId] },
+    });
+    expect(markRes.statusCode).toBe(200);
+    expect(markRes.json()).toEqual({ unread: 0 });
+  });
+
+  it('returns the unread count from GET /me', async () => {
+    const seller = await signIn('read-me-count-seller');
+    const itemId = await insertItem(owner, seller.userId);
+    const [unread1, unread2, readOne] = await insertManyNotices(itemId, 3);
+    await owner.query(`UPDATE notifications SET read_at = NOW() WHERE id = $1`, [readOne]);
+
+    const before = await app.inject({
+      method: 'GET',
+      url: '/v1/me',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(before.statusCode).toBe(200);
+    expect(before.json().unreadNotifications).toBe(2);
+
+    const markRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+      payload: { ids: [unread1] },
+    });
+    expect(markRes.statusCode).toBe(200);
+    expect(markRes.json()).toEqual({ unread: 1 });
+
+    const after = await app.inject({
+      method: 'GET',
+      url: '/v1/me',
+      headers: headers({ authorization: `Session ${seller.token}` }),
+    });
+    expect(after.statusCode).toBe(200);
+    expect(after.json().unreadNotifications).toBe(1);
+    expect(unread2).toBeTruthy();
+  });
+
+  it('answers 401 without a session', async () => {
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/v1/me/notifications',
+      headers: headers(),
+    });
+    expect(listRes.statusCode).toBe(401);
+
+    const markRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/notifications/read',
+      headers: headers(),
+      payload: { ids: [randomUUID()] },
+    });
+    expect(markRes.statusCode).toBe(401);
   });
 });

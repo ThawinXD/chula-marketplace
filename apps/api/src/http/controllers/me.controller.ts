@@ -3,6 +3,7 @@ import {
   DeleteAccountRequestSchema,
   EmailPreferencesPatchSchema,
   IdParamsSchema,
+  MarkNotificationsReadRequestSchema,
   NotificationEmailRequestSchema,
   NotificationEmailVerifySchema,
   ProfileUpdateRequestSchema,
@@ -14,11 +15,14 @@ import {
   type EmailPreferences,
   type EmailPreferencesPatch,
   type IdParams,
+  type MarkNotificationsReadRequest,
+  type MarkNotificationsReadResponse,
   type MeResponse,
   type MySalesResponse,
   type NotificationEmailRequest,
   type NotificationEmailState,
   type NotificationEmailVerify,
+  type NotificationsResponse,
   type PolicyAckResponse,
   type ProfileMutationResponse,
   type ProfileUpdateRequest,
@@ -50,6 +54,7 @@ import { ErasureService } from '../../services/erasure.service.ts';
 import { ExportService } from '../../services/export.service.ts';
 import { ItemsService } from '../../services/items.service.ts';
 import { NotificationEmailService } from '../../services/notification-email.service.ts';
+import { NotificationsService } from '../../services/notifications.service.ts';
 import { ProfileService } from '../../services/profile.service.ts';
 import { Auth, Ctx, PolicyExempt, RateBucket } from '../decorators.ts';
 import { ApiZodQuery, zodOpenApi } from '../swagger.ts';
@@ -67,6 +72,7 @@ export class MeController {
     private readonly erasureService: ErasureService,
     private readonly emailPreferencesService: EmailPreferencesService,
     private readonly notificationEmailService: NotificationEmailService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   @Get()
@@ -134,6 +140,27 @@ export class MeController {
   @ApiOperation({ summary: 'Remove the custom notification email and switch back to the Google address' })
   removeNotificationEmail(@Ctx() ctx: RequestContext): Promise<NotificationEmailState> {
     return this.notificationEmailService.remove(ctx);
+  }
+
+  @Get('notifications')
+  @Auth('user')
+  @PolicyExempt()
+  @ApiOperation({ summary: 'List the newest notifications for the signed-in seller' })
+  listNotifications(@Ctx() ctx: RequestContext): Promise<NotificationsResponse> {
+    return this.notificationsService.list(ctx);
+  }
+
+  @Post('notifications/read')
+  @HttpCode(200)
+  @Auth('user')
+  @PolicyExempt()
+  @ApiOperation({ summary: 'Mark listed notifications as read for the signed-in seller' })
+  @ApiBody({ schema: zodOpenApi(MarkNotificationsReadRequestSchema) })
+  markNotificationsRead(
+    @Ctx() ctx: RequestContext,
+    @Body(zod(MarkNotificationsReadRequestSchema)) body: MarkNotificationsReadRequest,
+  ): Promise<MarkNotificationsReadResponse> {
+    return this.notificationsService.markRead(ctx, body);
   }
 
   @Put('avatar')

@@ -22,6 +22,7 @@ import { GoogleAuthAdapter } from '../data/adapters/google-auth.adapter.ts';
 import { AccessLogsRepository } from '../data/repositories/access-logs.repository.ts';
 import { ConsentsRepository } from '../data/repositories/consents.repository.ts';
 import { ItemsRepository } from '../data/repositories/items.repository.ts';
+import { NotificationsRepository } from '../data/repositories/notifications.repository.ts';
 import { OutboxRepository } from '../data/repositories/outbox.repository.ts';
 import { SessionsRepository } from '../data/repositories/sessions.repository.ts';
 import { UsersRepository } from '../data/repositories/users.repository.ts';
@@ -67,6 +68,7 @@ export class AuthService {
     private readonly outboxRepo: OutboxRepository,
     @Inject(LIMITERS) private readonly limiters: Limiters,
     private readonly notificationEmailService: NotificationEmailService,
+    private readonly notificationsRepo: NotificationsRepository,
   ) {}
 
   /**
@@ -233,14 +235,21 @@ export class AuthService {
 
   async getMe(ctx: RequestContext): Promise<MeResponse> {
     const userId = ctx.actor!.userId;
-    const [profileRow, liveCount, ackedPolicyVersions, dataExport, notificationEmail] =
-      await Promise.all([
-        this.usersRepo.getProfile(this.db, userId),
-        this.itemsRepo.countLiveBySeller(this.db, userId),
-        this.consentsRepo.findLatestPolicyVersions(this.db, userId),
-        this.dataExportAllowance(userId),
-        this.notificationEmailService.getState(userId),
-      ]);
+    const [
+      profileRow,
+      liveCount,
+      ackedPolicyVersions,
+      dataExport,
+      notificationEmail,
+      unreadNotifications,
+    ] = await Promise.all([
+      this.usersRepo.getProfile(this.db, userId),
+      this.itemsRepo.countLiveBySeller(this.db, userId),
+      this.consentsRepo.findLatestPolicyVersions(this.db, userId),
+      this.dataExportAllowance(userId),
+      this.notificationEmailService.getState(userId),
+      this.notificationsRepo.countUnreadForSeller(this.db, userId, LIMITS.notificationsShown),
+    ]);
 
     if (!profileRow) {
       throw new AppError('UNAUTHENTICATED');
@@ -274,6 +283,7 @@ export class AuthService {
         moderationNotices: profileRow.emailModerationNotices,
       },
       notificationEmail,
+      unreadNotifications,
       needsPolicyAck,
       ackedPolicyVersions,
     };
