@@ -354,21 +354,27 @@ test.describe("03 — Profile edit + avatar crop, PDPA export, re-auth & account
     await harness.authenticateContext(context, rawToken);
 
     await page.goto("/");
-    const unreadBell = page
-      .locator("header")
-      .getByRole("link", { name: "การแจ้งเตือน ยังไม่ได้อ่าน 1 รายการ" });
+    const header = page.locator("header");
+    const unreadBell = header.getByRole("button", { name: "การแจ้งเตือน ยังไม่ได้อ่าน 1 รายการ" });
     await expect(unreadBell).toBeVisible();
     await expect(unreadBell).toContainText("1");
 
     await unreadBell.click();
-    await expect(page).toHaveURL(/\/me\/notifications$/);
-    await expect(page.getByText("ประกาศหมดอายุแล้ว")).toBeVisible();
-    await expect(page.getByText(listing.title)).toBeVisible();
-
-    await page.locator("header").getByRole("link", { name: /ตลาดหอ/ }).click();
     await expect(page).toHaveURL(/\/$/);
-    const clearedBell = page.locator("header").getByRole("link", { name: "การแจ้งเตือน", exact: true });
+    await expect(header.getByText("ประกาศหมดอายุแล้ว")).toBeVisible();
+    await expect(header.getByText(listing.title)).toBeVisible();
+
+    const clearedBell = header.getByRole("button", { name: "การแจ้งเตือน", exact: true });
     await expect(clearedBell).toBeVisible();
     await expect(clearedBell).not.toContainText("1");
+
+    await page.keyboard.press("Escape");
+    await expect(header.getByRole("link", { name: "ดูทั้งหมด" })).toHaveCount(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileBell = header.getByRole("link", { name: "การแจ้งเตือน", exact: true });
+    await expect(mobileBell).toBeVisible();
+    await mobileBell.click();
+    await expect(page).toHaveURL(/\/me\/notifications$/);
   });
 });
