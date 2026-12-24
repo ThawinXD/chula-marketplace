@@ -16,7 +16,7 @@ const RECIPIENT = 'seller.private@student.chula.ac.th';
 const GRACE_ENDS = new Date('2026-12-08T11:00:00Z');
 const SELLER_ID = '0b9a3c55-0000-4000-8000-0000000000bb';
 const SECRET = 's'.repeat(64);
-const SETTINGS_URL = 'https://market.example.test/me/notifications';
+const SETTINGS_URL = 'https://market.example.test/me/notifications?tab=email';
 
 const expiry: EmailMessage = {
   kind: 'EXPIRY_REMINDER',
@@ -322,7 +322,7 @@ describe('email templates', () => {
       const unsubscribe = buildUnsubscribeUrls(WEB, SECRET, welcome.userId, 'expiry');
       const { html, text } = renderEmail(welcome, { webBaseUrl: WEB, unsubscribe });
       expect(hrefsOf(html).at(-1)).toBe(SETTINGS_URL);
-      expect(html).toContain('</a> ตั้งค่าอีเมลได้ที่ <a href="https://market.example.test/me/notifications"');
+      expect(html).toContain('</a> ตั้งค่าอีเมลได้ที่ <a href="https://market.example.test/me/notifications?tab=email"');
       expect(text).toContain(`ตั้งค่าอีเมลได้ที่ บัญชี › การแจ้งเตือน: ${SETTINGS_URL}`);
       for (const body of [html, text]) {
         expect(body).not.toContain('หยุดรับอีเมลประเภทนี้');

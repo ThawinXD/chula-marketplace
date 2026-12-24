@@ -37,15 +37,15 @@ describe("NotificationsClient", () => {
   const moderationSwitch = () => screen.getByRole("switch", { name: "อีเมลแจ้งผลการตรวจสอบประกาศ" });
   const AMBER_NOTE = /ถ้าปิดไว้ คุณจะไม่รู้ทางอีเมล/;
 
-  it("renders the page title, intro, both switches from me.emailPreferences with descriptions, and the footer", () => {
+  it("renders the intro, in-site note, both switches from me.emailPreferences with descriptions, and the footer", () => {
     render(
       <NotificationsClient
         me={meFixture({ emailPreferences: { expiryReminders: false, moderationNotices: true } })}
         meta={metaFixture()}
       />,
     );
-    expect(screen.getByRole("heading", { level: 1, name: "การแจ้งเตือน" })).toBeTruthy();
     expect(screen.getByText("เลือกอีเมลที่ใช้รับการแจ้งเตือน และเรื่องที่อยากให้ส่ง")).toBeTruthy();
+    expect(screen.getByText("การปิดอีเมลไม่มีผลกับการแจ้งเตือนในเว็บ")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "การแจ้งเตือนทางอีเมล" })).toBeTruthy();
     expect(screen.getByText("ส่งไปที่")).toBeTruthy();
     expect(screen.getByRole("button", { name: "เปลี่ยนอีเมล" })).toBeTruthy();
@@ -126,7 +126,7 @@ describe("NotificationsClient", () => {
     );
   });
 
-  it("redirects to login with next=/me/notifications when unauthenticated", async () => {
+  it("redirects to login with next=/me/notifications?tab=email when unauthenticated", async () => {
     updateEmailPreferencesActionMock.mockResolvedValue({ ok: false, code: "UNAUTHENTICATED" });
     render(<NotificationsClient me={meFixture()} meta={metaFixture()} />);
 
@@ -134,6 +134,6 @@ describe("NotificationsClient", () => {
       fireEvent.click(expirySwitch());
     });
 
-    expect(pushMock).toHaveBeenCalledWith("/login?next=/me/notifications");
+    expect(pushMock).toHaveBeenCalledWith("/login?next=%2Fme%2Fnotifications%3Ftab%3Demail");
   });
 });

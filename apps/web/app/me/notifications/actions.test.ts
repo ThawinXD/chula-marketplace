@@ -9,6 +9,7 @@ const { cookieMap, deletedCookies, apiMock } = vi.hoisted(() => ({
     postNotificationEmail: vi.fn(),
     postNotificationEmailVerify: vi.fn(),
     deleteNotificationEmail: vi.fn(),
+    postMarkNotificationsRead: vi.fn(),
     isApiError: (
       err: unknown,
     ): err is {
@@ -40,6 +41,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/api-client", () => apiMock);
 
 import {
+  markNotificationsReadAction,
   removeNotificationEmailAction,
   requestNotificationEmailAction,
   updateEmailPreferencesAction,
@@ -236,5 +238,49 @@ describe("notification email actions", () => {
       ok: false,
       code: "OFFLINE",
     });
+  });
+});
+
+describe("markNotificationsReadAction", () => {
+  const validId = "11111111-1111-4111-8111-111111111111";
+  const clientCtx = { ip: "127.0.0.1", ua: "Vitest", country: "TH" };
+
+  beforeEach(() => {
+    cookieMap.clear();
+    deletedCookies.length = 0;
+    apiMock.postMarkNotificationsRead.mockReset();
+  });
+
+  it("rejects empty or invalid IDs without calling the API", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "sess-1");
+    expect(await markNotificationsReadAction([])).toEqual({ ok: false });
+    expect(await markNotificationsReadAction(["not-a-uuid"])).toEqual({ ok: false });
+    expect(apiMock.postMarkNotificationsRead).not.toHaveBeenCalled();
+  });
+
+  it("sends valid IDs with the session and returns the updated unread count", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "sess-1");
+    apiMock.postMarkNotificationsRead.mockResolvedValueOnce({ unread: 2 });
+
+    expect(await markNotificationsReadAction([validId])).toEqual({ ok: true, unread: 2 });
+    expect(apiMock.postMarkNotificationsRead).toHaveBeenCalledWith(
+      "sess-1",
+      { ids: [validId] },
+      clientCtx,
+    );
+  });
+
+  it("clears cookies on 401 and returns { ok: false } on errors", async () => {
+    cookieMap.set(SESSION_COOKIE_NAME, "sess-1");
+    apiMock.postMarkNotificationsRead.mockRejectedValueOnce({
+      status: 401,
+      code: "UNAUTHENTICATED",
+      isOffline: false,
+    });
+    expect(await markNotificationsReadAction([validId])).toEqual({ ok: false });
+    expect(deletedCookies).toContain(SESSION_COOKIE_NAME);
+
+    apiMock.postMarkNotificationsRead.mockRejectedValueOnce(new Error("offline"));
+    expect(await markNotificationsReadAction([validId])).toEqual({ ok: false });
   });
 });

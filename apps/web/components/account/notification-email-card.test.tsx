@@ -373,7 +373,7 @@ describe("NotificationEmailCard", () => {
       fireEvent.click(screen.getByRole("button", { name: "ส่งรหัสยืนยัน" }));
     });
     expect(clearHeaderProfileMock).toHaveBeenCalledTimes(1);
-    expect(pushMock).toHaveBeenCalledWith("/login?next=/me/notifications");
+    expect(pushMock).toHaveBeenCalledWith("/login?next=%2Fme%2Fnotifications%3Ftab%3Demail");
     unmount();
 
     // 2. Verify

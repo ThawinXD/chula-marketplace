@@ -131,6 +131,7 @@ export interface AccountShellProps {
   children: ReactNode;
   appBarTitle?: string;
   appBarBackHref?: string;
+  appBarBorderless?: boolean;
   mobileTopTitle?: string;
   hideMobileHeader?: boolean;
   showBottomNav?: boolean;
@@ -142,6 +143,7 @@ export function AccountShell({
   children,
   appBarTitle,
   appBarBackHref = "/me",
+  appBarBorderless = false,
   mobileTopTitle,
   hideMobileHeader = true,
   showBottomNav = false,
@@ -153,7 +155,9 @@ export function AccountShell({
       showBottomNav={showBottomNav}
       mobileFlush={mobileFlush}
     >
-      {appBarTitle ? <AppBar title={appBarTitle} backHref={appBarBackHref} /> : null}
+      {appBarTitle ? (
+        <AppBar title={appBarTitle} backHref={appBarBackHref} borderless={appBarBorderless} />
+      ) : null}
       {!appBarTitle && mobileTopTitle ? (
         <div className="sticky top-0 z-30 bg-surface pt-[env(safe-area-inset-top)] md:hidden">
           <div className="flex h-[54px] items-center px-4">

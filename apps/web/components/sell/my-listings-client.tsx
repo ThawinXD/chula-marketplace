@@ -18,7 +18,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { ListingImage } from "@/components/ui/listing-image";
 import { useToast } from "@/components/ui/toast";
-import { myListingsErrorCopy, PHASE_LABELS, REMOVAL_REASON_LABELS } from "@/lib/copy/errors";
+import { myListingsErrorCopy, PHASE_LABELS, removalReasonLabel } from "@/lib/copy/errors";
 import { formatPriceThb, formatThaiDate, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
 import { clearHeaderProfile } from "@/lib/header-profile";
 import { runSafeAction } from "@/lib/safe-action";
@@ -131,8 +131,7 @@ function endedAgoThai(iso: string, now: Date): string {
 
 function removalReasonThai(item: SellerItem): string | null {
   if (!item.removalReason) return null;
-  const label = REMOVAL_REASON_LABELS[item.removalReason].replace(/^ถูกลบโดยผู้ดูแล:\s*/, "");
-  return `เหตุผล: ${label}`;
+  return `เหตุผล: ${removalReasonLabel(item.removalReason)}`;
 }
 
 function closedBadge(item: SellerItem): { tone: BadgeTone; label: string } {

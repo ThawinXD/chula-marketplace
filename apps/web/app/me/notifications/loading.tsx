@@ -3,12 +3,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function NotificationsSkeleton() {
   return (
-    <div className="flex w-full max-w-[560px] flex-col gap-3 md:gap-5">
-      <div>
-        <Skeleton className="hidden h-9 w-40 md:block" />
-        <Skeleton className="h-5 w-64 md:mt-1" />
-      </div>
-      <Skeleton className="h-56 w-full rounded-[16px]" />
+    <div className="flex w-full flex-col gap-4 md:gap-5">
+      <Skeleton className="hidden h-9 w-40 md:block" />
+      <Skeleton className="h-[45px] -mx-4 -mt-4 rounded-none md:mx-0 md:mt-0 md:h-[43px] md:w-44 md:rounded-md" />
+      <Skeleton className="h-64 w-full rounded-[16px]" />
     </div>
   );
 }
@@ -18,7 +16,7 @@ export function NotificationsSkeleton() {
 // skeleton alone, inside its shell.
 export default function NotificationsLoading() {
   return (
-    <AccountShell appBarTitle="การแจ้งเตือน" appBarBackHref="/me">
+    <AccountShell appBarTitle="การแจ้งเตือน" appBarBackHref="/me" appBarBorderless>
       <NotificationsSkeleton />
     </AccountShell>
   );

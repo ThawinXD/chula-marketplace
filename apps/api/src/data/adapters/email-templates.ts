@@ -176,13 +176,13 @@ function contentFor(
         { icon: 'info', text: 'อย่าบอกรหัสนี้กับใคร' },
         { icon: 'info', text: 'ถ้าคุณไม่ได้ขอ ไม่ต้องทำอะไร อีเมลนี้จะไม่ถูกนำไปใช้' },
       ],
-      button: { label: 'กรอกรหัสยืนยัน', url: `${webBase}/me/notifications` },
+      button: { label: 'กรอกรหัสยืนยัน', url: `${webBase}/me/notifications?tab=email` },
       footer: ['อีเมลนี้ส่งอัตโนมัติเพราะมีผู้ขอยืนยันอีเมลนี้บนตลาดหอ ไม่ต้องตอบกลับ'],
     };
   }
 
   const termsUrl = `${webBase}/legal/terms`;
-  const settingsLink: Link = { label: EMAIL_SETTINGS_LABEL, url: `${webBase}/me/notifications` };
+  const settingsLink: Link = { label: EMAIL_SETTINGS_LABEL, url: `${webBase}/me/notifications?tab=email` };
   const greeting = greetingFor(message.recipientName);
   const sellerFooter: FooterPart[] = [FOOTER_LEAD, { label: TERMS_LABEL, url: termsUrl }];
   const footerNote: FooterPart[] = unsubscribe

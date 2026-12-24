@@ -2,6 +2,7 @@
 
 import {
   EmailPreferencesPatchSchema,
+  MarkNotificationsReadRequestSchema,
   NotificationEmailRequestSchema,
   NotificationEmailVerifySchema,
   type EmailPreferences,
@@ -14,6 +15,7 @@ import {
   deleteNotificationEmail,
   isApiError,
   patchEmailPreferences,
+  postMarkNotificationsRead,
   postNotificationEmail,
   postNotificationEmailVerify,
 } from "@/lib/api-client";
@@ -134,5 +136,30 @@ export async function removeNotificationEmailAction(): Promise<NotificationEmail
     return { ok: true, state };
   } catch (error) {
     return mapNotificationEmailError(error);
+  }
+}
+
+export async function markNotificationsReadAction(
+  ids: string[],
+): Promise<{ ok: true; unread: number } | { ok: false }> {
+  const parsed = MarkNotificationsReadRequestSchema.safeParse({ ids });
+  if (!parsed.success) {
+    return { ok: false };
+  }
+
+  const token = await getSessionToken();
+  if (!token) {
+    return { ok: false };
+  }
+  const client = await getRequestClientContext();
+
+  try {
+    const res = await postMarkNotificationsRead(token, parsed.data, client);
+    return { ok: true, unread: res.unread };
+  } catch (error) {
+    if (isApiError(error) && error.status === 401) {
+      clearSessionCookies(await cookies());
+    }
+    return { ok: false };
   }
 }

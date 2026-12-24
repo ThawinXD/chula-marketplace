@@ -34,6 +34,11 @@ export const REMOVAL_REASON_LABELS: Readonly<Record<RemovalReason, string>> = {
   SELLER_BANNED: "ถูกลบเนื่องจากบัญชีถูกระงับ",
 };
 
+/** Removal reason text without the "ถูกลบโดยผู้ดูแล: " prefix. */
+export function removalReasonLabel(reason: RemovalReason): string {
+  return REMOVAL_REASON_LABELS[reason].replace(/^ถูกลบโดยผู้ดูแล:\s*/, "");
+}
+
 export const REPORT_REASON_LABELS: Readonly<Record<ReportReason, string>> = {
   SCAM: "หลอกลวง / มิจฉาชีพ",
   PROHIBITED_ITEM: "สินค้าต้องห้าม",

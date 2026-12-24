@@ -10,7 +10,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { OFFLINE_BANNER_COPY } from "@/lib/copy/errors";
 import { isNextControlFlowError } from "@/lib/safe-action";
 
-const SETTINGS_HREF = "/me/notifications";
+const SETTINGS_HREF = "/me/notifications?tab=email";
 const SETTINGS_PATH_LABEL = "บัญชี › การแจ้งเตือน";
 
 export const UNSUBSCRIBE_COPY: Readonly<Record<EmailCategory, { title: string; body: string }>> = {

@@ -42,12 +42,15 @@ import type {
   GoogleAuthRequest,
   HealthResponse,
   ItemDetail,
+  MarkNotificationsReadRequest,
+  MarkNotificationsReadResponse,
   MeResponse,
   MySalesResponse,
   MetaResponse,
   NotificationEmailRequest,
   NotificationEmailState,
   NotificationEmailVerify,
+  NotificationsResponse,
   PolicyAckResponse,
   ProfileMutationResponse,
   ProfileUpdateRequest,
@@ -690,6 +693,29 @@ export function deleteNotificationEmail(
 ): Promise<NotificationEmailState> {
   return apiRequest<NotificationEmailState>("/me/notification-email", {
     method: "DELETE",
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function fetchMyNotifications(
+  sessionToken: string,
+  clientContext: ClientContext,
+): Promise<NotificationsResponse> {
+  return apiRequest<NotificationsResponse>("/me/notifications", {
+    sessionToken,
+    clientContext,
+  });
+}
+
+export function postMarkNotificationsRead(
+  sessionToken: string,
+  body: MarkNotificationsReadRequest,
+  clientContext: ClientContext,
+): Promise<MarkNotificationsReadResponse> {
+  return apiRequest<MarkNotificationsReadResponse>("/me/notifications/read", {
+    method: "POST",
+    body,
     sessionToken,
     clientContext,
   });

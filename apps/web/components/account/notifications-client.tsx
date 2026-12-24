@@ -6,7 +6,7 @@ import {
   type MeResponse,
   type MetaResponse,
 } from "@chula-marketplace/shared";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
@@ -56,7 +56,7 @@ export function NotificationsClient({
       setEmailPrefs((prefs) => ({ ...prefs, [key]: previous }));
       if (res.code === "UNAUTHENTICATED") {
         clearHeaderProfile();
-        router.push("/login?next=/me/notifications");
+        router.push("/login?next=%2Fme%2Fnotifications%3Ftab%3Demail");
         return;
       }
       showToast(emailPreferencesErrorCopy(res.code), { tone: "alert" });
@@ -69,14 +69,14 @@ export function NotificationsClient({
   }
 
   return (
-    <div className="flex w-full max-w-[560px] flex-col gap-3 md:gap-5">
-      <div>
-        <h1 className="hidden text-[26px] leading-[36px] font-bold text-text md:block">
-          การแจ้งเตือน
-        </h1>
-        <p className="text-[13px] leading-[20px] text-text-muted md:mt-1 md:text-[15px] md:leading-[22px]">
-          เลือกอีเมลที่ใช้รับการแจ้งเตือน และเรื่องที่อยากให้ส่ง
-        </p>
+    <div className="flex w-full max-w-[560px] flex-col gap-3 md:gap-4">
+      <p className="text-[13px] leading-[20px] text-text-muted md:text-[15px] md:leading-[22px]">
+        เลือกอีเมลที่ใช้รับการแจ้งเตือน และเรื่องที่อยากให้ส่ง
+      </p>
+
+      <div className="flex items-start gap-2.5 rounded-[12px] bg-info-soft p-3 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]">
+        <Info className="h-5 w-5 shrink-0 text-info md:mt-0.5" aria-hidden="true" />
+        <p>การปิดอีเมลไม่มีผลกับการแจ้งเตือนในเว็บ</p>
       </div>
 
       <section

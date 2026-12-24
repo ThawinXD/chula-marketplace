@@ -159,7 +159,7 @@ export function NotificationEmailCard({
 
   function redirectToLogin() {
     clearHeaderProfile();
-    router.push("/login?next=/me/notifications");
+    router.push("/login?next=%2Fme%2Fnotifications%3Ftab%3Demail");
   }
 
   function handleStartChange() {
