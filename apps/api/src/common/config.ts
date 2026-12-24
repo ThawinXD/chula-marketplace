@@ -87,7 +87,7 @@ export const ConfigSchema = z.object({
   EMAIL_PROVIDER: z.enum(['console', 'noop', 'resend']).default('console'),
   EMAIL_API_KEY: OptionalNonEmpty,
   EMAIL_FROM: OptionalNonEmpty,
-  // Signs the one-click unsubscribe links in emails. Changing it breaks the links in emails already sent.
+  // Signs one-click unsubscribe links and email verification codes. Changing it breaks sent links and pending codes.
   EMAIL_UNSUBSCRIBE_SECRET: OptionalNonEmpty.pipe(
     z.string().min(32, 'EMAIL_UNSUBSCRIBE_SECRET must be at least 32 characters').optional(),
   ),

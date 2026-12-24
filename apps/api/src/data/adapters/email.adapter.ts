@@ -49,28 +49,37 @@ export type EmailMessage =
       /** The live quota and listing length, so the email matches what the site enforces. */
       maxActiveListings: number;
       listingDays: number;
+    }
+  | {
+      kind: 'ADDRESS_CODE';
+      to: string;
+      userId: string;
+      code: string;
+      expiresAt: Date;
     };
 
 /**
  * What may be logged about a message: its kind and the ID it is about (the listing, or for the
- * welcome email the account). Never the address, the name or the body.
+ * welcome and verification-code emails the account). Never the address, the name or the body.
  */
 export function emailLogFields(
   message: EmailMessage,
 ): { kind: EmailMessage['kind']; itemId: string } | { kind: EmailMessage['kind']; userId: string } {
-  return message.kind === 'WELCOME'
+  return message.kind === 'WELCOME' || message.kind === 'ADDRESS_CODE'
     ? { kind: message.kind, userId: message.userId }
     : { kind: message.kind, itemId: message.itemId };
 }
 
 /**
  * Who and which category an email's unsubscribe link is for, or null for an email that can't be
- * unsubscribed from (the welcome email, sent once at sign-up).
+ * unsubscribed from (welcome and verification-code emails).
  */
 export function unsubscribeTargetOf(
   message: EmailMessage,
 ): { userId: string; category: EmailCategory } | null {
-  return message.kind === 'WELCOME' ? null : { userId: message.userId, category: message.category };
+  return message.kind === 'WELCOME' || message.kind === 'ADDRESS_CODE'
+    ? null
+    : { userId: message.userId, category: message.category };
 }
 
 export interface EmailSendOptions {
@@ -104,10 +113,17 @@ export class PermanentEmailError extends Error {
  */
 @Injectable()
 export class ConsoleEmailSender implements EmailSender {
-  constructor(@Inject(PINO_LOGGER) private readonly logger: Logger) {}
+  constructor(
+    @Inject(PINO_LOGGER) private readonly logger: Logger,
+    private readonly logCodes = false,
+  ) {}
 
   async send(message: EmailMessage, _options?: EmailSendOptions): Promise<void> {
-    this.logger.info(emailLogFields(message), 'Email dispatched (console provider)');
+    const fields =
+      this.logCodes && message.kind === 'ADDRESS_CODE'
+        ? { ...emailLogFields(message), code: message.code }
+        : emailLogFields(message);
+    this.logger.info(fields, 'Email dispatched (console provider)');
   }
 }
 

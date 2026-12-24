@@ -64,6 +64,14 @@ const removed: EmailMessage = {
   removalReason: 'SCAM',
 };
 
+const addressCode: EmailMessage = {
+  kind: 'ADDRESS_CODE',
+  to: RECIPIENT,
+  userId: SELLER_ID,
+  code: '123456',
+  expiresAt: GRACE_ENDS,
+};
+
 const hrefsOf = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
 
 describe('email templates', () => {
@@ -328,5 +336,39 @@ describe('email templates', () => {
       expect(text).toContain(`ไม่อยากได้รับอีเมลแบบนี้? ตั้งค่าได้ที่ บัญชี › การแจ้งเตือน: ${SETTINGS_URL}`);
       expect(html).not.toContain('หยุดรับอีเมลประเภทนี้');
     });
+  });
+
+  it('renders the address verification code email without name, recipient address or unsubscribe link', () => {
+    const unsubscribe = buildUnsubscribeUrls(WEB, SECRET, addressCode.userId, 'expiry');
+    const { subject, html, text } = renderEmail(addressCode, { webBaseUrl: WEB, unsubscribe });
+    expect(subject).toBe('123456 คือรหัสยืนยันอีเมลของตลาดหอ');
+    expect(text).toMatch(/^สวัสดี$/m);
+    expect(html).toContain('>สวัสดี</td>');
+    expect(text).toMatch(/^123456$/m);
+
+    for (const body of [html, text]) {
+      expect(body).toContain('สวัสดี');
+      expect(body).not.toContain('สวัสดี คุณ');
+      expect(body).toContain(
+        'มีผู้ขอใช้อีเมลนี้รับการแจ้งเตือนจากตลาดหอ กรอกรหัสนี้ที่หน้า บัญชี › การแจ้งเตือน เพื่อยืนยัน',
+      );
+      expect(body).toContain('123456');
+      expect(body).toContain('ข้อควรรู้');
+      expect(body).toContain('รหัสใช้ได้ถึง 8 ธ.ค. 2569 18:00');
+      expect(body).toContain('อย่าบอกรหัสนี้กับใคร');
+      expect(body).toContain('ถ้าคุณไม่ได้ขอ ไม่ต้องทำอะไร อีเมลนี้จะไม่ถูกนำไปใช้');
+      expect(body).toContain('กรอกรหัสยืนยัน');
+      expect(body).toContain('อีเมลนี้ส่งอัตโนมัติเพราะมีผู้ขอยืนยันอีเมลนี้บนตลาดหอ ไม่ต้องตอบกลับ');
+      expect(body).not.toContain('หยุดรับอีเมลประเภทนี้');
+      expect(body).not.toContain('/email/unsubscribe');
+    }
+
+    for (const part of [subject, html, text]) {
+      expect(part).not.toContain(RECIPIENT);
+      expect(part).not.toMatch(/@/);
+    }
+    expect(html).not.toMatch(/<img|<script|<link|<iframe|url\(/i);
+    expect(hrefsOf(html)).toEqual([SETTINGS_URL]);
+    expect(text).toContain(`กรอกรหัสยืนยัน: ${SETTINGS_URL}`);
   });
 });

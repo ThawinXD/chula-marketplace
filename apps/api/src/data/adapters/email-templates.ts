@@ -37,6 +37,7 @@ const COLORS = {
   badgeText: '#9A5B00',
   calloutBg: '#FDEBF1',
   calloutText: '#9C1D4A',
+  codeBg: '#FCE8EF',
 } as const;
 
 const FONT = "'IBM Plex Sans Thai', 'Noto Sans Thai', Tahoma, Arial, sans-serif";
@@ -109,6 +110,8 @@ interface EmailContent {
   card?: { title: string; price: string; badge: string };
   /** A highlighted line under the intro. */
   callout?: string;
+  /** A 6-digit verification code displayed prominently under the intro. */
+  code?: string;
   listHeading: string;
   /** A point with a URL is a link to it. */
   points: ReadonlyArray<{ icon: PointIcon; text: string; url?: string }>;
@@ -158,6 +161,26 @@ function contentFor(
   webBase: string,
   unsubscribe: UnsubscribeUrls | null,
 ): EmailContent {
+  if (message.kind === 'ADDRESS_CODE') {
+    const intro =
+      'มีผู้ขอใช้อีเมลนี้รับการแจ้งเตือนจากตลาดหอ กรอกรหัสนี้ที่หน้า บัญชี › การแจ้งเตือน เพื่อยืนยัน';
+    return {
+      subject: `${message.code} คือรหัสยืนยันอีเมลของ${SITE_NAME}`,
+      preheader: intro,
+      greeting: 'สวัสดี',
+      intro,
+      code: message.code,
+      listHeading: 'ข้อควรรู้',
+      points: [
+        { icon: 'info', text: `รหัสใช้ได้ถึง ${formatThaiDateTime(message.expiresAt)}` },
+        { icon: 'info', text: 'อย่าบอกรหัสนี้กับใคร' },
+        { icon: 'info', text: 'ถ้าคุณไม่ได้ขอ ไม่ต้องทำอะไร อีเมลนี้จะไม่ถูกนำไปใช้' },
+      ],
+      button: { label: 'กรอกรหัสยืนยัน', url: `${webBase}/me/notifications` },
+      footer: ['อีเมลนี้ส่งอัตโนมัติเพราะมีผู้ขอยืนยันอีเมลนี้บนตลาดหอ ไม่ต้องตอบกลับ'],
+    };
+  }
+
   const termsUrl = `${webBase}/legal/terms`;
   const settingsLink: Link = { label: EMAIL_SETTINGS_LABEL, url: `${webBase}/me/notifications` };
   const greeting = greetingFor(message.recipientName);
@@ -314,6 +337,18 @@ function renderHtml(c: EmailContent): string {
                 </td>
               </tr>`
     : '';
+  const codeBlock = c.code
+    ? `
+              <tr>
+                <td style="padding:0 0 20px 0;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${COLORS.codeBg};border-radius:12px;">
+                    <tr>
+                      <td align="center" style="font-family:${FONT};font-size:26px;line-height:36px;font-weight:700;letter-spacing:4px;color:${COLORS.primary};padding:16px 12px;">${e(c.code)}</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>`
+    : '';
   const secondaryLink = c.secondaryLink
     ? `
               <tr>
@@ -376,7 +411,7 @@ function renderHtml(c: EmailContent): string {
               </tr>
               <tr>
                 <td style="${text}font-size:15px;line-height:24px;padding:0 0 16px 0;">${e(c.intro)}</td>
-              </tr>${callout}${card}
+              </tr>${callout}${codeBlock}${card}
               <tr>
                 <td style="${text}font-size:15px;line-height:24px;font-weight:600;padding:0 0 8px 0;">${e(c.listHeading)}</td>
               </tr>
@@ -422,6 +457,7 @@ function renderText(c: EmailContent): string {
     '',
     c.intro,
     '',
+    ...(c.code ? [c.code, ''] : []),
     ...(c.callout ? [c.callout, ''] : []),
     ...(c.card ? [c.card.title, c.card.price, c.card.badge, ''] : []),
     c.listHeading,
@@ -443,7 +479,10 @@ function textFooterLine(parts: ReadonlyArray<FooterPart>): string {
 }
 
 export function renderEmail(message: EmailMessage, options: RenderEmailOptions): RenderedEmail {
-  const unsubscribe = message.kind === 'WELCOME' ? null : (options.unsubscribe ?? null);
+  const unsubscribe =
+    message.kind === 'WELCOME' || message.kind === 'ADDRESS_CODE'
+      ? null
+      : (options.unsubscribe ?? null);
   const content = contentFor(message, options.webBaseUrl.replace(/\/+$/, ''), unsubscribe);
   return { subject: content.subject, html: renderHtml(content), text: renderText(content) };
 }

@@ -185,6 +185,28 @@ describe('ResendEmailSender', () => {
     expect(sentBody(fetchMock)).not.toHaveProperty('headers');
   });
 
+  it('sends ADDRESS_CODE without List-Unsubscribe and logs neither the code nor the address', async () => {
+    const fetchMock = stubFetch(async () => json(200, { id: 'email-id-code' }));
+    const { logger, output } = capturingLogger();
+    await new ResendEmailSender(config, logger).send({
+      kind: 'ADDRESS_CODE',
+      to: RECIPIENT,
+      userId: SELLER_ID,
+      code: '123456',
+      expiresAt: new Date('2026-12-08T11:00:00Z'),
+    });
+
+    expect(sentBody(fetchMock)).not.toHaveProperty('headers');
+    const logged = JSON.parse(output().trim().split('\n').at(-1)!) as Record<string, unknown>;
+    expect(logged).toMatchObject({
+      kind: 'ADDRESS_CODE',
+      userId: SELLER_ID,
+      providerId: 'email-id-code',
+    });
+    expect(output()).not.toContain('123456');
+    expect(output()).not.toContain(RECIPIENT);
+  });
+
   it('sends no Idempotency-Key header when none is given', async () => {
     const fetchMock = stubFetch(async () => json(200, { id: 'email-id-2' }));
     await new ResendEmailSender(config, pino({ level: 'silent' })).send(message);
@@ -295,5 +317,29 @@ describe('ConsoleEmailSender', () => {
     expect(welcome).toMatchObject({ kind: 'WELCOME', userId: '0b9a3c55-0000-4000-8000-0000000000aa' });
     expect(welcome).not.toHaveProperty('itemId');
     expect(output()).not.toContain(RECIPIENT);
+  });
+
+  it('omits ADDRESS_CODE by default and logs only the code when logCodes is enabled', async () => {
+    const codeMessage: EmailMessage = {
+      kind: 'ADDRESS_CODE',
+      to: RECIPIENT,
+      userId: SELLER_ID,
+      code: '123456',
+      expiresAt: new Date('2026-12-08T11:00:00Z'),
+    };
+
+    const quiet = capturingLogger();
+    await new ConsoleEmailSender(quiet.logger).send(codeMessage);
+    const quietLine = JSON.parse(quiet.output().trim()) as Record<string, unknown>;
+    expect(quietLine).toMatchObject({ kind: 'ADDRESS_CODE', userId: SELLER_ID });
+    expect(quietLine).not.toHaveProperty('code');
+    expect(quiet.output()).not.toContain('123456');
+    expect(quiet.output()).not.toContain(RECIPIENT);
+
+    const dev = capturingLogger();
+    await new ConsoleEmailSender(dev.logger, true).send(codeMessage);
+    const devLine = JSON.parse(dev.output().trim()) as Record<string, unknown>;
+    expect(devLine).toMatchObject({ kind: 'ADDRESS_CODE', userId: SELLER_ID, code: '123456' });
+    expect(dev.output()).not.toContain(RECIPIENT);
   });
 });
