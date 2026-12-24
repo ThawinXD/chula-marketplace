@@ -2,6 +2,7 @@
 
 import type { MeResponse } from "@chula-marketplace/shared";
 import {
+  Bell,
   ChevronRight,
   Download,
   FileText,
@@ -101,6 +102,17 @@ export function AccountHub({
             </span>
             <ChevronRight className="h-5 w-5 text-text-subtle" aria-hidden="true" />
           </span>
+        </Link>
+
+        <Link
+          href="/me/notifications"
+          className="flex min-h-[54px] items-center justify-between gap-3 px-4 py-3 hover:bg-surface-muted transition-colors"
+        >
+          <span className="flex items-center gap-3 text-[15px] leading-[24px] text-text">
+            <Bell className="h-[22px] w-[22px] text-text" aria-hidden="true" />
+            <span>การแจ้งเตือน</span>
+          </span>
+          <ChevronRight className="h-5 w-5 text-text-subtle" aria-hidden="true" />
         </Link>
 
         <Link

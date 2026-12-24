@@ -31,4 +31,19 @@ describe("AccountHub", () => {
       "JSON",
     );
   });
+
+  it("places การแจ้งเตือน linking to /me/notifications between ประกาศของฉัน and อุปกรณ์ที่เข้าสู่ระบบ", () => {
+    render(<AccountHub me={meFixture()} sessionCount={3} />);
+    const links = screen.getAllByRole("link");
+    const listingsIndex = links.findIndex((el) => el.getAttribute("href") === "/me/listings");
+    const notificationsIndex = links.findIndex(
+      (el) => el.getAttribute("href") === "/me/notifications",
+    );
+    const sessionsIndex = links.findIndex((el) => el.getAttribute("href") === "/me/sessions");
+
+    expect(notificationsIndex).toBeGreaterThan(-1);
+    expect(links[notificationsIndex]?.textContent).toContain("การแจ้งเตือน");
+    expect(notificationsIndex).toBeGreaterThan(listingsIndex);
+    expect(notificationsIndex).toBeLessThan(sessionsIndex);
+  });
 });

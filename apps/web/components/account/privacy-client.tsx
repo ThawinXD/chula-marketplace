@@ -2,7 +2,6 @@
 
 import {
   LIMITS,
-  type EmailPreferences,
   type ErrorCode,
   type MeResponse,
   type MetaResponse,
@@ -21,23 +20,21 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
-import { deleteAccountAction, updateEmailPreferencesAction } from "@/app/me/privacy/actions";
+import { deleteAccountAction } from "@/app/me/privacy/actions";
 import { useSiteStatus } from "@/components/layout/status-provider";
 import { Button } from "@/components/ui/button";
 import { Sheet, useOverlayLock } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
-import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { useToast } from "@/components/ui/toast";
 import { getPolicyChanges, latestPolicyVersion } from "@/content/policy-changes";
 import { dataExportStatus } from "@/lib/copy/data-export";
-import { accountErrorCopy, emailPreferencesErrorCopy } from "@/lib/copy/errors";
+import { accountErrorCopy } from "@/lib/copy/errors";
 import { clearAllListingDrafts } from "@/lib/draft-storage";
 import { formatIctDateStamp, maskEmail } from "@/lib/format";
 import { clearHeaderProfile } from "@/lib/header-profile";
 
 const CONFIRM_PHRASE = "DELETE MY ACCOUNT";
-const GRACE_DAYS = Math.round(LIMITS.graceHours / 24);
 
 function parseFilenameFromHeader(header: string | null): string | null {
   if (!header) return null;
@@ -74,8 +71,6 @@ export function PrivacyClient({
   const { showToast } = useToast();
   const { isOffline } = useSiteStatus();
   const confirmInputId = useId();
-  const expirySwitchId = useId();
-  const moderationSwitchId = useId();
   const deleteTitleId = useId();
   const deletePanelRef = useRef<HTMLDivElement>(null);
 
@@ -91,13 +86,6 @@ export function PrivacyClient({
       ? accountErrorCopy("REAUTH_ACCOUNT_MISMATCH", { maskedEmail: maskEmail(me.email) })
       : null,
   );
-
-  // Missing while the API is older than this page: both default to on.
-  const [emailPrefs, setEmailPrefs] = useState<EmailPreferences>(() => ({
-    expiryReminders: me.emailPreferences?.expiryReminders ?? true,
-    moderationNotices: me.emailPreferences?.moderationNotices ?? true,
-  }));
-  const [savingPref, setSavingPref] = useState<Partial<Record<keyof EmailPreferences, boolean>>>({});
 
   const maskedEmail = maskEmail(me.email);
   const exportStatus = dataExportStatus(me.dataExport);
@@ -165,33 +153,6 @@ export function PrivacyClient({
       setExportError(accountErrorCopy("OFFLINE"));
     } finally {
       setExporting(false);
-    }
-  }
-
-  async function handleEmailPrefChange(key: keyof EmailPreferences, value: boolean) {
-    if (savingPref[key] || isOffline) return;
-    const previous = emailPrefs[key];
-    setEmailPrefs((prefs) => ({ ...prefs, [key]: value }));
-    setSavingPref((s) => ({ ...s, [key]: true }));
-    try {
-      const res = await updateEmailPreferencesAction({ [key]: value });
-      if (res.ok) {
-        setEmailPrefs((prefs) => ({ ...prefs, [key]: res.emailPreferences[key] }));
-        return;
-      }
-
-      setEmailPrefs((prefs) => ({ ...prefs, [key]: previous }));
-      if (res.code === "UNAUTHENTICATED") {
-        clearHeaderProfile();
-        router.push("/login?next=/me/privacy");
-        return;
-      }
-      showToast(emailPreferencesErrorCopy(res.code), { tone: "alert" });
-    } catch {
-      setEmailPrefs((prefs) => ({ ...prefs, [key]: previous }));
-      showToast(emailPreferencesErrorCopy("OFFLINE"), { tone: "alert" });
-    } finally {
-      setSavingPref((s) => ({ ...s, [key]: false }));
     }
   }
 
@@ -269,17 +230,17 @@ export function PrivacyClient({
 
   return (
     <>
-      <div className="flex w-full max-w-[560px] flex-col gap-4 md:gap-5">
+      <div className="flex w-full max-w-[560px] flex-col gap-3 md:gap-5">
         <div>
           <h1 className="hidden text-[26px] leading-[36px] font-bold text-text md:block">
             ข้อมูลและความเป็นส่วนตัว
           </h1>
           <p className="text-[13px] leading-[20px] text-text-muted md:mt-1 md:text-[15px] md:leading-[22px]">
-            ดาวน์โหลดข้อมูลของคุณ ดูข้อกำหนด ตั้งค่าอีเมล หรือลบบัญชี
+            ดาวน์โหลดข้อมูลของคุณ ดูข้อกำหนด หรือลบบัญชี
           </p>
         </div>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3 md:gap-4">
           {/* 1. Data Export */}
           <section className={cardClass}>
             <div className="flex flex-col gap-1">
@@ -351,49 +312,7 @@ export function PrivacyClient({
             </div>
           </section>
 
-          {/* 3. Email notifications */}
-          <section className={cardClass} aria-labelledby={`${expirySwitchId}-card`}>
-            <h2 id={`${expirySwitchId}-card`} className={`${cardTitleClass} text-text`}>
-              การแจ้งเตือนทางอีเมล
-            </h2>
-
-            <Switch
-              id={expirySwitchId}
-              checked={emailPrefs.expiryReminders}
-              disabled={isOffline || savingPref.expiryReminders === true}
-              onChange={(v) => void handleEmailPrefChange("expiryReminders", v)}
-              label="อีเมลเตือนประกาศหมดอายุ"
-              description={`ส่งเมื่อประกาศหมดอายุ ต่ออายุได้อีก ${GRACE_DAYS} วัน`}
-            />
-
-            <div className="flex flex-col gap-2">
-              <Switch
-                id={moderationSwitchId}
-                checked={emailPrefs.moderationNotices}
-                disabled={isOffline || savingPref.moderationNotices === true}
-                onChange={(v) => void handleEmailPrefChange("moderationNotices", v)}
-                label="อีเมลแจ้งผลการตรวจสอบประกาศ"
-                description="ส่งเมื่อประกาศถูกซ่อนเพื่อตรวจสอบ หรือถูกผู้ดูแลลบ พร้อมเหตุผล"
-              />
-              {!emailPrefs.moderationNotices ? (
-                <div className="flex items-start gap-2 rounded-[10px] bg-warning-soft px-3 py-2.5 text-[13px] leading-[20px] text-text md:text-[15px] md:leading-[22px]">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-                  <p>
-                    ถ้าปิดไว้ คุณจะไม่รู้ทางอีเมลว่าประกาศถูกซ่อนหรือถูกลบเพราะอะไร ดูได้ที่หน้า
-                    <Link href="/me/listings" className="font-medium text-primary hover:underline">
-                      ประกาศของฉัน
-                    </Link>
-                  </p>
-                </div>
-              ) : null}
-            </div>
-
-            <p className={`${cardTextClass} border-t border-border pt-3`}>
-              อีเมลต้อนรับส่งครั้งเดียวตอนสร้างบัญชี เราไม่ส่งอีเมลโฆษณา
-            </p>
-          </section>
-
-          {/* 4. Delete Account */}
+          {/* 3. Delete Account */}
           <section className={cardClass}>
             <div className="flex flex-col gap-1">
               <h2 className={`${cardTitleClass} text-danger`}>ลบบัญชี</h2>

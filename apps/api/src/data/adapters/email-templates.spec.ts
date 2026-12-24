@@ -16,7 +16,7 @@ const RECIPIENT = 'seller.private@student.chula.ac.th';
 const GRACE_ENDS = new Date('2026-12-08T11:00:00Z');
 const SELLER_ID = '0b9a3c55-0000-4000-8000-0000000000bb';
 const SECRET = 's'.repeat(64);
-const SETTINGS_URL = 'https://market.example.test/me/privacy';
+const SETTINGS_URL = 'https://market.example.test/me/notifications';
 
 const expiry: EmailMessage = {
   kind: 'EXPIRY_REMINDER',
@@ -285,9 +285,9 @@ describe('email templates', () => {
         `ไม่อยากได้รับอีเมลแบบนี้? <a href="${unsubscribe.pageUrl.replace(/&/g, '&amp;')}"`,
       );
       expect(html).toContain('>หยุดรับอีเมลประเภทนี้</a> หรือตั้งค่าที่ <a');
-      expect(html).toContain('>บัญชี › ข้อมูลและความเป็นส่วนตัว</a>');
+      expect(html).toContain('>บัญชี › การแจ้งเตือน</a>');
       expect(text).toContain(
-        `ไม่อยากได้รับอีเมลแบบนี้? หยุดรับอีเมลประเภทนี้: ${unsubscribe.pageUrl} หรือตั้งค่าที่ บัญชี › ข้อมูลและความเป็นส่วนตัว: ${SETTINGS_URL}`,
+        `ไม่อยากได้รับอีเมลแบบนี้? หยุดรับอีเมลประเภทนี้: ${unsubscribe.pageUrl} หรือตั้งค่าที่ บัญชี › การแจ้งเตือน: ${SETTINGS_URL}`,
       );
       // The one-click URL is for the List-Unsubscribe header only.
       expect(html).not.toContain('/api/email/unsubscribe');
@@ -314,8 +314,8 @@ describe('email templates', () => {
       const unsubscribe = buildUnsubscribeUrls(WEB, SECRET, welcome.userId, 'expiry');
       const { html, text } = renderEmail(welcome, { webBaseUrl: WEB, unsubscribe });
       expect(hrefsOf(html).at(-1)).toBe(SETTINGS_URL);
-      expect(html).toContain('</a> ตั้งค่าอีเมลได้ที่ <a href="https://market.example.test/me/privacy"');
-      expect(text).toContain(`ตั้งค่าอีเมลได้ที่ บัญชี › ข้อมูลและความเป็นส่วนตัว: ${SETTINGS_URL}`);
+      expect(html).toContain('</a> ตั้งค่าอีเมลได้ที่ <a href="https://market.example.test/me/notifications"');
+      expect(text).toContain(`ตั้งค่าอีเมลได้ที่ บัญชี › การแจ้งเตือน: ${SETTINGS_URL}`);
       for (const body of [html, text]) {
         expect(body).not.toContain('หยุดรับอีเมลประเภทนี้');
         expect(body).not.toContain('ไม่อยากได้รับอีเมลแบบนี้');
@@ -325,7 +325,7 @@ describe('email templates', () => {
 
     it('points to the email settings when no signed link is available', () => {
       const { html, text } = renderEmail(expiry, { webBaseUrl: WEB });
-      expect(text).toContain(`ไม่อยากได้รับอีเมลแบบนี้? ตั้งค่าได้ที่ บัญชี › ข้อมูลและความเป็นส่วนตัว: ${SETTINGS_URL}`);
+      expect(text).toContain(`ไม่อยากได้รับอีเมลแบบนี้? ตั้งค่าได้ที่ บัญชี › การแจ้งเตือน: ${SETTINGS_URL}`);
       expect(html).not.toContain('หยุดรับอีเมลประเภทนี้');
     });
   });

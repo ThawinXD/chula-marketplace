@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetOverlayStackForTest } from "@/components/ui/dialog";
 import { meFixture, metaFixture } from "./account-test-fixtures";
 import { PrivacyClient } from "./privacy-client";
@@ -10,16 +10,14 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/layout/status-provider", () => ({
   useSiteStatus: () => ({ mode: "normal", isOffline: false, announcement: null }),
 }));
-const { showToastMock, updateEmailPreferencesActionMock } = vi.hoisted(() => ({
+const { showToastMock } = vi.hoisted(() => ({
   showToastMock: vi.fn(),
-  updateEmailPreferencesActionMock: vi.fn(),
 }));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ showToast: showToastMock }),
 }));
 vi.mock("@/app/me/privacy/actions", () => ({
   deleteAccountAction: vi.fn(),
-  updateEmailPreferencesAction: updateEmailPreferencesActionMock,
 }));
 
 describe("PrivacyClient", () => {
@@ -35,6 +33,9 @@ describe("PrivacyClient", () => {
         meta={metaFixture()}
       />,
     );
+    expect(screen.getByText("ดาวน์โหลดข้อมูลของคุณ ดูข้อกำหนด หรือลบบัญชี")).toBeTruthy();
+    expect(screen.queryByText("การแจ้งเตือนทางอีเมล")).toBeNull();
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
     const download = screen.getByRole("button", { name: "ดาวน์โหลด JSON" });
     expect(download.querySelector("svg")).toBeNull();
     expect(screen.getByText("วันนี้ดาวน์โหลดได้อีก 2 ครั้ง")).toBeTruthy();
@@ -66,89 +67,6 @@ describe("PrivacyClient", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "ลบบัญชีถาวร?" })).toBeNull();
     expect(document.body.style.overflow).toBe("");
-  });
-});
-
-describe("PrivacyClient email notifications", () => {
-  beforeEach(() => {
-    showToastMock.mockReset();
-    updateEmailPreferencesActionMock.mockReset();
-  });
-  afterEach(cleanup);
-
-  const expirySwitch = () => screen.getByRole("switch", { name: "อีเมลเตือนประกาศหมดอายุ" });
-  const moderationSwitch = () => screen.getByRole("switch", { name: "อีเมลแจ้งผลการตรวจสอบประกาศ" });
-  const AMBER_NOTE = /ถ้าปิดไว้ คุณจะไม่รู้ทางอีเมล/;
-
-  it("renders both switches from me.emailPreferences with descriptions and the footer", () => {
-    render(
-      <PrivacyClient
-        me={meFixture({ emailPreferences: { expiryReminders: false, moderationNotices: true } })}
-        meta={metaFixture()}
-      />,
-    );
-    expect(screen.getByRole("heading", { name: "การแจ้งเตือนทางอีเมล" })).toBeTruthy();
-    expect(expirySwitch().getAttribute("aria-checked")).toBe("false");
-    expect(moderationSwitch().getAttribute("aria-checked")).toBe("true");
-    expect(expirySwitch().getAttribute("aria-describedby")).toBeTruthy();
-    expect(screen.getByText("ส่งเมื่อประกาศหมดอายุ ต่ออายุได้อีก 3 วัน")).toBeTruthy();
-    expect(screen.getByText("อีเมลต้อนรับส่งครั้งเดียวตอนสร้างบัญชี เราไม่ส่งอีเมลโฆษณา")).toBeTruthy();
-    expect(screen.queryByText(AMBER_NOTE)).toBeNull();
-  });
-
-  it("treats missing preferences (older API) as on", () => {
-    const me = meFixture();
-    delete (me as Partial<typeof me>).emailPreferences;
-    render(<PrivacyClient me={me} meta={metaFixture()} />);
-    expect(expirySwitch().getAttribute("aria-checked")).toBe("true");
-    expect(moderationSwitch().getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("toggles optimistically and sends only the changed preference", async () => {
-    updateEmailPreferencesActionMock.mockResolvedValue({
-      ok: true,
-      emailPreferences: { expiryReminders: true, moderationNotices: false },
-    });
-    render(<PrivacyClient me={meFixture()} meta={metaFixture()} />);
-
-    await act(async () => {
-      fireEvent.click(moderationSwitch());
-    });
-    expect(updateEmailPreferencesActionMock).toHaveBeenCalledWith({ moderationNotices: false });
-    expect(moderationSwitch().getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText(AMBER_NOTE)).toBeTruthy();
-    expect(showToastMock).not.toHaveBeenCalled();
-  });
-
-  it("flips back and shows a toast when saving fails", async () => {
-    let resolve!: (v: unknown) => void;
-    updateEmailPreferencesActionMock.mockReturnValue(new Promise((r) => (resolve = r)));
-    render(<PrivacyClient me={meFixture()} meta={metaFixture()} />);
-
-    fireEvent.click(expirySwitch());
-    expect(expirySwitch().getAttribute("aria-checked")).toBe("false");
-    expect(updateEmailPreferencesActionMock).toHaveBeenCalledWith({ expiryReminders: false });
-
-    await act(async () => {
-      resolve({ ok: false, code: "OFFLINE" });
-    });
-    expect(expirySwitch().getAttribute("aria-checked")).toBe("true");
-    expect(showToastMock).toHaveBeenCalledWith(
-      "บันทึกการตั้งค่าอีเมลไม่ได้ชั่วคราว ลองใหม่ภายหลัง",
-      { tone: "alert" },
-    );
-  });
-
-  it("shows the amber note when moderation emails start off", () => {
-    render(
-      <PrivacyClient
-        me={meFixture({ emailPreferences: { expiryReminders: true, moderationNotices: false } })}
-        meta={metaFixture()}
-      />,
-    );
-    expect(screen.getByText(AMBER_NOTE).textContent).toBe(
-      "ถ้าปิดไว้ คุณจะไม่รู้ทางอีเมลว่าประกาศถูกซ่อนหรือถูกลบเพราะอะไร ดูได้ที่หน้าประกาศของฉัน",
-    );
   });
 
   it("defers URL.revokeObjectURL after data export click so Safari/Firefox do not abort downloads", async () => {

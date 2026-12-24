@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bell,
   ChevronRight,
   LayoutGrid,
   LogOut,
@@ -17,7 +18,7 @@ import { MarketplaceShell } from "@/components/layout/marketplace-shell";
 import { performLogout } from "@/lib/header-profile";
 
 interface AccountNavItem {
-  key: "profile" | "listings" | "sessions" | "privacy";
+  key: "profile" | "listings" | "notifications" | "sessions" | "privacy";
   href: string;
   label: string;
   icon: typeof User;
@@ -26,6 +27,7 @@ interface AccountNavItem {
 const ACCOUNT_NAV_ITEMS: readonly AccountNavItem[] = [
   { key: "profile", href: "/me/profile", label: "โปรไฟล์", icon: User },
   { key: "listings", href: "/me/listings", label: "ประกาศของฉัน", icon: LayoutGrid },
+  { key: "notifications", href: "/me/notifications", label: "การแจ้งเตือน", icon: Bell },
   { key: "sessions", href: "/me/sessions", label: "อุปกรณ์ที่เข้าสู่ระบบ", icon: Monitor },
   {
     key: "privacy",
@@ -38,6 +40,7 @@ const ACCOUNT_NAV_ITEMS: readonly AccountNavItem[] = [
 function pageTitleForPath(pathname: string): string | null {
   if (pathname.startsWith("/me/profile")) return "แก้ไขโปรไฟล์";
   if (pathname.startsWith("/me/listings")) return "ประกาศของฉัน";
+  if (pathname.startsWith("/me/notifications")) return "การแจ้งเตือน";
   if (pathname.startsWith("/me/sessions")) return "อุปกรณ์ที่เข้าสู่ระบบ";
   if (pathname.startsWith("/me/privacy")) return "ข้อมูลและความเป็นส่วนตัว";
   return null;

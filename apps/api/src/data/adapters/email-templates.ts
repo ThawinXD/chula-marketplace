@@ -130,7 +130,7 @@ const WELCOME_FOOTER_LEAD = `อีเมลนี้ส่งครั้งเ
 /** The removed-listing footer drops the "contact the admin" line, which its third point already says. */
 const REMOVED_FOOTER_LEAD = `อีเมลนี้ส่งอัตโนมัติเพราะคุณมีประกาศบน${SITE_NAME} ไม่ต้องตอบกลับ`;
 /** Where the user turns optional emails on and off in the web app. */
-const EMAIL_SETTINGS_LABEL = 'บัญชี › ข้อมูลและความเป็นส่วนตัว';
+const EMAIL_SETTINGS_LABEL = 'บัญชี › การแจ้งเตือน';
 const UNSUBSCRIBE_LEAD = 'ไม่อยากได้รับอีเมลแบบนี้? ';
 const UNSUBSCRIBE_LABEL = 'หยุดรับอีเมลประเภทนี้';
 
@@ -159,7 +159,7 @@ function contentFor(
   unsubscribe: UnsubscribeUrls | null,
 ): EmailContent {
   const termsUrl = `${webBase}/legal/terms`;
-  const settingsLink: Link = { label: EMAIL_SETTINGS_LABEL, url: `${webBase}/me/privacy` };
+  const settingsLink: Link = { label: EMAIL_SETTINGS_LABEL, url: `${webBase}/me/notifications` };
   const greeting = greetingFor(message.recipientName);
   const sellerFooter: FooterPart[] = [FOOTER_LEAD, { label: TERMS_LABEL, url: termsUrl }];
   const footerNote: FooterPart[] = unsubscribe

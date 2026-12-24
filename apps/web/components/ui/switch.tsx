@@ -17,13 +17,13 @@ export function Switch({ id, checked, onChange, label, description, disabled = f
   const descriptionId = description ? `${id}-description` : undefined;
 
   return (
-    <div className="flex items-start justify-between gap-4">
+    <div className="flex items-center justify-between gap-4">
       <div className="flex min-w-0 flex-col gap-0.5">
         <label
           id={labelId}
           htmlFor={id}
           className={[
-            "text-[14px] leading-[22px] text-text md:text-[15px] md:leading-[24px]",
+            "text-[15px] leading-[24px] font-medium text-text md:leading-[22px]",
             disabled ? "cursor-not-allowed" : "cursor-pointer",
           ].join(" ")}
         >
@@ -48,7 +48,7 @@ export function Switch({ id, checked, onChange, label, description, disabled = f
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={[
-          "relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
+          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
           checked ? "bg-primary" : "bg-text-subtle",
           disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",

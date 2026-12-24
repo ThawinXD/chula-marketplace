@@ -52,7 +52,9 @@ describe("UnsubscribeCard", () => {
   it("shows the invalid-link state with a settings link when the parameters are bad", () => {
     render(<UnsubscribeCard request={null} />);
     expect(screen.getByRole("heading", { name: "ลิงก์ไม่ถูกต้อง" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "ไปที่การตั้งค่า" }).getAttribute("href")).toBe("/me/privacy");
+    expect(screen.getByRole("link", { name: "ไปที่การตั้งค่า" }).getAttribute("href")).toBe(
+      "/me/notifications",
+    );
     expect(screen.queryByRole("button", { name: "หยุดรับอีเมล" })).toBeNull();
   });
 
@@ -67,8 +69,8 @@ describe("UnsubscribeCard", () => {
     expect(formData.get("t")).toBe(TOKEN);
     expect(screen.getByRole("heading", { name: "หยุดส่งแล้ว" })).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "บัญชี › ข้อมูลและความเป็นส่วนตัว" }).getAttribute("href"),
-    ).toBe("/me/privacy");
+      screen.getByRole("link", { name: "บัญชี › การแจ้งเตือน" }).getAttribute("href"),
+    ).toBe("/me/notifications");
   });
 
   it("shows the unusable-link state on 403", async () => {
