@@ -50,7 +50,7 @@ describe('dbmate', () => {
       [
         'access_logs', 'analytics_events', 'announcements', 'categories', 'dorm_buildings', 'erasures',
         'item_daily_views', 'item_images', 'item_tags', 'items', 'notification_email_verifications',
-        'notification_emails', 'outbox', 'reports', 'sales_history', 'sessions',
+        'notification_emails', 'notifications', 'outbox', 'reports', 'sales_history', 'sessions',
         'tags', 'takedown_requests', 'user_avatars', 'user_consents', 'users',
       ].sort(),
     );

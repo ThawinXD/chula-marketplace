@@ -7,6 +7,7 @@ import {
   CONSENT_TYPES,
   ITEM_STATUSES,
   LEGAL_HOLD_REASONS,
+  NOTIFICATION_KINDS,
   OUTBOX_TOPICS,
   PURGE_STATUSES,
   REMOVAL_REASONS,
@@ -31,6 +32,7 @@ const EXPECTED_ENUM_CHECKS: Record<string, readonly string[]> = {
   'items.legal_hold_reason': LEGAL_HOLD_REASONS,
   'items.removal_reason': REMOVAL_REASONS,
   'items.status': ITEM_STATUSES,
+  'notifications.kind': NOTIFICATION_KINDS,
   'outbox.topic': OUTBOX_TOPICS,
   'reports.reason': REPORT_REASONS,
   'reports.status': REPORT_STATUSES,
@@ -73,7 +75,7 @@ afterAll(async () => {
 });
 
 describe('SQL CHECK enumerations match @chula-marketplace/shared', () => {
-  it('covers all 20 enumerated columns with identical allowed values', async () => {
+  it('covers all 21 enumerated columns with identical allowed values', async () => {
     const { rows } = await client.query<{ table_name: string; definition: string }>(`
       SELECT c.relname AS table_name, pg_get_constraintdef(con.oid) AS definition
       FROM pg_constraint con

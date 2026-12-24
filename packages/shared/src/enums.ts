@@ -100,6 +100,14 @@ export type AnnouncementTone = (typeof ANNOUNCEMENT_TONES)[number];
 export const ACTOR_TYPES = ['USER', 'ADMIN', 'SYSTEM'] as const;
 export type ActorType = (typeof ACTOR_TYPES)[number];
 
+export const NOTIFICATION_KINDS = [
+  'LISTING_EXPIRED',
+  'LISTING_HIDDEN',
+  'LISTING_RESTORED',
+  'LISTING_REMOVED',
+] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
 // Derived and API-only enumerations (not stored as SQL CHECK constraints).
 
 export const ITEM_PHASES = ['LIVE', 'GRACE', 'DUE_FOR_PURGE', 'UNDER_REVIEW', 'ENDED'] as const;

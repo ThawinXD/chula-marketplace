@@ -195,3 +195,31 @@ describe('notification emails', () => {
     await api.query(`DELETE FROM notification_email_verifications WHERE id = $1`, [verificationId]);
   });
 });
+
+describe('notifications', () => {
+  it('may select, insert, delete, and update only read_at', async () => {
+    const otherItemId = await insertItem(owner, userId);
+    const { rows } = await api.query<{ id: string }>(
+      `INSERT INTO notifications (item_id, kind) VALUES ($1, 'LISTING_EXPIRED') RETURNING id`,
+      [itemId],
+    );
+    const notificationId = rows[0]!.id;
+
+    expect(
+      (await api.query(`SELECT kind, read_at FROM notifications WHERE id = $1`, [notificationId])).rows,
+    ).toEqual([{ kind: 'LISTING_EXPIRED', read_at: null }]);
+
+    await api.query(`UPDATE notifications SET read_at = NOW() WHERE id = $1`, [notificationId]);
+
+    await expectPgError(
+      api.query(`UPDATE notifications SET kind = 'LISTING_HIDDEN' WHERE id = $1`, [notificationId]),
+      INSUFFICIENT_PRIVILEGE,
+    );
+    await expectPgError(
+      api.query(`UPDATE notifications SET item_id = $2 WHERE id = $1`, [notificationId, otherItemId]),
+      INSUFFICIENT_PRIVILEGE,
+    );
+
+    await api.query(`DELETE FROM notifications WHERE id = $1`, [notificationId]);
+  });
+});

@@ -3,7 +3,7 @@
  * Please do not edit it manually.
  */
 
-import type { ActorType, AnnouncementTone, ConsentRecordType, ConsentType, ContactLinks, ItemStatus, LegalHoldReason, OutboxTopic, Phase, PurgeStatus, RemovalReason, ReportReason, ReportStatus, TakedownChannel, TakedownGrounds, TakedownRejectReason, TakedownRequester, TakedownStatus, UserRole, UserStatus } from "@chula-marketplace/shared";
+import type { ActorType, AnnouncementTone, ConsentRecordType, ConsentType, ContactLinks, ItemStatus, LegalHoldReason, NotificationKind, OutboxTopic, Phase, PurgeStatus, RemovalReason, ReportReason, ReportStatus, TakedownChannel, TakedownGrounds, TakedownRejectReason, TakedownRequester, TakedownStatus, UserRole, UserStatus } from "@chula-marketplace/shared";
 import type { ColumnType } from "kysely";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
@@ -162,6 +162,14 @@ export interface NotificationEmailVerifications {
   user_id: string;
 }
 
+export interface Notifications {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  item_id: string;
+  kind: NotificationKind;
+  read_at: Timestamp | null;
+}
+
 export interface Outbox {
   attempts: Generated<number>;
   created_at: Generated<Timestamp>;
@@ -292,6 +300,7 @@ export interface DB {
   items: Items;
   notification_email_verifications: NotificationEmailVerifications;
   notification_emails: NotificationEmails;
+  notifications: Notifications;
   outbox: Outbox;
   reports: Reports;
   sales_history: SalesHistory;

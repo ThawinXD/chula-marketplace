@@ -7,6 +7,8 @@ import {
   ERROR_DEFAULT_MESSAGE,
   ERROR_HTTP_STATUS,
   LIMITS,
+  MarkNotificationsReadRequestSchema,
+  NOTIFICATION_KINDS,
   NotificationEmailRequestSchema,
   NotificationEmailVerifySchema,
   OUTBOX_TOPICS,
@@ -163,5 +165,35 @@ describe('notification email contract', () => {
     for (const code of ['12345', '1234567', '12345a', '']) {
       expect(NotificationEmailVerifySchema.safeParse({ code }).success).toBe(false);
     }
+  });
+});
+
+describe('in-app notifications contract', () => {
+  it('defines kinds and limits', () => {
+    expect(NOTIFICATION_KINDS).toEqual([
+      'LISTING_EXPIRED',
+      'LISTING_HIDDEN',
+      'LISTING_RESTORED',
+      'LISTING_REMOVED',
+    ]);
+    expect(LIMITS.notificationsShown).toBe(50);
+    expect(LIMITS.notificationRetentionDays).toBe(90);
+  });
+
+  it('validates MarkNotificationsReadRequestSchema', () => {
+    const validId = '11111111-1111-4111-8111-111111111111';
+    expect(MarkNotificationsReadRequestSchema.safeParse({ ids: [validId] }).success).toBe(true);
+    expect(
+      MarkNotificationsReadRequestSchema.safeParse({
+        ids: Array.from({ length: LIMITS.notificationsShown }, () => validId),
+      }).success,
+    ).toBe(true);
+    expect(MarkNotificationsReadRequestSchema.safeParse({ ids: [] }).success).toBe(false);
+    expect(
+      MarkNotificationsReadRequestSchema.safeParse({
+        ids: Array.from({ length: LIMITS.notificationsShown + 1 }, () => validId),
+      }).success,
+    ).toBe(false);
+    expect(MarkNotificationsReadRequestSchema.safeParse({ ids: ['not-a-uuid'] }).success).toBe(false);
   });
 });

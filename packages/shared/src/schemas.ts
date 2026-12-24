@@ -24,6 +24,7 @@ import {
   type HealthStatus,
   type ItemStatus,
   type LegalHoldReason,
+  type NotificationKind,
   type Phase,
   type PurgeStatus,
   type RemovalReason,
@@ -215,6 +216,35 @@ export const NotificationEmailVerifySchema = z.object({
   code: z.string().regex(/^[0-9]{6}$/),
 });
 export type NotificationEmailVerify = z.infer<typeof NotificationEmailVerifySchema>;
+
+export interface NotificationItem {
+  id: string;
+  kind: NotificationKind;
+  itemId: string;
+  itemTitle: string;
+  /** The listing's phase now, not when the notice was written. */
+  itemPhase: Phase;
+  /** When the seller can no longer renew. Set only while itemPhase is GRACE. */
+  renewUntil: string | null;
+  /** Set only for LISTING_REMOVED. */
+  removalReason: RemovalReason | null;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface NotificationsResponse {
+  notifications: NotificationItem[];
+  unread: number;
+}
+
+export interface MarkNotificationsReadResponse {
+  unread: number;
+}
+
+export const MarkNotificationsReadRequestSchema = z.object({
+  ids: z.array(UuidSchema).min(1).max(LIMITS.notificationsShown),
+});
+export type MarkNotificationsReadRequest = z.infer<typeof MarkNotificationsReadRequestSchema>;
 
 export interface PolicyAckResponse {
   ackedPolicyVersions: { tos: string; privacy: string };

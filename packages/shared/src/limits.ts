@@ -44,6 +44,8 @@ export const LIMITS = {
   emailCodeTtlMinutes: 10,
   emailCodeMaxAttempts: 5,
   emailCodeResendSeconds: 60,
+  notificationsShown: 50,
+  notificationRetentionDays: 90,
 } as const;
 
 export type RateLimitScope = 'global' | 'ip' | 'user' | 'ip_item';

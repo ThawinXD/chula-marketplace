@@ -563,3 +563,51 @@ describe('notification emails', () => {
     expect((await c.query(`SELECT 1 FROM notification_email_verifications WHERE user_id = $1`, [user])).rows).toEqual([]);
   });
 });
+
+describe('notifications', () => {
+  const addNotification = (itemId: string, kind = 'LISTING_EXPIRED') =>
+    insertRow(c, 'notifications', { item_id: itemId, kind });
+
+  it('cascades when the listing row is deleted', async () => {
+    const seller = await insertUser(c);
+    const item = await insertItem(c, seller);
+    await addNotification(item, 'LISTING_EXPIRED');
+
+    await c.query(`DELETE FROM items WHERE id = $1`, [item]);
+
+    expect((await c.query(`SELECT 1 FROM notifications WHERE item_id = $1`, [item])).rows).toEqual([]);
+  });
+
+  it('deletes all notices for an erased seller and leaves other sellers alone', async () => {
+    const seller = await insertUser(c);
+    const other = await insertUser(c);
+    const sellerItem1 = await insertItem(c, seller);
+    const sellerItem2 = await insertItem(c, seller);
+    const otherItem = await insertItem(c, other);
+    await addNotification(sellerItem1, 'LISTING_EXPIRED');
+    await addNotification(sellerItem2, 'LISTING_HIDDEN');
+    await addNotification(otherItem, 'LISTING_RESTORED');
+
+    await c.query(
+      `UPDATE users SET google_id = NULL, email = NULL, display_name = NULL, public_name = NULL,
+         custom_name = NULL, default_dorm_building_id = NULL, default_contact_links = NULL,
+         avatar_url = NULL, status = 'DELETED', deleted_at = NOW()
+       WHERE id = $1`,
+      [seller],
+    );
+
+    const countForSeller = async (sellerId: string) =>
+      (
+        await c.query<{ n: number }>(
+          `SELECT count(*)::int AS n
+           FROM notifications n
+           JOIN items i ON i.id = n.item_id
+           WHERE i.seller_id = $1`,
+          [sellerId],
+        )
+      ).rows[0]!.n;
+
+    expect(await countForSeller(seller)).toBe(0);
+    expect(await countForSeller(other)).toBe(1);
+  });
+});
