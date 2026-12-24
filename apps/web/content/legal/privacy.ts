@@ -3,8 +3,8 @@ import type { LegalContent } from "./terms";
 export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ประกาศความเป็นส่วนตัว",
-    versionLabel: "ฉบับที่ 3 · 19 ธ.ค. 2569",
-    versionLabelLong: "ฉบับที่ 3 · มีผลตั้งแต่วันที่ 19 ธันวาคม 2569",
+    versionLabel: "ฉบับที่ 4 · 24 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 4 · มีผลตั้งแต่วันที่ 24 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
       { icon: "user", text: "เราเก็บเท่าที่จำเป็น คือ ข้อมูลจากบัญชี Google ประกาศของคุณ และบันทึกการใช้งาน" },
@@ -30,6 +30,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
             items: [
               "ข้อมูลบัญชีจาก Google (รหัสผู้ใช้ อีเมล ชื่อย่อสาธารณะ และสถานะบัญชี @student.chula.ac.th)",
               "ข้อมูลโปรไฟล์ที่คุณตั้งเอง",
+              "อีเมลสำหรับรับการแจ้งเตือน ถ้าคุณตั้งไว้",
               "ข้อมูลประกาศ",
               "รูปสินค้า",
               "ช่องทางติดต่อที่คุณระบุ",
@@ -59,7 +60,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         heading: "5. ผู้ประมวลผลข้อมูล และการส่งข้อมูลไปต่างประเทศ",
         paragraphs: [
           "เราใช้บริการโครงสร้างพื้นฐานที่จำเป็น เช่น Vercel, Cloudflare และ Google OAuth เพื่อให้บริการเว็บไซต์ ความปลอดภัย และการยืนยันตัวตน โดยไม่ขายข้อมูลให้บุคคลที่สาม",
-          "เราใช้ Resend ส่งอีเมลเกี่ยวกับบัญชีและประกาศของคุณ ได้แก่ อีเมลต้อนรับเมื่อสร้างบัญชี ประกาศหมดอายุและต่ออายุได้อีก 3 วัน ประกาศถูกซ่อนเพื่อรอตรวจสอบ และประกาศถูกผู้ดูแลลบพร้อมเหตุผล เราไม่ส่งอีเมลโฆษณา Resend ได้รับเฉพาะอีเมลของคุณ ชื่อที่แสดง และเนื้อหาของอีเมลนั้น (เช่น ชื่อและราคาประกาศ) ผู้ให้บริการในข้อนี้อาจประมวลผลข้อมูลนอกประเทศไทย",
+          "เราใช้ Resend ส่งอีเมลเกี่ยวกับบัญชีและประกาศของคุณ ได้แก่ อีเมลต้อนรับเมื่อสร้างบัญชี รหัสยืนยันเมื่อคุณตั้งหรือเปลี่ยนอีเมลรับการแจ้งเตือน ประกาศหมดอายุและต่ออายุได้อีก 3 วัน ประกาศถูกซ่อนเพื่อรอตรวจสอบ และประกาศถูกผู้ดูแลลบพร้อมเหตุผล เราไม่ส่งอีเมลโฆษณา Resend ได้รับเฉพาะอีเมลที่ใช้รับ ชื่อที่แสดง และเนื้อหาของอีเมลนั้น (เช่น ชื่อและราคาประกาศ หรือรหัสยืนยัน) ผู้ให้บริการในข้อนี้อาจประมวลผลข้อมูลนอกประเทศไทย",
         ],
       },
       {
@@ -68,6 +69,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "เมื่อประกาศขายแล้ว ถูกลบ หรือพ้นช่วงผ่อนผัน 72 ชั่วโมง รูปสินค้าและช่องทางติดต่อของประกาศนั้นจะถูกลบถาวร เว้นแต่มีการระงับไว้เป็นหลักฐานตามกฎหมาย ข้อมูลประกาศที่เหลือถูกลบ 90 วันหลังประกาศสิ้นสุด ถ้ามีการแชร์ลิงก์ประกาศไปแล้ว แอปที่แชร์ เช่น LINE หรือ Facebook อาจเก็บรูปตัวอย่างลิงก์ไว้เอง เราลบได้เฉพาะสำเนาบนระบบของเรา",
           "ประกาศที่ขายแล้ว เราเก็บชื่อ ราคา และวันที่ขาย เป็นประวัติการขายในบัญชีของคุณ เห็นได้เฉพาะคุณ และเก็บไว้จนกว่าคุณจะลบเอง ที่หน้าประกาศของฉัน หรือลบบัญชี",
+          "อีเมลสำหรับรับการแจ้งเตือนที่คุณตั้งไว้จะถูกลบเมื่อคุณกลับไปใช้อีเมล Google หรือลบบัญชี ส่วนอีเมลที่ยังไม่ได้ยืนยันจะถูกลบในรอบทำความสะอาดตอนกลางคืนหลังรหัสหมดอายุ",
           "เมื่อคุณลบบัญชี ข้อมูลส่วนตัว รูปโปรไฟล์ ช่องทางติดต่อ ประวัติการขาย และประกาศที่แสดงอยู่จะถูกลบ ส่วนบันทึกการใช้งานจะคงไว้ตามระยะเวลาที่กฎหมายกำหนดและข้อมูลสำรองจะหมดอายุตามรอบภายใน 30 วัน",
         ],
       },
@@ -117,8 +119,8 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   },
   en: {
     title: "Privacy Notice",
-    versionLabel: "Version 3 · 19 Dec 2026",
-    versionLabelLong: "Version 3 · Effective 19 December 2026",
+    versionLabel: "Version 4 · 24 Dec 2026",
+    versionLabelLong: "Version 4 · Effective 24 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
       { icon: "user", text: "We collect only what is necessary: Google account identity, your listings, and required access logs." },
@@ -140,7 +142,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         id: "data-collected",
         heading: "2. Data We Collect",
         paragraphs: [
-          "Google sign-in identifiers (Google ID, email, derived short display name, Chula verification flag), optional profile settings, listing content and photos, seller contact links, and access/session logs.",
+          "Google sign-in identifiers (Google ID, email, derived short display name, Chula verification flag), optional profile settings, an optional notification email address if you set one, listing content and photos, seller contact links, and access/session logs.",
         ],
       },
       {
@@ -163,7 +165,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         heading: "5. Data Processors & Transfers",
         paragraphs: [
           "We rely on essential infrastructure providers (Vercel, Cloudflare, Google OAuth) strictly to deliver and secure the service.",
-          "We use Resend to send service emails about your account and listings: a welcome email when your account is created, a listing that expired and can still be renewed for 3 days, a listing hidden for review, and a listing removed by a moderator with the reason. We send no marketing email. Resend receives only your email address, your display name and that email's content (such as the listing title and price). The providers in this section may process data outside Thailand.",
+          "We use Resend to send service emails about your account and listings: a welcome email when your account is created, a verification code when you set or change your notification email, a listing that expired and can still be renewed for 3 days, a listing hidden for review, and a listing removed by a moderator with the reason. We send no marketing email. Resend receives only the recipient email address, your display name, and that email's content (such as the listing title and price, or the verification code). The providers in this section may process data outside Thailand.",
         ],
       },
       {
@@ -172,6 +174,7 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
         paragraphs: [
           "Ended listings have their photos and contact links permanently deleted unless under a legal hold; the rest of the listing is deleted 90 days after it ends. If a listing link was shared, the app it was shared in (such as LINE or Facebook) may keep its own copy of the preview image; we can delete only the copies on our systems.",
           "For listings you marked sold, we keep the title, price and sold date as your sales history. Only you can see it, and it stays until you delete it on My listings or delete your account.",
+          "A notification email address you set is deleted when you remove it (switch back to your Google email) or delete your account; an unconfirmed address is deleted by the next nightly cleanup after its verification code expires.",
           "Account deletion removes personal profile fields, uploaded avatars, your sales history, and active listings immediately; backups age out within 30 days.",
         ],
       },

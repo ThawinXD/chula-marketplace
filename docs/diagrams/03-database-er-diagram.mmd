@@ -1,6 +1,7 @@
 %% Chula Dorm Marketplace - PostgreSQL 17 Schema, Views, and Role Boundaries
-%% Reflects packages/db/migrations/20261204000001 through 20261216000007.
+%% Reflects packages/db/migrations/20261204000001 through 20261224000010.
 %% Trigger users_erasure_clears_sales_history deletes a user's sales_history rows when users.status becomes DELETED.
+%% Trigger users_erasure_clears_notification_email deletes a user's notification_emails and notification_email_verifications rows when users.status becomes DELETED.
 
 erDiagram
     users {
@@ -14,6 +15,8 @@ erDiagram
         jsonb default_contact_links "Seller prefill only"
         text avatar_url "Private Google URL"
         boolean is_chula_verified "From ID token hd claim"
+        boolean email_expiry_reminders "Default TRUE"
+        boolean email_moderation_notices "Default TRUE"
         text role "USER | ADMIN"
         text status "ACTIVE | BANNED | DELETED"
         text banned_reason "SCAM | PROHIBITED_ITEM | FAKE_CONTACT | SPAM | OTHER"
@@ -33,6 +36,22 @@ erDiagram
         timestamptz revoked_at
         timestamptz last_active_at "Throttled 5m touch"
         timestamptz created_at
+    }
+
+    notification_emails {
+        uuid user_id PK, FK "ON DELETE CASCADE, cleared on erasure by trigger"
+        text email "3..254 chars; overrides users.email for listing emails"
+        timestamptz verified_at
+    }
+
+    notification_email_verifications {
+        uuid id PK "6-digit code derived via HMAC, never stored"
+        uuid user_id UK, FK "ON DELETE CASCADE, cleared on erasure by trigger"
+        text email "3..254 chars"
+        smallint attempts "Max 5 wrong tries"
+        timestamptz created_at
+        timestamptz expires_at "created + 10m; pruned nightly"
+        timestamptz send_failed_at "Set when provider permanently rejects"
     }
 
     categories {
@@ -169,7 +188,7 @@ erDiagram
 
     outbox {
         bigint id PK
-        text topic "SEARCH_SYNC | EMAIL_EXPIRY_REMINDER | EMAIL_LISTING_HIDDEN | ADMIN_ALERT"
+        text topic "SEARCH_SYNC | EMAIL_EXPIRY_REMINDER | EMAIL_LISTING_HIDDEN | EMAIL_LISTING_REMOVED | EMAIL_WELCOME | EMAIL_ADDRESS_CODE | ADMIN_ALERT"
         jsonb payload "IDs only, no PII"
         smallint attempts
         timestamptz next_attempt_at
@@ -239,6 +258,8 @@ erDiagram
 
     dorm_buildings |o--o{ users : "default dorm"
     users ||--o{ sessions : "owns"
+    users ||--o| notification_emails : "confirmed notification address"
+    users ||--o| notification_email_verifications : "pending verification"
     users ||--o{ user_avatars : "uploads"
     users ||--o{ items : "sells"
     users ||--o{ sales_history : "private sales history"

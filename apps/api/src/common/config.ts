@@ -62,7 +62,7 @@ export const ConfigSchema = z.object({
 
   // Policy versions (bumping forces users to re-acknowledge)
   POLICY_TOS_VERSION: z.string().min(1).default('2026-12-19'),
-  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12-19'),
+  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12-24'),
 
   // Garage (S3-compatible object storage)
   S3_INTERNAL_ENDPOINT: z.url(),

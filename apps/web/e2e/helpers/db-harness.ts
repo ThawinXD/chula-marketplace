@@ -59,7 +59,7 @@ export function loadLocalEnv(): LocalEnvConfig {
     meiliKey: get("MEILI_WRITE_KEY") || get("MEILI_MASTER_KEY"),
     imgPublicBase: get("IMG_PUBLIC_BASE", "http://img.localhost:3902"),
     policyTosVersion: get("POLICY_TOS_VERSION", "2026-12-19"),
-    policyPrivacyVersion: get("POLICY_PRIVACY_VERSION", "2026-12-19"),
+    policyPrivacyVersion: get("POLICY_PRIVACY_VERSION", "2026-12-24"),
     apiBaseUrl: get("API_BASE_URL", "http://127.0.0.1:8080/v1"),
     internalApiToken,
   };

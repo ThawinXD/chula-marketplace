@@ -340,7 +340,7 @@ It fills in this checkout's path and your user, so the checkout can live anywher
 | When | Job | Lock |
 | :--- | :--- | :--- |
 | `:05` every hour | `hourly`: expiry reminders and grace-window purge claims (`dist/jobs/hourly.js`) | `/tmp/mp-hourly.lock` |
-| 03:30 | `nightly`: 12-step maintenance job as `app_owner` (`dist/jobs/nightly.js`) | `/tmp/mp-nightly.lock` |
+| 03:30 | `nightly`: 13-step maintenance job as `app_owner` (`dist/jobs/nightly.js`) | `/tmp/mp-nightly.lock` |
 | 04:00 | `backup`: the nightly backup, prune and check | `/tmp/mp-backup.lock` |
 | Every 15 minutes (`:10, :25, :40, :55`) | `erasure-backup`: a backup only if an account was erased since the newest snapshot | `/tmp/mp-backup.lock` |
 
@@ -467,7 +467,7 @@ Look at the body when a request to `upload.` returns 403. Cloudflare's block pag
 
 ## Email (Resend)
 
-The API sends four emails: a welcome email once, when a Google sign-in creates an account, and three about a seller's listing: when it expires (it can still be renewed during the 3-day grace window), when reports hide it for review, and when an admin removes it (a report decision or a legal takedown; not the listings removed by banning their seller). Until this section is done, `EMAIL_PROVIDER=console` only logs that an email would go out. The emails go through [Resend](https://resend.com), from a subdomain of yours.
+The API sends five emails: a welcome email once, when a Google sign-in creates an account (always to the Google address); a 6-digit verification code email when a user sets or changes their notification email address; and three about a seller's listing: when it expires (it can still be renewed during the 3-day grace window), when reports hide it for review, and when an admin removes it (a report decision or a legal takedown; not the listings removed by banning their seller). The three listing emails go to the user's confirmed notification email when one is set, otherwise to their Google address. Until this section is done, `EMAIL_PROVIDER=console` only logs that an email would go out. The emails go through [Resend](https://resend.com), from a subdomain of yours.
 
 1. Make a Resend account.
 2. *Domains > Add Domain*: add a subdomain used only for this, such as `mail.horislab.com`, not the bare domain. Its reputation then stays separate from any other mail the domain sends.
@@ -484,10 +484,10 @@ The API sends four emails: a welcome email once, when a Google sign-in creates a
 
    Keep the double quotes around `EMAIL_FROM`. The address must be on the verified domain. Nothing reads replies, and the emails say so.
 
-   `init-secrets.sh` also writes `EMAIL_UNSUBSCRIBE_SECRET`, which signs the unsubscribe links. A `.env.api` made before it existed has no such line: add one, `echo "EMAIL_UNSUBSCRIBE_SECRET=$(openssl rand -hex 32)" >> .env.api`. The API won't start with `EMAIL_PROVIDER=resend` without it. Don't change it afterwards: that breaks the links in every email already sent.
+   `init-secrets.sh` also writes `EMAIL_UNSUBSCRIBE_SECRET`, which signs both the one-click unsubscribe links and email verification codes. A `.env.api` made before it existed has no such line: add one, `echo "EMAIL_UNSUBSCRIBE_SECRET=$(openssl rand -hex 32)" >> .env.api`. The API won't start with `EMAIL_PROVIDER=resend` without it. Don't change it afterwards: that breaks the links in every email already sent and cancels any pending verification codes.
 7. Restart the API: `docker compose up -d api`. If a setting is missing or `EMAIL_FROM` isn't `Name <address>` or a bare address, it stops at once and `docker compose logs api` names the setting.
 
-**Unsubscribe links.** Sellers choose in *บัญชี › การแจ้งเตือน* whether they get expiry reminders and moderation notices (hidden for review, removed by an admin); both start on, and the API checks the choice when it sends. The welcome email is sent regardless. Every expiry and moderation email has a "stop these emails" link in its footer, to a confirmation page on the web app (`/email/unsubscribe`), and a `List-Unsubscribe` header with `List-Unsubscribe-Post` (RFC 8058), so Gmail and others show their own one-click *Unsubscribe* button, which posts to `/api/email/unsubscribe` on the web app. Both carry the user's ID, the category and an HMAC of the two made with `EMAIL_UNSUBSCRIBE_SECRET`; the web app passes them to the API's `POST /v1/email/unsubscribe`, which turns that one category off. A link never expires and can do nothing else, so it needs no sign-in. A skipped email is logged as `Email skipped` with `reason: "opted_out"`.
+**Unsubscribe links.** Sellers choose in *บัญชี › การแจ้งเตือน* whether they get expiry reminders and moderation notices (hidden for review, removed by an admin); both start on, and the API checks the choice when it sends. The welcome and verification-code emails are sent regardless and have no unsubscribe link. Every expiry and moderation email has a "stop these emails" link in its footer, to a confirmation page on the web app (`/email/unsubscribe`), and a `List-Unsubscribe` header with `List-Unsubscribe-Post` (RFC 8058), so Gmail and others show their own one-click *Unsubscribe* button, which posts to `/api/email/unsubscribe` on the web app. Both carry the user's ID, the category and an HMAC of the two made with `EMAIL_UNSUBSCRIBE_SECRET`; the web app passes them to the API's `POST /v1/email/unsubscribe`, which turns that one category off. A link never expires and can do nothing else, so it needs no sign-in. A skipped email is logged as `Email skipped` with `reason: "opted_out"`.
 
 Test the key and the domain from the server. This sends one email to Resend's test address, which only simulates delivery, and prints only Resend's answer (an `id`, or an error name):
 
@@ -497,11 +497,13 @@ Test the key and the domain from the server. This sends one email to Resend's te
   --data "{\"from\":\"$EMAIL_FROM\",\"to\":[\"delivered@resend.dev\"],\"subject\":\"test\",\"text\":\"test\"}"; echo )
 ```
 
-To see the real emails, sign in once with a Google account that has never used the site (the welcome email), wait for one of your own listings to expire (or ask a friend to), or check *Emails* in Resend's dashboard after the next hourly job. The API logs each email it sends as `Email sent (resend)` with the listing's ID (the account's ID for the welcome email), never the address: `docker compose logs api | grep -E 'Email (sent|rejected)|Outbox handler failed'`.
+To see the real emails, sign in once with a Google account that has never used the site (the welcome email), wait for one of your own listings to expire (or ask a friend to), or check *Emails* in Resend's dashboard after the next hourly job. The API logs each email it sends as `Email sent (resend)` with the listing's ID (the account's ID for `WELCOME` and `ADDRESS_CODE`), never the address: `docker compose logs api | grep -E 'Email (sent|rejected)|Outbox handler failed'`. With `EMAIL_PROVIDER=console` and `NODE_ENV=development`, `ADDRESS_CODE` also logs the 6-digit code for local testing.
 
 **What happens when sending fails.** Each email is a row in the `outbox` table, sent by the API with the row's ID as Resend's idempotency key, so a retry after a lost answer is not sent twice (Resend keeps keys for 24 hours).
-* Resend refuses the email itself, such as an invalid address (HTTP 400 or 422): the API logs `Email rejected permanently` with the HTTP status and Resend's error name, and does not try again.
+* Resend refuses the email itself, such as an invalid address (HTTP 400 or 422): the API logs `Email rejected permanently` with the HTTP status and Resend's error name, and does not try again. For `EMAIL_ADDRESS_CODE`, this also marks the pending verification's `send_failed_at` so the Notifications page tells the user the address couldn't be reached, and it doesn't count against the user's daily code limit.
 * Rate limits and quotas (429), Resend outages (5xx), timeouts, and a wrong key or unverified domain (401, 403): the API tries again, waiting twice as long each time, up to 6 hours between tries. A row still failing after 10 tries shows in the nightly job's Discord alert as `stuckOutbox`. Fix the key or domain and the waiting emails go out on their next try.
+
+**Known limit: dead addresses.** Email providers often accept valid-looking addresses up front and report a bounce only later. Because there is no Resend bounce webhook, a verification code sent to a mistyped address that looks valid shows no error (the user sees the spam hint and can try another address), and a confirmed address that later stops working keeps receiving listing emails without automatically switching back to the Google address.
 
 Resend's free plan (checked 17 Dec 2026): 100 emails a day, 3,000 a month, 10 requests a second, and test emails count too. Past the daily quota, emails wait and go out after it resets (midnight UTC).
 

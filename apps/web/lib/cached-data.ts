@@ -23,7 +23,7 @@ const EMPTY_META: MetaResponse = {
   dormBuildings: [],
   predefinedTags: [],
   limits: { ...LIMITS, maxActiveListings: 5 },
-  policyVersions: { tos: "2026-12-19", privacy: "2026-12-19" },
+  policyVersions: { tos: "2026-12-19", privacy: "2026-12-24" },
 };
 
 const EMPTY_BROWSE: BrowseResponse = {

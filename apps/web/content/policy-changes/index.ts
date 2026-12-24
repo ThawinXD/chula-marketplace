@@ -15,6 +15,19 @@ export interface PolicyChangeSummary {
 }
 
 export const POLICY_CHANGES_BY_VERSION: Readonly<Record<string, PolicyChangeSummary>> = {
+  "2026-12-24": {
+    version: "2026-12-24",
+    dateLabel: "24 ธ.ค. 2569",
+    changes: [
+      {
+        title: "ตั้งอีเมลรับการแจ้งเตือนเองได้",
+        description:
+          "เลือกอีเมลอื่นมารับอีเมลแจ้งเตือนประกาศแทนอีเมล Google ได้ โดยส่งรหัสยืนยันผ่าน Resend และลบออกเมื่อคุณยกเลิกหรือลบบัญชี",
+        icon: "message",
+        tone: "info",
+      },
+    ],
+  },
   "2026-12-19": {
     version: "2026-12-19",
     dateLabel: "19 ธ.ค. 2569",
