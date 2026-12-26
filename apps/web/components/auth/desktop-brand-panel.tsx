@@ -10,7 +10,7 @@ export function DesktopBrandPanel() {
   return (
     <aside
       aria-label="เกี่ยวกับตลาดหอ"
-      className="hidden bg-primary-soft px-10 py-8 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[44.444%] lg:min-w-[380px] lg:max-w-[640px] lg:shrink-0 lg:flex-col lg:justify-center xl:px-20"
+      className="hidden bg-primary-soft px-10 py-8 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[44.444%] lg:min-w-[380px] lg:max-w-[640px] lg:shrink-0 lg:flex-col lg:justify-center xl:px-20"
     >
       <div className="mx-auto flex w-full max-w-[480px] flex-col gap-4 xl:gap-5">
         <BrandMark size={72} />

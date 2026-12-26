@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, back: backMock, refresh: vi.fn() }),
 }));
 
+import { StatusProvider } from "@/components/layout/status-provider";
 import { AuthCard } from "./auth-card";
 
 function googleLinks(name: string): HTMLAnchorElement[] {
@@ -80,6 +81,24 @@ describe("AuthCard", () => {
       expect(pushMock).toHaveBeenCalledWith("/");
       expect(backMock).not.toHaveBeenCalled();
     });
+
+    it("renders the site banner inside the right column alongside main, not above the brand panel", () => {
+      render(
+        <StatusProvider maintenanceBanner="ปิดปรับปรุงชั่วคราว">
+          <AuthCard mode="login" />
+        </StatusProvider>,
+      );
+
+      const banners = screen.getAllByRole("complementary", { name: "ประกาศจากทีม" });
+      expect(banners).toHaveLength(1);
+      const banner = banners[0]!;
+      const brandPanel = screen.getByRole("complementary", { name: "เกี่ยวกับตลาดหอ" });
+      const main = screen.getByRole("main");
+
+      expect(banner.parentElement).toBe(main.parentElement);
+      expect(brandPanel.parentElement).not.toBe(banner.parentElement);
+      expect(banner.nextElementSibling).toBe(main);
+    });
   });
 
   describe("signup", () => {
@@ -124,6 +143,26 @@ describe("AuthCard", () => {
 
       await user.click(screen.getByRole("button", { name: "ย้อนกลับ" }));
       expect(pushMock).toHaveBeenCalledWith("/");
+    });
+
+    it("places the banner after the mobile header and inside the desktop right column", () => {
+      render(
+        <StatusProvider maintenanceBanner="ปิดปรับปรุงชั่วคราว">
+          <AuthCard mode="signup" />
+        </StatusProvider>,
+      );
+
+      const banners = screen.getAllByRole("complementary", { name: "ประกาศจากทีม" });
+      expect(banners).toHaveLength(2);
+      const [mobileBanner, desktopBanner] = banners;
+      const brandPanel = screen.getByRole("complementary", { name: "เกี่ยวกับตลาดหอ" });
+      const mains = screen.getAllByRole("main");
+
+      expect(mobileBanner!.previousElementSibling?.tagName).toBe("HEADER");
+      expect(mobileBanner!.nextElementSibling).toBe(mains[0]);
+      expect(desktopBanner!.parentElement).toBe(mains[1]!.parentElement);
+      expect(brandPanel.parentElement).not.toBe(desktopBanner!.parentElement);
+      expect(desktopBanner!.nextElementSibling).toBe(mains[1]);
     });
   });
 });

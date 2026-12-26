@@ -128,13 +128,13 @@ export function WelcomeForm({
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-bg">
-      <SiteBanner />
+    <div className="flex min-h-dvh flex-col bg-bg lg:flex-row">
+      <DesktopBrandPanel />
 
-      <div className="flex flex-1 flex-col lg:flex-row">
-        <DesktopBrandPanel />
+      <div className="flex min-w-0 flex-1 flex-col bg-bg">
+        <SiteBanner />
 
-        <main className="flex flex-1 flex-col bg-bg lg:items-center lg:px-8 lg:py-6">
+        <main className="flex flex-1 flex-col lg:items-center lg:px-8 lg:py-6">
           <div className="flex flex-1 flex-col lg:my-auto lg:w-full lg:max-w-[520px] lg:flex-none">
             <form onSubmit={handleSubmit} className="flex flex-1 flex-col justify-between lg:flex-none">
               <div className="flex flex-1 flex-col justify-between lg:rounded-[20px] lg:border lg:border-border lg:bg-surface lg:p-8">

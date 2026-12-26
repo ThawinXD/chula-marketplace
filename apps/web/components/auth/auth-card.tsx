@@ -100,7 +100,10 @@ function LoginScreen({
     <div className={`flex-1 flex-col lg:flex-row ${className}`}>
       <DesktopBrandPanel />
 
-      <main className="flex flex-1 flex-col bg-surface lg:items-center lg:justify-center lg:gap-4 lg:bg-bg lg:px-8 lg:py-6">
+      <div className="flex min-w-0 flex-1 flex-col bg-surface lg:bg-bg">
+        <SiteBanner />
+
+        <main className="flex flex-1 flex-col lg:items-center lg:justify-center lg:gap-4 lg:px-8 lg:py-6">
         <div className="mx-auto flex w-full max-w-[520px] flex-1 flex-col lg:mx-0 lg:w-[440px] lg:max-w-none lg:flex-none">
           <div className="lg:hidden">
             <div className="px-2 py-1">
@@ -190,7 +193,8 @@ function LoginScreen({
         >
           {AUTH_COPY.backToListings}
         </Link>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }
@@ -223,6 +227,8 @@ function SignupScreen({
           <span className="h-10 w-10 shrink-0" aria-hidden="true" />
         </div>
       </header>
+
+      <SiteBanner />
 
       <main className="flex flex-1 flex-col">
         <div className="mx-auto flex w-full max-w-[520px] flex-1 flex-col gap-5 px-4 py-5">
@@ -312,7 +318,6 @@ export function AuthCard({ mode, errorCode, nextPath }: AuthCardProps) {
     const loginHref = safeNext === "/" ? "/login" : `/login?next=${encodeURIComponent(safeNext)}`;
     return (
       <div className="flex min-h-dvh flex-col bg-bg">
-        <SiteBanner />
         <SignupScreen
           {...screenProps}
           googleLabel={googleButtonLabel(errorCode, AUTH_COPY.googleSignup)}
@@ -329,7 +334,6 @@ export function AuthCard({ mode, errorCode, nextPath }: AuthCardProps) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-surface lg:bg-bg">
-      <SiteBanner />
       <LoginScreen
         {...screenProps}
         googleLabel={googleButtonLabel(errorCode, AUTH_COPY.googleLogin)}

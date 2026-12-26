@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
+import { StatusProvider } from "@/components/layout/status-provider";
 import { WelcomeForm } from "./welcome-form";
 
 describe("WelcomeForm", () => {
@@ -142,5 +143,28 @@ describe("WelcomeForm", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toContain(OFFLINE_BANNER_COPY);
     });
+  });
+
+  it("renders the site banner inside the right column alongside main, not above the brand panel", () => {
+    render(
+      <StatusProvider maintenanceBanner="ปิดปรับปรุงชั่วคราว">
+        <WelcomeForm
+          isPolicyUpdate={false}
+          nextPath="/sell"
+          policyDateLabel="4 ธ.ค. 2569"
+          changes={POLICY_CHANGES_BY_VERSION["2026-12"]!.changes}
+        />
+      </StatusProvider>,
+    );
+
+    const banners = screen.getAllByRole("complementary", { name: "ประกาศจากทีม" });
+    expect(banners).toHaveLength(1);
+    const banner = banners[0]!;
+    const brandPanel = screen.getByRole("complementary", { name: "เกี่ยวกับตลาดหอ" });
+    const main = screen.getByRole("main");
+
+    expect(banner.parentElement).toBe(main.parentElement);
+    expect(brandPanel.parentElement).not.toBe(banner.parentElement);
+    expect(banner.nextElementSibling).toBe(main);
   });
 });
