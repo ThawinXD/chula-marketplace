@@ -79,6 +79,9 @@ MEILI_WRITE_KEY=
 AUTH_REQUIRE_CHULA=false
 REVEAL_REQUIRE_CHULA=false
 MAX_ACTIVE_LISTINGS=5
+# Photos per listing, 1-10. After a change: docker compose up -d api
+IMAGES_PER_LISTING_MIN=1
+IMAGES_PER_LISTING_MAX=3
 # Cloudflare cache purge: a token with only the Zone > Cache Purge permission.
 CF_ZONE_ID=
 CF_API_TOKEN=

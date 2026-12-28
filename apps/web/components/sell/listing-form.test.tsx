@@ -1,5 +1,6 @@
 import {
   LIMITS,
+  RUNTIME_LIMIT_DEFAULTS,
   type MetaResponse,
   type Profile,
   type SellerItem,
@@ -79,7 +80,7 @@ const meta = {
   categories: [lookup(1, "เครื่องใช้ไฟฟ้า"), lookup(2, "หนังสือ")],
   dormBuildings: [lookup(10, "ตึกจำปา"), lookup(11, "ตึกพุดตาน")],
   predefinedTags: ["ของใช้หอ"],
-  limits: { ...LIMITS, maxActiveListings: 5 },
+  limits: { ...LIMITS, ...RUNTIME_LIMIT_DEFAULTS },
   policyVersions: { tos: "1", privacy: "1" },
 } as MetaResponse;
 
@@ -161,7 +162,7 @@ describe("ListingForm (sell)", () => {
     const { container } = renderCreate();
 
     for (const label of [
-      `รูปภาพ (${LIMITS.imagesPerListing.min}–${LIMITS.imagesPerListing.max} รูป)`,
+      "รูปภาพ (1–3 รูป)",
       "ชื่อสินค้า",
       "ราคา (บาท)",
       "หมวดหมู่",

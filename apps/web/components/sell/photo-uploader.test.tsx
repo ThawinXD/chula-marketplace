@@ -58,6 +58,9 @@ function Harness({
     <>
       <PhotoUploader
         tiles={tiles}
+        minPhotos={1}
+        maxPhotos={3}
+        maxUnpublishedUploads={6}
         onChange={setTiles}
         mode={mode}
         onSessionExpired={onSessionExpired}

@@ -1,5 +1,6 @@
 import {
   LIMITS,
+  RUNTIME_LIMIT_DEFAULTS,
   type BrowseResponse,
   type ItemCard as ItemCardData,
   type MetaResponse,
@@ -50,7 +51,7 @@ const META: MetaResponse = {
     { id: 2, slug: "champa", nameTh: "ตึกจำปา", shortNameTh: "จำปา", nameEn: "Champa" },
   ],
   predefinedTags: [],
-  limits: { ...LIMITS, maxActiveListings: 5 },
+  limits: { ...LIMITS, ...RUNTIME_LIMIT_DEFAULTS },
   policyVersions: { tos: "1", privacy: "1" },
 };
 

@@ -1,5 +1,6 @@
 import {
   LIMITS,
+  RUNTIME_LIMIT_DEFAULTS,
   type AdminOpenReportGroup,
   type MetaResponse,
   type TakedownRequestItem,
@@ -41,7 +42,7 @@ const meta: MetaResponse = {
   categories: [{ id: 1, slug: "cat1", nameTh: "ทั่วไป", shortNameTh: "ทั่วไป", nameEn: "General" }],
   dormBuildings: [],
   predefinedTags: [],
-  limits: { ...LIMITS, maxActiveListings: 5 },
+  limits: { ...LIMITS, ...RUNTIME_LIMIT_DEFAULTS },
   policyVersions: { tos: "2026-12", privacy: "2026-12" },
 };
 

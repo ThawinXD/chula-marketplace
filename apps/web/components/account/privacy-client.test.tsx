@@ -39,7 +39,7 @@ describe("PrivacyClient", () => {
     const download = screen.getByRole("button", { name: "ดาวน์โหลด JSON" });
     expect(download.querySelector("svg")).toBeNull();
     expect(screen.getByText("วันนี้ดาวน์โหลดได้อีก 2 ครั้ง")).toBeTruthy();
-    expect(screen.getByText(/คุณรับทราบฉบับ/).textContent).toBe("คุณรับทราบฉบับ 4 ธ.ค. 2569 แล้ว");
+    expect(screen.getByText(/คุณรับทราบฉบับ/).textContent).toBe("คุณรับทราบฉบับ 28 ธ.ค. 2569 แล้ว");
   });
 
   it("opens the delete confirmation without a close button and keeps the typed confirmation", () => {

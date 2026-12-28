@@ -98,8 +98,11 @@ export const CONTACT_LIMIT_COPY = {
 export const PHOTO_UPLOAD_COPY = {
   unsupportedFormat: "รูปนี้ใช้ไม่ได้ เลือกไฟล์ JPEG หรือ PNG",
   tooLargeAfterResize: "รูปนี้ใหญ่เกินไป ลองเลือกรูปอื่น",
-  tooManySelected: `ใส่ได้สูงสุด ${LIMITS.imagesPerListing.max} รูป ระบบเพิ่มให้ ${LIMITS.imagesPerListing.max} รูปแรก`,
-  uploadLimitReached: `มีรูปที่อัปโหลดแต่ยังไม่ได้ลงประกาศครบ ${LIMITS.maxUnpublishedUploads} รูปแล้ว ลบรูปที่ไม่ใช้ออก หรือรอ 24 ชั่วโมง`,
+  /** `max` is the server's photos-per-listing setting (GET /meta `limits.imagesPerListing.max`). */
+  tooManySelected: (max: number) => `ใส่ได้สูงสุด ${max} รูป ระบบเพิ่มให้ ${max} รูปแรก`,
+  /** `max` is `limits.maxUnpublishedUploads` from GET /meta; left out where the page doesn't have it. */
+  uploadLimitReached: (max?: number) =>
+    `มีรูปที่อัปโหลดแต่ยังไม่ได้ลงประกาศครบ${max === undefined ? "จำนวน" : ` ${max} รูป`}แล้ว ลบรูปที่ไม่ใช้ออก หรือรอ 24 ชั่วโมง`,
   rateLimited: "เลือกรูปบ่อยเกินไป รอสักครู่แล้วลองใหม่",
   networkFailed: "อัปโหลดไม่สำเร็จ แตะรูปเพื่อลองใหม่",
   imageInvalidAtIndex: (indexOneBased: number) =>
@@ -107,7 +110,8 @@ export const PHOTO_UPLOAD_COPY = {
 } as const;
 
 export const SELL_FIELD_COPY = {
-  images: `ใส่รูปอย่างน้อย ${LIMITS.imagesPerListing.min} รูป`,
+  /** `min` is the server's setting (GET /meta `limits.imagesPerListing.min`). */
+  images: (min: number) => `ใส่รูปอย่างน้อย ${min} รูป`,
   title: `ชื่อสินค้าต้องมี ${LIMITS.titleChars.min}–${LIMITS.titleChars.max} ตัวอักษร`,
   priceThb: `ใส่ราคาเป็นตัวเลข 0–${LIMITS.priceThb.max.toLocaleString("th-TH")} บาท ใส่ 0 ถ้าให้ฟรี`,
   categoryId: "กรุณาเลือกหมวดหมู่",
@@ -135,7 +139,8 @@ export const SELL_FORM_COPY = {
   editExpiryNotice: (untilLabel: string) => `การแก้ไขไม่เปลี่ยนวันหมดอายุ ประกาศนี้${untilLabel}`,
   expiryNote: `หมดอายุใน ${LIMITS.listingDays} วัน ต่ออายุได้ภายใน ${LIMITS.graceHours / 24} วันหลังหมดอายุ`,
   editSavedNote: "บันทึกแล้ว ประกาศจะอัปเดตทันที",
-  photosLabel: `รูปภาพ (${LIMITS.imagesPerListing.min}–${LIMITS.imagesPerListing.max} รูป)`,
+  /** `min` and `max` are the server's settings (GET /meta `limits.imagesPerListing`). */
+  photosLabel: (min: number, max: number) => (min === max ? `รูปภาพ (${max} รูป)` : `รูปภาพ (${min}–${max} รูป)`),
   photosCreateSubtitle: "รูปแรกคือรูปหลัก ลากเพื่อเรียงลำดับ",
   photosEditSubtitle: "รูปที่ถูกแทนที่หรือลบออก จะถูกลบถาวรเมื่อกดบันทึก",
   photosEditHelper: "รูปที่ถูกแทนที่หรือลบออกจะถูกลบถาวรเมื่อกดบันทึก",
@@ -391,7 +396,7 @@ export function profileErrorCopy(
     case "IMAGE_INVALID":
       return "รูปโปรไฟล์ใช้ไม่ได้ เลือกไฟล์ JPEG หรือ PNG ขนาดไม่เกิน 3 MB";
     case "UPLOAD_LIMIT_REACHED":
-      return PHOTO_UPLOAD_COPY.uploadLimitReached;
+      return PHOTO_UPLOAD_COPY.uploadLimitReached();
     case "RATE_LIMITED": {
       const hours = hoursFromRetryAfter(retryAfterSec);
       return `แก้ไขโปรไฟล์บ่อยเกินไป ลองใหม่ได้ในอีก ${hours} ชั่วโมง`;

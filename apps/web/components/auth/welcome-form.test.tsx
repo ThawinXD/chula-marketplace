@@ -35,7 +35,7 @@ describe("WelcomeForm", () => {
         isPolicyUpdate={false}
         nextPath="/sell"
         policyDateLabel="4 ธ.ค. 2569"
-        changes={POLICY_CHANGES_BY_VERSION["2026-12"]!.changes}
+        changes={POLICY_CHANGES_BY_VERSION["2026-12-28"]!.changes}
       />,
     );
 
@@ -132,7 +132,7 @@ describe("WelcomeForm", () => {
         isPolicyUpdate={false}
         nextPath="/sell"
         policyDateLabel="4 ธ.ค. 2569"
-        changes={POLICY_CHANGES_BY_VERSION["2026-12"]!.changes}
+        changes={POLICY_CHANGES_BY_VERSION["2026-12-28"]!.changes}
       />,
     );
 
@@ -152,7 +152,7 @@ describe("WelcomeForm", () => {
           isPolicyUpdate={false}
           nextPath="/sell"
           policyDateLabel="4 ธ.ค. 2569"
-          changes={POLICY_CHANGES_BY_VERSION["2026-12"]!.changes}
+          changes={POLICY_CHANGES_BY_VERSION["2026-12-28"]!.changes}
         />
       </StatusProvider>,
     );

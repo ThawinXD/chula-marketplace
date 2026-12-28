@@ -1,3 +1,4 @@
+import { LIMITS, RUNTIME_LIMIT_DEFAULTS } from '@chula-marketplace/shared';
 import { z } from 'zod';
 
 const BooleanEnv = z
@@ -55,14 +56,31 @@ export const ConfigSchema = z.object({
   AUTH_REQUIRE_CHULA: BooleanEnv.default(false),
   REVEAL_REQUIRE_CHULA: BooleanEnv.default(false),
 
-  // Sessions & listing quota
+  // Sessions, listing quota and photos per listing
   SESSION_IDLE_DAYS: z.coerce.number().int().min(1).max(365).default(14),
   SESSION_MAX_DAYS: z.coerce.number().int().min(1).max(365).default(30),
-  MAX_ACTIVE_LISTINGS: z.coerce.number().int().min(1).max(50).default(5),
+  MAX_ACTIVE_LISTINGS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .default(RUNTIME_LIMIT_DEFAULTS.maxActiveListings),
+  IMAGES_PER_LISTING_MIN: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(LIMITS.imagesPerListingCap)
+    .default(RUNTIME_LIMIT_DEFAULTS.imagesPerListing.min),
+  IMAGES_PER_LISTING_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(LIMITS.imagesPerListingCap)
+    .default(RUNTIME_LIMIT_DEFAULTS.imagesPerListing.max),
 
   // Policy versions (bumping forces users to re-acknowledge)
-  POLICY_TOS_VERSION: z.string().min(1).default('2026-12-19'),
-  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12-24'),
+  POLICY_TOS_VERSION: z.string().min(1).default('2026-12-28'),
+  POLICY_PRIVACY_VERSION: z.string().min(1).default('2026-12-28'),
 
   // Garage (S3-compatible object storage)
   S3_INTERNAL_ENDPOINT: z.url(),
@@ -108,6 +126,13 @@ export const ConfigSchema = z.object({
       code: 'custom',
       path: ['SESSION_IDLE_DAYS'],
       message: 'SESSION_IDLE_DAYS must be <= SESSION_MAX_DAYS',
+    });
+  }
+  if (cfg.IMAGES_PER_LISTING_MIN > cfg.IMAGES_PER_LISTING_MAX) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['IMAGES_PER_LISTING_MIN'],
+      message: 'IMAGES_PER_LISTING_MIN must be <= IMAGES_PER_LISTING_MAX',
     });
   }
   if (Boolean(cfg.CF_ZONE_ID) !== Boolean(cfg.CF_API_TOKEN)) {

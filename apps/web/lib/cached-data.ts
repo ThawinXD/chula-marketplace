@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import {
   LIMITS,
+  RUNTIME_LIMIT_DEFAULTS,
   UuidSchema,
   type BrowseResponse,
   type ItemCard,
@@ -22,8 +23,8 @@ const EMPTY_META: MetaResponse = {
   categories: [],
   dormBuildings: [],
   predefinedTags: [],
-  limits: { ...LIMITS, maxActiveListings: 5 },
-  policyVersions: { tos: "2026-12-19", privacy: "2026-12-24" },
+  limits: { ...LIMITS, ...RUNTIME_LIMIT_DEFAULTS },
+  policyVersions: { tos: "2026-12-28", privacy: "2026-12-28" },
 };
 
 const EMPTY_BROWSE: BrowseResponse = {

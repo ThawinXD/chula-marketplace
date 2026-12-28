@@ -1,10 +1,11 @@
 // Domain limits shared across web and API.
-// Live listings per seller is runtime configuration (MAX_ACTIVE_LISTINGS), not a static constant here.
+// Live listings per seller and photos per listing are server settings, not constants here: see
+// RUNTIME_LIMIT_DEFAULTS below.
 export const LIMITS = {
   listingDays: 14,
   graceHours: 72,
-  imagesPerListing: { min: 1, max: 3 },
-  maxUnpublishedUploads: 6,
+  // The most photos any setting may allow; the database refuses a photo position above it.
+  imagesPerListingCap: 10,
   uploadMaxBytes: 3 * 1024 * 1024,
   uploadSlotTtlSeconds: 600,
   titleChars: { min: 3, max: 80 },
@@ -47,6 +48,28 @@ export const LIMITS = {
   notificationsShown: 50,
   notificationRetentionDays: 90,
 } as const;
+
+/**
+ * Limits the API reads from its environment (MAX_ACTIVE_LISTINGS, IMAGES_PER_LISTING_MIN,
+ * IMAGES_PER_LISTING_MAX) and sends to the web app in GET /meta `limits`.
+ */
+export interface RuntimeLimits {
+  maxActiveListings: number;
+  imagesPerListing: { min: number; max: number };
+  /** Photos uploaded but not yet in a listing, per user over 24 hours: two listings' worth. */
+  maxUnpublishedUploads: number;
+}
+
+export function maxUnpublishedUploadsFor(imagesPerListingMax: number): number {
+  return imagesPerListingMax * 2;
+}
+
+/** The values used when a setting is missing. */
+export const RUNTIME_LIMIT_DEFAULTS: RuntimeLimits = {
+  maxActiveListings: 5,
+  imagesPerListing: { min: 1, max: 3 },
+  maxUnpublishedUploads: maxUnpublishedUploadsFor(3),
+};
 
 export type RateLimitScope = 'global' | 'ip' | 'user' | 'ip_item';
 

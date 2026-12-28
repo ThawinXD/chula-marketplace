@@ -287,6 +287,30 @@ docker compose exec postgres psql -U app_owner -d marketplace -c \
 - **Keep a record:** a role change made here isn't in `access_logs`, because it doesn't go through the API. Record who was made an admin or removed, when and by whom in the admin register.
 - **Local development:** from the repository root, `pnpm db:psql` opens `psql` as `app_owner` on the dev stack; run the same `UPDATE` there. This works the same in PowerShell and bash.
 
+## Listing limits
+
+Three limits are settings in `.env.api`, so they change without a new release:
+
+| Setting | Default | Allowed |
+|---|---|---|
+| `MAX_ACTIVE_LISTINGS` | 5 | 1–50 live listings per seller |
+| `IMAGES_PER_LISTING_MIN` | 1 | 1–10 photos, and not more than the maximum |
+| `IMAGES_PER_LISTING_MAX` | 3 | 1–10 photos |
+
+A `.env.api` made before the photo settings existed has no lines for them, and the defaults apply: add the lines to change them. Then, in `infra/` on the server:
+
+```bash
+nano .env.api
+docker compose up -d api        # recreates the container; `restart` would keep the old values
+docker compose exec api printenv MAX_ACTIVE_LISTINGS IMAGES_PER_LISTING_MIN IMAGES_PER_LISTING_MAX
+```
+
+The API won't start with a value outside the range, and `docker compose logs api` names the setting. The API applies the change at once; the website shows the new numbers within 5 minutes, because it caches them.
+
+**Lowering a limit doesn't touch existing listings.** Sellers over the new number of listings can't publish or renew until they're under it, but can still edit and end. A listing with more photos than the new maximum keeps them: its seller can reorder or remove photos, but not add more. Each upload request may hold at most one listing's worth of photos, and a user may have twice that uploaded and not yet published over 24 hours.
+
+Every other limit (listing days, text lengths, rate limits) is in `packages/shared/src/limits.ts` and needs a release.
+
 ## Stored photos (Garage)
 
 Garage has no web interface, and its own command shows bucket totals but can't list files. From `infra/`:

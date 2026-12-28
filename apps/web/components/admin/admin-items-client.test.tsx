@@ -1,4 +1,4 @@
-import { LIMITS, type AdminItemSummary, type MetaResponse } from "@chula-marketplace/shared";
+import { LIMITS, RUNTIME_LIMIT_DEFAULTS, type AdminItemSummary, type MetaResponse } from "@chula-marketplace/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminErrorCopy } from "@/lib/copy/admin";
@@ -33,7 +33,7 @@ const meta: MetaResponse = {
   categories: [{ id: 1, slug: "cat1", nameTh: "ทั่วไป", shortNameTh: "ทั่วไป", nameEn: "General" }],
   dormBuildings: [],
   predefinedTags: [],
-  limits: { ...LIMITS, maxActiveListings: 5 },
+  limits: { ...LIMITS, ...RUNTIME_LIMIT_DEFAULTS },
   policyVersions: { tos: "2026-12", privacy: "2026-12" },
 };
 

@@ -243,8 +243,10 @@ describe('images and profile photos', () => {
     await image({ purge_status: 'PENDING', next_attempt_at: new Date() });
   });
 
-  it('allows at most 3 images per listing by display order', async () => {
-    await expectPgError(image({ display_order: 4 }), CHECK_VIOLATION, 'item_images_display_order_check');
+  it('allows photo positions 1 to 10 per listing', async () => {
+    await image({ display_order: 10 });
+    await expectPgError(image({ display_order: 11 }), CHECK_VIOLATION, 'item_images_display_order_check');
+    await expectPgError(image({ display_order: 0 }), CHECK_VIOLATION, 'item_images_display_order_check');
   });
 
   it('allows one current profile photo per user (user_avatars_one_current)', async () => {

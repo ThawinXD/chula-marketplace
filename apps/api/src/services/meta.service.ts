@@ -3,6 +3,7 @@ import {
   codePointLength,
   extractSuggestionWords,
   LIMITS,
+  maxUnpublishedUploadsFor,
   normalizeSuggestionText,
   pickSuggestions,
   type MetaResponse,
@@ -77,6 +78,11 @@ export class MetaService {
       limits: {
         ...LIMITS,
         maxActiveListings: this.config.MAX_ACTIVE_LISTINGS,
+        imagesPerListing: {
+          min: this.config.IMAGES_PER_LISTING_MIN,
+          max: this.config.IMAGES_PER_LISTING_MAX,
+        },
+        maxUnpublishedUploads: maxUnpublishedUploadsFor(this.config.IMAGES_PER_LISTING_MAX),
       },
       policyVersions: {
         tos: this.config.POLICY_TOS_VERSION,

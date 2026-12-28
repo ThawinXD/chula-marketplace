@@ -39,7 +39,7 @@ function makeContext(): RequestContext {
   };
 }
 
-function createHarness() {
+function createHarness(photoLimits: { min: number; max: number } = { min: 1, max: 3 }) {
   const tx = { kind: 'tx' };
   const now = new Date();
   const future = new Date(now.getTime() + 7 * 86_400_000);
@@ -171,7 +171,11 @@ function createHarness() {
 
   const service = new ItemsService(
     db,
-    { IMG_PUBLIC_BASE: 'http://img.localhost:3902' } as Config,
+    {
+      IMG_PUBLIC_BASE: 'http://img.localhost:3902',
+      IMAGES_PER_LISTING_MIN: photoLimits.min,
+      IMAGES_PER_LISTING_MAX: photoLimits.max,
+    } as Config,
     {} as ViewDeduplicator,
     createPinoLogger('silent', 'test'),
     {} as UsersRepository,
@@ -297,5 +301,66 @@ describe('ItemsService.edit', () => {
     expect(updateFieldsCalls).toEqual([
       { tx, itemId: 'item-1', fields: { title: 'Updated Lamp' } },
     ]);
+  });
+});
+
+describe('ItemsService photos per listing', () => {
+  const uploadIds = (n: number) =>
+    Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`);
+
+  it('refuses to publish more photos than IMAGES_PER_LISTING_MAX allows', async () => {
+    const { service } = createHarness({ min: 1, max: 3 });
+    await expect(
+      service.publish(makeContext(), {
+        title: 'Desk Lamp',
+        description: '',
+        priceThb: 100,
+        categoryId: 1,
+        dormBuildingId: null,
+        tags: [],
+        contactLinks: { line: 'seller_id' },
+        uploadIds: uploadIds(4),
+        contactVisibilityAck: true,
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { fields: { uploadIds: 'IMAGE_COUNT' }, min: 1, max: 3 },
+    });
+  });
+
+  it('refuses to publish fewer photos than IMAGES_PER_LISTING_MIN asks for', async () => {
+    const { service } = createHarness({ min: 2, max: 5 });
+    await expect(
+      service.publish(makeContext(), {
+        title: 'Desk Lamp',
+        description: '',
+        priceThb: 100,
+        categoryId: 1,
+        dormBuildingId: null,
+        tags: [],
+        contactLinks: { line: 'seller_id' },
+        uploadIds: uploadIds(1),
+        contactVisibilityAck: true,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', details: { min: 2, max: 5 } });
+  });
+
+  it('lets an edit keep the two photos a listing has after the maximum drops to 1', async () => {
+    const { service } = createHarness({ min: 1, max: 1 });
+    await expect(
+      service.edit(makeContext(), 'item-1', { images: [{ imageId: 'img-2' }, { imageId: 'img-1' }] }),
+    ).resolves.toBeDefined();
+  });
+
+  it('refuses an edit that adds a photo beyond both the maximum and the current count', async () => {
+    const { service } = createHarness({ min: 1, max: 2 });
+    await expect(
+      service.edit(makeContext(), 'item-1', {
+        images: [{ imageId: 'img-1' }, { imageId: 'img-2' }, { uploadId: uploadIds(1)[0]! }],
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { fields: { images: 'IMAGE_COUNT' }, min: 1, max: 2 },
+    });
   });
 });

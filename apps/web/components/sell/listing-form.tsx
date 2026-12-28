@@ -139,6 +139,18 @@ function ListingFormInner({
     savedContacts?.line || savedContacts?.instagram || savedContacts?.facebook,
   );
 
+  // Photos per listing come from the server's settings. An edit may keep the photos a listing
+  // already has after the settings change, as the API allows, but not move further outside them.
+  const serverPhotoLimits = meta.limits.imagesPerListing;
+  const existingPhotoCount = mode === "edit" && existingItem ? existingItem.images.length : null;
+  const photoLimits =
+    existingPhotoCount === null
+      ? serverPhotoLimits
+      : {
+          min: Math.min(serverPhotoLimits.min, existingPhotoCount),
+          max: Math.max(serverPhotoLimits.max, existingPhotoCount),
+        };
+
   // Initial form state (hydrating from sessionStorage draft on client mount without effect setState)
   const [tiles, setTiles] = useState<PhotoTile[]>(() => {
     if (mode === "edit" && existingItem) {
@@ -489,7 +501,7 @@ function ListingFormInner({
         key === "images" ||
         key.startsWith("images.")
       ) {
-        mapped.images = SELL_FIELD_COPY.images;
+        mapped.images = SELL_FIELD_COPY.images(photoLimits.min);
       } else if (key === "title") {
         mapped.title = SELL_FIELD_COPY.title;
       } else if (key === "priceThb") {
@@ -539,8 +551,10 @@ function ListingFormInner({
       nextErrors.images = "รอให้อัปโหลดรูปเสร็จก่อนลงประกาศ";
     } else if (hasFailed) {
       nextErrors.images = "ลบรูปที่อัปโหลดไม่สำเร็จหรือแตะลองใหม่ก่อนลงประกาศ";
-    } else if (readyTiles.length < LIMITS.imagesPerListing.min) {
-      nextErrors.images = SELL_FIELD_COPY.images;
+    } else if (readyTiles.length < photoLimits.min) {
+      nextErrors.images = SELL_FIELD_COPY.images(photoLimits.min);
+    } else if (readyTiles.length > photoLimits.max) {
+      nextErrors.images = PHOTO_UPLOAD_COPY.tooManySelected(photoLimits.max);
     }
 
     const cleanedTitle = cleanSingleLine(title);
@@ -969,6 +983,9 @@ function ListingFormInner({
             <section id="field-images" className={SECTION_CLASS}>
               <PhotoUploader
                 tiles={tiles}
+                minPhotos={photoLimits.min}
+                maxPhotos={photoLimits.max}
+                maxUnpublishedUploads={meta.limits.maxUnpublishedUploads}
                 onChange={(action) => {
                   setTiles(action);
                   setFieldErrors((prev) => (prev.images ? { ...prev, images: undefined } : prev));

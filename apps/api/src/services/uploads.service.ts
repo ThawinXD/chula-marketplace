@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import {
   LIMITS,
+  maxUnpublishedUploadsFor,
   type UploadSlotsRequest,
   type UploadSlotsResponse,
 } from '@chula-marketplace/shared';
 import { BUCKETS } from '@chula-marketplace/storage';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../common/app-error.ts';
+import type { Config } from '../common/config.ts';
+import { CONFIG } from '../common/tokens.ts';
 import type { RequestContext } from '../common/request-context.ts';
 import { StorageAdapter } from '../data/adapters/storage.adapter.ts';
 
@@ -18,15 +21,26 @@ export class UploadsService {
   private readonly issuedSlots = new Map<string, Map<string, number>>();
   private readonly userLocks = new Map<string, Promise<void>>();
 
-  constructor(private readonly storage: StorageAdapter) {}
+  constructor(
+    private readonly storage: StorageAdapter,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
 
   /**
-   * Issues 1-3 presigned POST upload slots into the private `uploads` bucket,
-   * enforcing the per-user limit of 6 unpublished uploads across both recent
-   * uploaded objects (24h) and still-valid unuploaded slot reservations.
+   * Issues presigned POST upload slots into the private `uploads` bucket, at most one listing's
+   * worth of photos at a time, enforcing the per-user limit of two listings' worth of unpublished
+   * uploads across both recent uploaded objects (24h) and still-valid unuploaded slot reservations.
    */
   async issueSlots(ctx: RequestContext, req: UploadSlotsRequest): Promise<UploadSlotsResponse> {
     const userId = ctx.actor!.userId;
+    const perListingMax = this.config.IMAGES_PER_LISTING_MAX;
+    if (req.files.length > perListingMax) {
+      throw new AppError('VALIDATION_FAILED', {
+        fields: { files: 'IMAGE_COUNT' },
+        min: 1,
+        max: perListingMax,
+      });
+    }
     return this.withUserLock(userId, async () => {
       const prefix = `${userId}/`;
       const existing = await this.storage.list(BUCKETS.uploads, prefix);
@@ -48,7 +62,7 @@ export class UploadsService {
         }
       }
 
-      if (countedIds.size + req.files.length > LIMITS.maxUnpublishedUploads) {
+      if (countedIds.size + req.files.length > maxUnpublishedUploadsFor(perListingMax)) {
         throw new AppError('UPLOAD_LIMIT_REACHED');
       }
 

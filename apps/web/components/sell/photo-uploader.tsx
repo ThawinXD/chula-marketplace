@@ -1,6 +1,6 @@
 "use client";
 
-import { LIMITS, type UploadSlot } from "@chula-marketplace/shared";
+import type { UploadSlot } from "@chula-marketplace/shared";
 import { AlertTriangle, Camera, ImageIcon, RefreshCw, ShieldCheck, Star, X } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -41,6 +41,11 @@ export type PhotoTile =
 
 export interface PhotoUploaderProps {
   tiles: PhotoTile[];
+  /** Photos per listing, from the server's settings (GET /meta `limits.imagesPerListing`). */
+  minPhotos: number;
+  maxPhotos: number;
+  /** GET /meta `limits.maxUnpublishedUploads`, named in the "too many uploads" message. */
+  maxUnpublishedUploads: number;
   onChange: React.Dispatch<React.SetStateAction<PhotoTile[]>>;
   error?: string;
   disabled?: boolean;
@@ -57,6 +62,9 @@ function isImageFile(file: File): boolean {
 
 export function PhotoUploader({
   tiles,
+  minPhotos,
+  maxPhotos,
+  maxUnpublishedUploads,
   onChange,
   error,
   disabled = false,
@@ -263,7 +271,7 @@ export function PhotoUploader({
 
       const errorMessage =
         slotRes.code === "UPLOAD_LIMIT_REACHED"
-          ? PHOTO_UPLOAD_COPY.uploadLimitReached
+          ? PHOTO_UPLOAD_COPY.uploadLimitReached(maxUnpublishedUploads)
           : slotRes.code === "RATE_LIMITED"
             ? PHOTO_UPLOAD_COPY.rateLimited
             : PHOTO_UPLOAD_COPY.networkFailed;
@@ -362,14 +370,14 @@ export function PhotoUploader({
   function addFiles(selected: File[]) {
     if (disabled || selected.length === 0) return;
 
-    const remaining = LIMITS.imagesPerListing.max - tiles.length;
+    const remaining = maxPhotos - tiles.length;
     if (remaining <= 0) {
-      setNotice(PHOTO_UPLOAD_COPY.tooManySelected);
+      setNotice(PHOTO_UPLOAD_COPY.tooManySelected(maxPhotos));
       return;
     }
 
     if (selected.length > remaining) {
-      setNotice(PHOTO_UPLOAD_COPY.tooManySelected);
+      setNotice(PHOTO_UPLOAD_COPY.tooManySelected(maxPhotos));
     } else {
       setNotice(null);
     }
@@ -491,7 +499,7 @@ export function PhotoUploader({
     return Array.from(e.dataTransfer.types).includes("Files");
   }
 
-  const canAddMore = tiles.length < LIMITS.imagesPerListing.max && !disabled;
+  const canAddMore = tiles.length < maxPhotos && !disabled;
   const helperText =
     mode === "edit" ? SELL_FORM_COPY.photosEditHelper : SELL_FORM_COPY.photosPrivacy;
 
@@ -517,7 +525,7 @@ export function PhotoUploader({
     >
       <div className="flex flex-col gap-0.5">
         <h2 className="text-[13px] leading-[18px] font-medium text-text md:text-[17px] md:leading-[26px] md:font-semibold">
-          {SELL_FORM_COPY.photosLabel}
+          {SELL_FORM_COPY.photosLabel(minPhotos, maxPhotos)}
         </h2>
         <p className="hidden text-[15px] leading-[22px] text-text-muted md:block">
           {mode === "edit" ? SELL_FORM_COPY.photosEditSubtitle : SELL_FORM_COPY.photosCreateSubtitle}

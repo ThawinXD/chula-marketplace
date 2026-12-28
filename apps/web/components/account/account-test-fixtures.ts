@@ -1,4 +1,4 @@
-import { LIMITS, type MeResponse, type MetaResponse } from "@chula-marketplace/shared";
+import { LIMITS, RUNTIME_LIMIT_DEFAULTS, type MeResponse, type MetaResponse } from "@chula-marketplace/shared";
 
 export function meFixture(overrides: Partial<MeResponse> = {}): MeResponse {
   return {
@@ -20,7 +20,7 @@ export function meFixture(overrides: Partial<MeResponse> = {}): MeResponse {
     notificationEmail: { address: null, pending: null },
     unreadNotifications: 0,
     needsPolicyAck: false,
-    ackedPolicyVersions: { tos: "2026-12", privacy: "2026-12" },
+    ackedPolicyVersions: { tos: "2026-12-28", privacy: "2026-12-28" },
     ...overrides,
   };
 }
@@ -32,8 +32,8 @@ export function metaFixture(): MetaResponse {
       { id: 1, slug: "champa", nameTh: "ตึกจำปา", shortNameTh: "จำปา", nameEn: "Champa" },
     ],
     predefinedTags: [],
-    limits: { ...LIMITS, maxActiveListings: 5 },
-    policyVersions: { tos: "2026-12", privacy: "2026-12" },
+    limits: { ...LIMITS, ...RUNTIME_LIMIT_DEFAULTS },
+    policyVersions: { tos: "2026-12-28", privacy: "2026-12-28" },
   };
 }
 

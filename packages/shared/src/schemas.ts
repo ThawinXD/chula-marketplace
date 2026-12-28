@@ -38,7 +38,7 @@ import {
   type UserRole,
   type UserStatus,
 } from './enums.ts';
-import { LIMITS } from './limits.ts';
+import { LIMITS, type RuntimeLimits } from './limits.ts';
 import {
   cleanMultiline,
   cleanSingleLine,
@@ -378,7 +378,7 @@ export interface MetaResponse {
   predefinedTags: string[];
   liveCategoryCounts?: Record<string, number>;
   liveTotalCount?: number;
-  limits: typeof LIMITS & { maxActiveListings: number };
+  limits: typeof LIMITS & RuntimeLimits;
   policyVersions: { tos: string; privacy: string };
 }
 
@@ -423,8 +423,8 @@ export const UploadSlotsRequestSchema = z.object({
         size: z.number().int().min(1).max(LIMITS.uploadMaxBytes),
       }),
     )
-    .min(LIMITS.imagesPerListing.min)
-    .max(LIMITS.imagesPerListing.max),
+    .min(1)
+    .max(LIMITS.imagesPerListingCap),
 });
 export type UploadSlotsRequest = z.infer<typeof UploadSlotsRequestSchema>;
 
@@ -473,8 +473,8 @@ export const PublishRequestSchema = z.object({
   contactLinks: RawContactLinksSchema,
   uploadIds: z
     .array(UuidSchema)
-    .min(LIMITS.imagesPerListing.min)
-    .max(LIMITS.imagesPerListing.max)
+    .min(1)
+    .max(LIMITS.imagesPerListingCap)
     .refine((ids) => new Set(ids).size === ids.length, { message: 'Duplicate upload IDs' }),
   contactVisibilityAck: z.literal(true),
   saveContactsAsDefault: z.boolean().optional(),
@@ -497,8 +497,8 @@ export const EditRequestSchema = z
     contactLinks: RawContactLinksSchema.optional(),
     images: z
       .array(EditImageEntrySchema)
-      .min(LIMITS.imagesPerListing.min)
-      .max(LIMITS.imagesPerListing.max)
+      .min(1)
+      .max(LIMITS.imagesPerListingCap)
       .optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be provided' });

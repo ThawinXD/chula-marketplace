@@ -27,7 +27,7 @@ export interface LegalSection {
 
 export interface LegalContent {
   title: string;
-  /** Short form, shown on mobile, e.g. "ฉบับที่ 1 · 4 ธ.ค. 2569". */
+  /** Short form, shown on mobile, e.g. "ฉบับที่ 1 · 28 ธ.ค. 2569". */
   versionLabel: string;
   /** Long form with the effective date, shown on desktop. */
   versionLabelLong: string;
@@ -46,8 +46,8 @@ export interface LegalContent {
 export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ข้อกำหนดการใช้งาน",
-    versionLabel: "ฉบับที่ 2 · 19 ธ.ค. 2569",
-    versionLabelLong: "ฉบับที่ 2 · มีผลตั้งแต่วันที่ 19 ธันวาคม 2569",
+    versionLabel: "ฉบับที่ 1 · 28 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 1 · มีผลตั้งแต่วันที่ 28 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
       { icon: "info", text: "ตลาดหอเป็นเพียงพื้นที่ลงประกาศซื้อขายของมือสองสำหรับนิสิตหอพักจุฬาฯ เราไม่รับชำระเงินและไม่เป็นตัวกลางในการซื้อขาย" },
@@ -174,8 +174,8 @@ export const TERMS_CONTENT: Record<"th" | "en", LegalContent> = {
   },
   en: {
     title: "Terms of Service",
-    versionLabel: "Version 2 · 19 Dec 2026",
-    versionLabelLong: "Version 2 · Effective 19 December 2026",
+    versionLabel: "Version 1 · 28 Dec 2026",
+    versionLabelLong: "Version 1 · Effective 28 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
       { icon: "info", text: "Talad Hor is a listing board for Chulalongkorn University dorm students. We do not process payments or act as an intermediary." },

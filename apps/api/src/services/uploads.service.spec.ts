@@ -1,6 +1,7 @@
 import { LIMITS } from '@chula-marketplace/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../common/app-error.ts';
+import type { Config } from '../common/config.ts';
 import type { RequestContext } from '../common/request-context.ts';
 import type { ListedObject, StorageAdapter } from '../data/adapters/storage.adapter.ts';
 import { UploadsService } from './uploads.service.ts';
@@ -20,7 +21,7 @@ function makeContext(userId = 'user-1'): RequestContext {
   };
 }
 
-function createHarness() {
+function createHarness(imagesPerListingMax = 3) {
   const uploaded = new Map<string, Date>();
   let seq = 0;
 
@@ -46,7 +47,9 @@ function createHarness() {
     }),
   } as unknown as StorageAdapter;
 
-  const service = new UploadsService(storage);
+  const service = new UploadsService(storage, {
+    IMAGES_PER_LISTING_MAX: imagesPerListingMax,
+  } as Config);
   return { service, uploaded, storage };
 }
 
@@ -114,5 +117,21 @@ describe('UploadsService pre-upload slot reservation', () => {
 
     const fresh = await service.issueSlots(ctx, makeSlotReq(3));
     expect(fresh.slots).toHaveLength(3);
+  });
+
+  it('follows IMAGES_PER_LISTING_MAX: one listing of photos per request, two listings unpublished', async () => {
+    const { service } = createHarness(5);
+    const ctx = makeContext('seller-5');
+
+    await expect(service.issueSlots(ctx, makeSlotReq(6))).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { fields: { files: 'IMAGE_COUNT' }, min: 1, max: 5 },
+    });
+
+    await service.issueSlots(ctx, makeSlotReq(5));
+    await service.issueSlots(ctx, makeSlotReq(5));
+    await expect(service.issueSlots(ctx, makeSlotReq(1))).rejects.toMatchObject({
+      code: 'UPLOAD_LIMIT_REACHED',
+    });
   });
 });

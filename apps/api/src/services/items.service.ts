@@ -71,6 +71,22 @@ export class ItemsService {
     private readonly salesRepo: SalesHistoryRepository,
   ) {}
 
+  /**
+   * Photos per listing must be within the server's settings. An edit may keep the number of photos
+   * a listing already has after the settings change, but may not move further outside them.
+   */
+  private assertImageCount(field: 'uploadIds' | 'images', count: number, currentCount?: number): void {
+    let min = this.config.IMAGES_PER_LISTING_MIN;
+    let max = this.config.IMAGES_PER_LISTING_MAX;
+    if (currentCount !== undefined) {
+      min = Math.min(min, currentCount);
+      max = Math.max(max, currentCount);
+    }
+    if (count < min || count > max) {
+      throw new AppError('VALIDATION_FAILED', { fields: { [field]: 'IMAGE_COUNT' }, min, max });
+    }
+  }
+
   async publish(ctx: RequestContext, req: PublishRequest): Promise<SellerItem> {
     const sellerId = ctx.actor!.userId;
 
@@ -83,6 +99,7 @@ export class ItemsService {
       throw new AppError('VALIDATION_FAILED', { fields: { tags: tagsRes.reason } });
     }
 
+    this.assertImageCount('uploadIds', req.uploadIds.length);
     await this.assertValidLookups(req.categoryId, req.dormBuildingId);
 
     // Fast quota pre-check before doing sharp image work (authoritative locked check runs inside tx).
@@ -298,6 +315,8 @@ export class ItemsService {
       if (phaseOf(preItem) !== 'LIVE') {
         throw new AppError('INVALID_STATE');
       }
+      const preImages = await this.imagesRepo.listLiveByItemId(this.db, itemId);
+      this.assertImageCount('images', req.images!.length, preImages.length);
     }
 
     // Process any newly uploaded images outside the transaction.
@@ -326,6 +345,7 @@ export class ItemsService {
 
         if (req.images !== undefined) {
           const existing = await this.imagesRepo.listLiveByItemId(tx, itemId);
+          this.assertImageCount('images', req.images.length, existing.length);
           const existingIds = new Set(existing.map((img) => img.id));
           const keptIds = new Set<string>();
 

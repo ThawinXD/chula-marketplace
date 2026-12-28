@@ -456,7 +456,7 @@ export function postPublishItem(
     body,
     sessionToken,
     clientContext,
-    timeoutMs: 15_000, // server downloads and re-encodes up to 3 images
+    timeoutMs: 30_000, // server downloads and re-encodes every photo (up to 10, per the server's setting)
   });
 }
 
@@ -471,7 +471,7 @@ export function patchEditItem(
     body,
     sessionToken,
     clientContext,
-    timeoutMs: 15_000,
+    timeoutMs: 30_000, // re-encodes newly added photos, as publish does
   });
 }
 

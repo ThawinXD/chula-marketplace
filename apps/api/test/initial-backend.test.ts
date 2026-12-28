@@ -252,6 +252,8 @@ describe('public endpoints: health, meta, and current announcement', () => {
       shortNameTh: 'จำปา',
     });
     expect(body.limits.maxActiveListings).toBe(5);
+    expect(body.limits.imagesPerListing).toEqual({ min: 1, max: 3 });
+    expect(body.limits.maxUnpublishedUploads).toBe(6);
     expect(body.policyVersions).toEqual({ tos: '2026-12', privacy: '2026-12' });
   });
 

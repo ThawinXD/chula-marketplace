@@ -3,8 +3,8 @@ import type { LegalContent } from "./terms";
 export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   th: {
     title: "ประกาศความเป็นส่วนตัว",
-    versionLabel: "ฉบับที่ 4 · 24 ธ.ค. 2569",
-    versionLabelLong: "ฉบับที่ 4 · มีผลตั้งแต่วันที่ 24 ธันวาคม 2569",
+    versionLabel: "ฉบับที่ 1 · 28 ธ.ค. 2569",
+    versionLabelLong: "ฉบับที่ 1 · มีผลตั้งแต่วันที่ 28 ธันวาคม 2569",
     summaryTitle: "สรุปสั้น ๆ",
     summaryPoints: [
       { icon: "user", text: "เราเก็บเท่าที่จำเป็น คือ ข้อมูลจากบัญชี Google ประกาศของคุณ และบันทึกการใช้งาน" },
@@ -121,8 +121,8 @@ export const PRIVACY_CONTENT: Record<"th" | "en", LegalContent> = {
   },
   en: {
     title: "Privacy Notice",
-    versionLabel: "Version 4 · 24 Dec 2026",
-    versionLabelLong: "Version 4 · Effective 24 December 2026",
+    versionLabel: "Version 1 · 28 Dec 2026",
+    versionLabelLong: "Version 1 · Effective 28 December 2026",
     summaryTitle: "Quick Summary",
     summaryPoints: [
       { icon: "user", text: "We collect only what is necessary: Google account identity, your listings, and required access logs." },

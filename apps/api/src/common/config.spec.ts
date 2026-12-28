@@ -21,6 +21,8 @@ describe('parseConfig', () => {
     const config = parseConfig(VALID_BASE_ENV);
     expect(config.PORT).toBe(8080);
     expect(config.MAX_ACTIVE_LISTINGS).toBe(5);
+    expect(config.IMAGES_PER_LISTING_MIN).toBe(1);
+    expect(config.IMAGES_PER_LISTING_MAX).toBe(3);
     expect(config.AUTH_REQUIRE_CHULA).toBe(false);
     expect(config.REVEAL_REQUIRE_CHULA).toBe(false);
     expect(config.INTERNAL_API_TOKENS).toEqual(['token-current', 'token-previous']);
@@ -55,6 +57,21 @@ describe('parseConfig', () => {
     expect(() => parseConfig({ ...VALID_BASE_ENV, INTERNAL_API_TOKENS: ' , ' })).toThrow(
       /INTERNAL_API_TOKENS/,
     );
+  });
+
+  it('reads photos per listing and refuses values outside 1-10 or a minimum above the maximum', () => {
+    const config = parseConfig({ ...VALID_BASE_ENV, IMAGES_PER_LISTING_MIN: '2', IMAGES_PER_LISTING_MAX: '8' });
+    expect(config.IMAGES_PER_LISTING_MIN).toBe(2);
+    expect(config.IMAGES_PER_LISTING_MAX).toBe(8);
+    expect(() => parseConfig({ ...VALID_BASE_ENV, IMAGES_PER_LISTING_MAX: '11' })).toThrow(
+      /IMAGES_PER_LISTING_MAX/,
+    );
+    expect(() => parseConfig({ ...VALID_BASE_ENV, IMAGES_PER_LISTING_MIN: '0' })).toThrow(
+      /IMAGES_PER_LISTING_MIN/,
+    );
+    expect(() =>
+      parseConfig({ ...VALID_BASE_ENV, IMAGES_PER_LISTING_MIN: '4', IMAGES_PER_LISTING_MAX: '3' }),
+    ).toThrow(/IMAGES_PER_LISTING_MIN must be <= IMAGES_PER_LISTING_MAX/);
   });
 
   it('validates cross-field session window bounds and paired Cloudflare credentials', () => {
