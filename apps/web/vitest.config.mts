@@ -12,6 +12,10 @@ export default defineConfig({
   },
   test: {
     globals: false,
+    // Root `pnpm test` runs several packages at once, some starting Docker containers; under that
+    // load a jsdom test with several user-event clicks can pass the 5 s default though it takes
+    // under a second alone.
+    testTimeout: 15_000,
     projects: [
       {
         extends: true,

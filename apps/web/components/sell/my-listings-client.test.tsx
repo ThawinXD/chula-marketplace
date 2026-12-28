@@ -187,6 +187,30 @@ describe("MyListingsClient listing cards", () => {
     expect(card("ราวตากผ้า").textContent).toContain("คุณลบประกาศนี้");
     expect(card("โคมไฟ").textContent).toContain("เหตุผล: ช่องทางติดต่อไม่ถูกต้อง");
     expect(card("โคมไฟ").textContent).toContain("ลบโดยผู้ดูแล");
+    expect(card("โคมไฟ").textContent).toContain("1 วันที่แล้ว");
+  });
+
+  it("heads the sold table's bin column and gives closed listings a date column instead", () => {
+    render(
+      <MyListingsClient
+        activeTab="ended"
+        items={[item({ phase: "ENDED", status: "REMOVED", endedAt: hoursFromNow(-2) })]}
+        sales={[{ id: "22222222-2222-4222-8222-222222222222", title: "ตู้เย็น", priceThb: 900, soldAt: NOW }]}
+        quota={{ live: 0, max: 5 }}
+        nowIso={NOW}
+      />,
+    );
+    const sold = screen.getByRole("region", { name: "ขายแล้ว (1)" });
+    expect(within(sold).getByText("จัดการ")).toBeTruthy();
+    expect(screen.getAllByText("จัดการ")).toHaveLength(1);
+    expect(screen.getByText("วันที่ปิด")).toBeTruthy();
+    expect(within(card("พัดลมตั้งโต๊ะ")).getByText("วันนี้")).toBeTruthy();
+  });
+
+  it("keeps the actions heading on the other tabs", () => {
+    render(<MyListingsClient activeTab="live" items={[item({})]} quota={{ live: 1, max: 5 }} nowIso={NOW} />);
+    expect(screen.getByText("จัดการ")).toBeTruthy();
+    expect(screen.queryByText("วันที่ปิด")).toBeNull();
   });
 });
 

@@ -150,8 +150,10 @@ function closedBadge(item: SellerItem): { tone: BadgeTone; label: string } {
 }
 
 // One grid for both sizes: a card on mobile, a table row on desktop. The desktop columns are
-// photo + title/price, status, and actions; the first column is 60 px so that the 64 px photo
-// sits 12 px from the title across the 16 px gap.
+// photo + title/price, status, and actions (the end date on the Ended tab); the first column is
+// 60 px so that the 64 px photo sits 12 px from the title across the 16 px gap.
+// The two middle rows are `max-content`, not `auto`: the clamped title hides its overflow, so an
+// `auto` row would count it as 0 px and make the table row too tall.
 const ROW_DESKTOP_GRID = "md:grid-cols-[60px_minmax(0,1fr)_180px_230px] md:gap-x-4";
 
 export function MyListingsClient({
@@ -299,6 +301,7 @@ export function MyListingsClient({
     else badge = { ...closedBadge(item), mobile: true };
 
     let note: ReactNode = null;
+    const endedAgo = isClosed && item.endedAt ? endedAgoThai(item.endedAt, nowDate) : "";
     if (isLive) {
       note = (
         <span className="inline-flex items-center gap-1 text-text-muted">
@@ -323,11 +326,7 @@ export function MyListingsClient({
       );
     } else if (isClosed) {
       const reason = item.status === "REMOVED_BY_ADMIN" ? removalReasonThai(item) : null;
-      note = reason ? (
-        <span className="text-text-muted md:text-danger">{reason}</span>
-      ) : item.endedAt ? (
-        <span className="text-text-muted">{endedAgoThai(item.endedAt, nowDate)}</span>
-      ) : null;
+      note = reason ? <span className="text-text-muted md:text-danger">{reason}</span> : null;
     }
 
     let actions: ReactNode = null;
@@ -406,7 +405,7 @@ export function MyListingsClient({
         className={[
           "grid gap-x-3 rounded-[14px] border border-border bg-surface p-3",
           mobileGrid,
-          "md:grid-rows-[1fr_auto_auto_1fr] md:rounded-none md:border-0 md:border-t md:bg-transparent md:px-5 md:py-3.5",
+          "md:grid-rows-[1fr_max-content_max-content_1fr] md:rounded-none md:border-0 md:border-t md:bg-transparent md:px-5 md:py-3.5",
           ROW_DESKTOP_GRID,
         ].join(" ")}
       >
@@ -469,7 +468,11 @@ export function MyListingsClient({
             className={[
               isClosed ? "col-start-3 row-start-2 mt-1 ml-2 self-center" : "col-start-2 row-start-3 mt-1",
               badge.mobile ? "flex" : "hidden md:flex",
-              "md:col-start-3 md:row-start-2 md:mt-0 md:ml-0 md:self-end",
+              "md:col-start-3 md:mt-0 md:ml-0",
+              // With no note under it, the badge is centred in the row.
+              isClosed && !note
+                ? "md:row-start-1 md:row-span-4 md:self-center"
+                : "md:row-start-2 md:self-end",
             ].join(" ")}
           >
             <Badge tone={badge.tone}>{badge.label}</Badge>
@@ -486,6 +489,21 @@ export function MyListingsClient({
             ].join(" ")}
           >
             {note}
+          </p>
+        ) : null}
+
+        {/* When a closed listing ended: its own column on desktop. A mobile card has room for one
+            line, so an admin's reason takes its place there. */}
+        {endedAgo ? (
+          <p
+            className={[
+              "col-start-2 row-start-4 mt-1 text-[12px] leading-[18px] text-text-muted",
+              textSpan,
+              note ? "hidden md:block" : "",
+              "md:col-start-4 md:row-start-1 md:row-span-4 md:mt-0 md:self-center md:text-[15px] md:leading-[22px]",
+            ].join(" ")}
+          >
+            {endedAgo}
           </p>
         ) : null}
 
@@ -584,8 +602,9 @@ export function MyListingsClient({
             >
               <span className="flex-1">ประกาศ</span>
               <span className="w-[120px]">ราคา</span>
-              <span className="w-[220px]">วันที่ขาย</span>
-              <span className="w-10" />
+              {/* 150 + 16 + 64 px: the date lines up with the closed table's 230 px date column. */}
+              <span className="w-[150px]">วันที่ขาย</span>
+              <span className="w-16 text-right">จัดการ</span>
             </div>
             <ul className="divide-y divide-border md:border-t md:border-border">
               {sold.map((sale) => (
@@ -601,22 +620,24 @@ export function MyListingsClient({
                       <span className="text-[16px] leading-[24px] font-bold text-primary md:w-[120px]">
                         {formatPriceThb(sale.priceThb)}
                       </span>
-                      <span className="text-[12px] leading-[18px] text-text-muted md:w-[220px] md:text-[15px] md:leading-[22px]">
+                      <span className="text-[12px] leading-[18px] text-text-muted md:w-[150px] md:text-[15px] md:leading-[22px]">
                         <span className="md:hidden">· ขายเมื่อ </span>
                         {formatThaiDate(sale.soldAt)}
                       </span>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`ลบ “${sale.title}” ออกจากประวัติ`}
-                    title="ลบออกจากประวัติ"
-                    disabled={isOffline || (pending && actionItemId === sale.id)}
-                    onClick={() => setConfirmDeleteSale(sale)}
-                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-text-subtle transition-colors hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <Trash2 className="h-[18px] w-[18px] md:h-5 md:w-5" aria-hidden="true" />
-                  </button>
+                  <div className="flex shrink-0 justify-end md:w-16">
+                    <button
+                      type="button"
+                      aria-label={`ลบ “${sale.title}” ออกจากประวัติ`}
+                      title="ลบออกจากประวัติ"
+                      disabled={isOffline || (pending && actionItemId === sale.id)}
+                      onClick={() => setConfirmDeleteSale(sale)}
+                      className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-text-subtle transition-colors hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <Trash2 className="h-[18px] w-[18px] md:h-5 md:w-5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -674,7 +695,11 @@ export function MyListingsClient({
           >
             <span className="col-span-2">ประกาศ</span>
             <span>สถานะ</span>
-            <span className="text-right">จัดการ</span>
+            {activeTab === "ended" ? (
+              <span>วันที่ปิด</span>
+            ) : (
+              <span className="text-right">จัดการ</span>
+            )}
           </div>
           {listItems.map(renderRow)}
         </div>
