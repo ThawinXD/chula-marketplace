@@ -171,6 +171,7 @@ describe("site footer", () => {
     render(<SiteFooter />);
     const links = screen.getAllByRole("link");
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "/guide",
       "/legal/terms",
       "/legal/privacy",
       "/legal/terms#takedown",

@@ -4,6 +4,7 @@ import type { MeResponse } from "@chula-marketplace/shared";
 import {
   Bell,
   ChevronRight,
+  CircleHelp,
   Download,
   FileText,
   LayoutGrid,
@@ -18,6 +19,7 @@ import { useState } from "react";
 import { formatUnreadBadge } from "@/components/layout/notification-bell";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { GUIDE_HREF, GUIDE_TITLE } from "@/content/guide";
 import { dataExportStatus } from "@/lib/copy/data-export";
 import { maskEmail } from "@/lib/format";
 import { performLogout, useHeaderProfile } from "@/lib/header-profile";
@@ -112,7 +114,7 @@ export function AccountHub({
         >
           <span className="flex items-center gap-3 text-[15px] leading-[24px] text-text">
             <Bell className="h-[22px] w-[22px] text-text" aria-hidden="true" />
-            <span>การแจ้งเตือน</span>
+            <span>การแจ้งเตือนและอีเมล</span>
           </span>
           <span className="flex items-center gap-2">
             {unreadNotifications > 0 ? (
@@ -142,6 +144,17 @@ export function AccountHub({
             {sessionCount !== null ? <span>{sessionCount} อุปกรณ์</span> : null}
             <ChevronRight className="h-5 w-5 text-text-subtle" aria-hidden="true" />
           </span>
+        </Link>
+
+        <Link
+          href={GUIDE_HREF}
+          className="flex min-h-[54px] items-center justify-between gap-3 px-4 py-3 hover:bg-surface-muted transition-colors"
+        >
+          <span className="flex items-center gap-3 text-[15px] leading-[24px] text-text">
+            <CircleHelp className="h-[22px] w-[22px] text-text" aria-hidden="true" />
+            <span>{GUIDE_TITLE}</span>
+          </span>
+          <ChevronRight className="h-5 w-5 text-text-subtle" aria-hidden="true" />
         </Link>
       </section>
 

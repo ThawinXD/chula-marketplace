@@ -7,8 +7,13 @@ import { getRequestClientContext, getSessionToken } from "@/lib/auth";
 import { clearSessionCookies } from "@/lib/cookies";
 import { sanitizeReturnTo } from "@/lib/format";
 
+/**
+ * Records that the user accepted the current policies, then opens `nextPath`. A new user
+ * (`showIntro`) sees the intro first, which then opens `nextPath` itself.
+ */
 export async function acknowledgePoliciesAction(
   nextPath: string,
+  showIntro = false,
 ): Promise<{ ok: false; error: string } | never> {
   const safeNext = sanitizeReturnTo(nextPath, "/");
   const token = await getSessionToken();
@@ -39,5 +44,5 @@ export async function acknowledgePoliciesAction(
     };
   }
 
-  redirect(safeNext);
+  redirect(showIntro ? `/welcome/intro?next=${encodeURIComponent(safeNext)}` : safeNext);
 }

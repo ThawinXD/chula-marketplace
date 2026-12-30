@@ -57,6 +57,7 @@ import { clearHeaderProfile } from "@/lib/header-profile";
 import { formatRelativeThaiTime, formatThaiShortDate, formatTimeUntilThai } from "@/lib/format";
 import { ignoreActionRejection, isNextControlFlowError } from "@/lib/safe-action";
 import { invalidateSearchSuggestions } from "@/lib/search-suggestions-client";
+import { AfterPublishSteps } from "./after-publish-steps";
 import { LimitReachedCard } from "./limit-reached-card";
 import { ListingPreviewCard, type PreviewPhoto } from "./listing-preview-card";
 import { PhotoUploader, type PhotoTile } from "./photo-uploader";
@@ -71,6 +72,8 @@ export interface ListingFormProps {
   profile: Profile;
   initialQuota: Quota;
   existingItem?: SellerItem;
+  /** Whether the seller gets the "your listing expired" email, for the panel after publishing. */
+  expiryEmailOn?: boolean;
   /** Server time when the page rendered, for "หมดอายุใน N วัน" without a hydration mismatch. */
   nowIso?: string;
 }
@@ -125,6 +128,7 @@ function ListingFormInner({
   profile,
   initialQuota,
   existingItem,
+  expiryEmailOn = true,
   nowIso,
   hydrated,
   draftKey,
@@ -881,6 +885,8 @@ function ListingFormInner({
                 ไปที่ประกาศของฉัน
               </Link>
             </div>
+
+            <AfterPublishSteps expiryEmailOn={expiryEmailOn} />
           </div>
         </div>
       </>

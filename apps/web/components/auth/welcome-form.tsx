@@ -116,7 +116,7 @@ export function WelcomeForm({
     setBannerError(null);
     startTransition(async () => {
       try {
-        const result = await acknowledgePoliciesAction(nextPath);
+        const result = await acknowledgePoliciesAction(nextPath, !isPolicyUpdate);
         if (result && !result.ok) {
           setBannerError(result.error);
         }

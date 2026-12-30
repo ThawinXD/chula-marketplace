@@ -23,6 +23,7 @@ async function SellPageContent() {
       meta={meta}
       profile={me.profile}
       initialQuota={me.quota}
+      expiryEmailOn={me.emailPreferences.expiryReminders}
       nowIso={new Date().toISOString()}
     />
   );

@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { BrandMark } from "@/components/ui/brand-icons";
 import { buttonClasses } from "@/components/ui/button";
 import { GoogleSignInButton } from "@/components/ui/google-sign-in-button";
+import { GUIDE_HREF, GUIDE_TITLE } from "@/content/guide";
 import { AUTH_COPY, googleButtonLabel } from "@/lib/copy/auth";
 import { loginErrorCopy } from "@/lib/copy/errors";
 import { sanitizeReturnTo } from "@/lib/format";
@@ -65,9 +66,13 @@ function ErrorNotice({ message }: { message: string }) {
   );
 }
 
-function LegalLinks({ className = "" }: { className?: string }) {
+function HelpLinks({ className = "" }: { className?: string }) {
   return (
     <p className={className}>
+      <Link href={GUIDE_HREF} className={`text-primary underline underline-offset-2 ${LINK_FOCUS}`}>
+        {GUIDE_TITLE}
+      </Link>
+      {" · "}
       <Link href="/legal/terms" className={`text-primary underline underline-offset-2 ${LINK_FOCUS}`}>
         {AUTH_COPY.terms}
       </Link>
@@ -183,7 +188,7 @@ function LoginScreen({
               {AUTH_COPY.browseWithoutLogin}
             </Link>
 
-            <LegalLinks className="text-center text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px] lg:text-left" />
+            <HelpLinks className="text-center text-[12px] leading-[18px] text-text-muted md:text-[15px] md:leading-[22px] lg:text-left" />
           </section>
         </div>
 

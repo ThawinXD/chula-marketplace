@@ -73,6 +73,11 @@ describe("AccountHub", () => {
     act(() => {
       setUnreadNotifications(0);
     });
-    expect(notifLink.textContent).toBe("การแจ้งเตือน");
+    expect(notifLink.textContent).toBe("การแจ้งเตือนและอีเมล");
+  });
+
+  it("links to the help page", () => {
+    render(<AccountHub me={meFixture()} sessionCount={3} />);
+    expect(screen.getByRole("link", { name: "วิธีใช้งาน" }).getAttribute("href")).toBe("/guide");
   });
 });

@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
 
 /**
- * Crawlers may read the home page, category pages, listing pages, the legal pages and the
- * sign-in pages. Everything else is kept off:
+ * Crawlers may read the home page, category pages, listing pages, the help page, the legal
+ * pages and the sign-in pages. Everything else is kept off:
  *
  * - `/browse` and `/search`: every filter, sort, page or query link goes here, and each one
  *   renders on request and searches the home-server API. A crawler walking every category ×

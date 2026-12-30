@@ -65,7 +65,7 @@ describe("WelcomeForm", () => {
     await user.click(submitBtn);
 
     await waitFor(() => {
-      expect(acknowledgeMock).toHaveBeenCalledWith("/sell");
+      expect(acknowledgeMock).toHaveBeenCalledWith("/sell", true);
     });
 
     expect(screen.getAllByRole("button", { name: "ออกจากระบบ" }).length).toBeGreaterThanOrEqual(1);
@@ -114,6 +114,8 @@ describe("WelcomeForm", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toContain("ไม่สามารถบันทึกการรับทราบได้");
     });
+    // Accepting updated policies never leads to the new-user intro.
+    expect(acknowledgeMock).toHaveBeenCalledWith("/", false);
 
     expect(screen.getAllByRole("button", { name: "ออกจากระบบ" }).length).toBeGreaterThanOrEqual(1);
     const privacyLinks = screen.getAllByRole("link", { name: "จัดการข้อมูลหรือลบบัญชี" });
